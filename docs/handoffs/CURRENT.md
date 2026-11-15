@@ -3,7 +3,7 @@
 Updated: 2026-11-15
 Integration branch: `main` (同步自 `workspace/claude`)
 Product version: `1.2.12` (versionCode 89)
-Latest integration commit: `workspace/claude` 底部一级页即时切换与闪烁修复 — v1.2.12 (versionCode 89)
+Latest integration commit: `8f3c306` — `workspace/claude` 底部一级页即时切换与闪烁修复 — v1.2.12 (versionCode 89)
 
 ## Release v1.2.12 (versionCode 89, workspace/claude)
 
@@ -13,7 +13,7 @@ Latest integration commit: `workspace/claude` 底部一级页即时切换与闪�
   - 子页进入/返回、分段滑块、设置面板、按钮、相机工具条等页内动效保持不变。
 - **质量门禁与产物**：`npm run release:build` 通过；Vitest **105 文件 / 724 项**、Playwright 4 视口 **164/164** 全过；双遍 Web 构建、Capacitor 同步、Gradle 签名打包与 118 个内嵌资源校验通过。APK **21,010,126** 字节（sha256 `fe271538d2a45d56781e3e6c89294ecb91e64af176b3084020f4d22819f13777`，较 v1.2.11 的 21,009,850 字节 +276），Web Bundle **8,378,821** 字节（sha256 `f4f4821eeef1db3f2fdeb98d3ae512326a5988c005cd4bd1d2ed0a9157ff10d4`）。
 - **发布说明**：`docs/releases/1.2.12.md`，2 条大白话，已通过 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts`。
-- **状态**：待 `release:publish` 提交发版白名单文件、打 `v1.2.12` tag、推送 `workspace/claude`、快进 `main`、创建 GitHub Release 并执行线上冒烟。
+- **状态**：已发布。`release:publish --resume` 已提交 `8f3c306`、打 `v1.2.12` tag、推送 `workspace/claude` 与 `main`、创建 GitHub Release；线上冒烟 4/4 通过。
 
 ## Release v1.2.11 (versionCode 88, workspace/claude)
 
