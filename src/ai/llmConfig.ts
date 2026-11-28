@@ -12,6 +12,7 @@ import {
   IMAGE_GEN_PROFILES_SECRET_KEY,
   setSessionSecret,
 } from './secretStore';
+import { requestResponsesText, ResponsesHttpError } from './responsesApi';
 
 const LEGACY_LS_KEY = 'medbox.llmConfig.v1';
 const LEGACY_HEALTH_KEY = 'medbox.llmHealth.v1';
@@ -177,8 +178,8 @@ export function normalizeAndValidateBaseUrl(value: string): string {
   let raw = value.trim();
   // 手机端复制可能带有包裹引号或首尾空格
   raw = raw.replace(/^["']|["']$/g, '').trim();
-  // 智能剥离用户直接粘贴的完整调用端点后缀（如 /chat/completions 或 /models），保留通用 Base URL
-  raw = raw.replace(/\/(?:chat\/completions|models)\/?$/i, '');
+  // 智能剥离用户直接粘贴的完整调用端点后缀（如 /chat/completions、/images/generations 或 /models），保留通用 Base URL
+  raw = raw.replace(/\/(?:chat\/completions|images\/(?:generations|edits)|models)\/?$/i, '');
   const url = new URL(raw);
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '::1';
   if (url.protocol !== 'https:' && !(import.meta.env.DEV && local)) {
@@ -188,9 +189,17 @@ export function normalizeAndValidateBaseUrl(value: string): string {
     throw new Error('AI 地址不能包含账号密码、查询参数或片段');
   }
   let path = url.pathname.replace(/\/+$/, '');
-  path = path.replace(/\/(?:chat\/completions|models)$/i, '');
+  path = path.replace(/\/(?:chat\/completions|images\/(?:generations|edits)|models)$/i, '');
   url.pathname = path;
   return url.toString().replace(/\/$/, '');
+}
+
+/** 带 HTTP 状态码的服务端错误，便于体检区分“密钥错”和“没开模型列表”。 */
+export class LlmHttpError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+    this.name = 'LlmHttpError';
+  }
 }
 
 /** 拉模型列表（用于下拉自动检测）。失败抛错。 */
@@ -203,7 +212,7 @@ export async function listModels(cfg: LlmConfig): Promise<string[]> {
   });
   if (!r.ok) {
     const d = (await r.json().catch(() => ({}))) as any;
-    throw new Error(d?.error?.message || `服务返回 ${r.status}`);
+    throw new LlmHttpError(d?.error?.message || `服务返回 ${r.status}`, r.status);
   }
   const data = (await r.json()) as { data?: { id: string }[] };
   const ids = (data.data || [])
@@ -213,7 +222,7 @@ export async function listModels(cfg: LlmConfig): Promise<string[]> {
   return [...new Set(ids)].sort();
 }
 
-/** 静默体检：拉一次模型列表当作活性检测，比 chat 调用便宜。 */
+/** 静默体检：先拉模型列表；中转没开 /models 时用一次 1 token 的对话请求确认真的能用。 */
 export async function pingLlm(cfg?: LlmConfig): Promise<LlmHealth> {
   const c = cfg || getLlmConfig();
   const now = Date.now();
@@ -229,8 +238,100 @@ export async function pingLlm(cfg?: LlmConfig): Promise<LlmHealth> {
       models,
     };
   } catch (e) {
-    return { state: 'error', message: String(e instanceof Error ? e.message : e), at: now };
+    const status = e instanceof LlmHttpError ? e.status : undefined;
+    // 不少中转不开放 /models（404/405），或只接受 POST：换最小对话请求实测。
+    if (status === 404 || status === 405 || status === 400) {
+      try {
+        const probe = await probeChatEndpoint(c);
+        return {
+          state: probe.ok ? 'ok' : 'error',
+          message: probe.message,
+          at: now,
+          models: [],
+        };
+      } catch (probeError) {
+        return { state: 'error', message: describeNetworkError(probeError), at: now };
+      }
+    }
+    if (status === 401 || status === 403) {
+      return { state: 'error', message: authFailureMessage(status), at: now };
+    }
+    return { state: 'error', message: describeNetworkError(e), at: now };
   }
+}
+
+/** 最小对话请求，只花 1 个输出 token，用来确认地址、密钥和模型真的能跑。 */
+async function probeChatEndpoint(cfg: LlmConfig): Promise<{ ok: boolean; message: string }> {
+  const baseUrl = normalizeAndValidateBaseUrl(cfg.baseUrl);
+  const url = baseUrl.endsWith('/chat/completions')
+    ? baseUrl
+    : `${baseUrl}${baseUrl.endsWith('/v1') ? '' : '/v1'}/chat/completions`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer ' + cfg.apiKey,
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 1,
+      stream: false,
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (resp.ok) return { ok: true, message: '已连接（该服务未开放模型列表）' };
+  // 只提供新版 Responses 接口的中转，再试一次 /responses。
+  if (resp.status === 404 || resp.status === 405) {
+    try {
+      await requestResponsesText({
+        baseUrl: cfg.baseUrl,
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        userText: 'ping',
+        timeoutMs: 20_000,
+      });
+      return { ok: true, message: '已连接（该服务只提供 Responses 接口）' };
+    } catch (error) {
+      if (error instanceof ResponsesHttpError && (error.status === 401 || error.status === 403)) {
+        return { ok: false, message: authFailureMessage(error.status) };
+      }
+      if (error instanceof ResponsesHttpError) {
+        return { ok: false, message: `Responses 接口返回 HTTP ${error.status}：${error.message}` };
+      }
+      return { ok: false, message: describeNetworkError(error) };
+    }
+  }
+  const data = await resp.json().catch(() => ({})) as { error?: { message?: string } | string };
+  const detail = typeof data.error === 'string' ? data.error : data.error?.message;
+  if (resp.status === 401 || resp.status === 403) {
+    return { ok: false, message: authFailureMessage(resp.status) };
+  }
+  return {
+    ok: false,
+    message: detail
+      ? `对话接口不可用：${detail}`
+      : `对话接口返回 HTTP ${resp.status}`,
+  };
+}
+
+/** 把 fetch 失败翻译成用户能判断的下一步。 */
+function describeNetworkError(error: unknown): string {
+  if (error instanceof LlmHttpError) return error.message;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/Failed to fetch|NetworkError|Load failed|ERR_/i.test(message)) {
+    return '网络不通，或该服务未允许网页跨域访问';
+  }
+  if (/abort|timeout|超时/i.test(message)) {
+    return '连接超时，服务没有在 20 秒内响应';
+  }
+  return message;
+}
+
+function authFailureMessage(status: number): string {
+  return status === 401
+    ? '密钥无效或无权限（HTTP 401）'
+    : '访问被拒绝（HTTP 403），检查密钥或该服务是否限制来源';
 }
 
 /** 每家供应商单独记录体检结果，切换时不会读到别人的模型列表。 */
@@ -707,6 +808,42 @@ export async function pingImageGenService(cfg?: ImageGenConfig): Promise<LlmHeal
       models,
     };
   } catch (e) {
-    return { state: 'error', message: String(e instanceof Error ? e.message : e), at: now };
+    const status = e instanceof LlmHttpError ? e.status : undefined;
+    // 生图中转常常只实现 /images/generations，没有 /models；用一次根地址探测区分“能连”和“密钥错”。
+    if (status === 404 || status === 405 || status === 400) {
+      const probe = await probeHostReachability(effective.baseUrl, effective.apiKey);
+      return {
+        state: probe.ok ? 'ok' : 'error',
+        message: probe.ok
+          ? '地址已连通（该服务未开放模型列表），保存后可直接试出图'
+          : probe.message,
+        at: now,
+        models: [],
+      };
+    }
+    if (status === 401 || status === 403) {
+      return { state: 'error', message: authFailureMessage(status), at: now };
+    }
+    return { state: 'error', message: describeNetworkError(e), at: now };
+  }
+}
+
+/** 根地址探测：能收到任何 HTTP 响应就说明网络和域名没问题。 */
+async function probeHostReachability(
+  baseUrl: string,
+  apiKey: string,
+): Promise<{ ok: boolean; message: string }> {
+  try {
+    const resp = await fetch(baseUrl, {
+      method: 'GET',
+      headers: { authorization: 'Bearer ' + apiKey },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (resp.status === 401 || resp.status === 403) {
+      return { ok: false, message: authFailureMessage(resp.status) };
+    }
+    return { ok: true, message: `地址已连通（HTTP ${resp.status}）` };
+  } catch (error) {
+    return { ok: false, message: describeNetworkError(error) };
   }
 }

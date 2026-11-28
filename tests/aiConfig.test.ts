@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { normalizeAndValidateBaseUrl } from '../src/ai/llmConfig';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { normalizeAndValidateBaseUrl, pingLlm } from '../src/ai/llmConfig';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('AI provider URL validation', () => {
   it('allows HTTPS API paths and rejects credential-bearing or ambiguous URLs', () => {
@@ -32,5 +36,36 @@ describe('AI provider URL validation', () => {
     expect(
       normalizeAndValidateBaseUrl('  "https://api.siliconflow.cn/v1/chat/completions"  '),
     ).toBe('https://api.siliconflow.cn/v1');
+
+    expect(
+      normalizeAndValidateBaseUrl('https://api.relay.example.com/v1/images/generations'),
+    ).toBe('https://api.relay.example.com/v1');
+
+    expect(
+      normalizeAndValidateBaseUrl('https://api.relay.example.com/v1/images/edits/'),
+    ).toBe('https://api.relay.example.com/v1');
+  });
+
+  it('treats a responses-only relay as connected instead of unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/models')) {
+        return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+      }
+      if (url.endsWith('/chat/completions')) {
+        return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+      }
+      if (url.endsWith('/responses')) {
+        return { ok: true, status: 200, json: async () => ({ output_text: 'pong' }) } as unknown as Response;
+      }
+      throw new Error(`Unexpected url: ${url}`);
+    }));
+
+    const health = await pingLlm({
+      baseUrl: 'https://relay.example.com/v1',
+      apiKey: 'sk-test',
+      model: 'gpt-4o-mini',
+    });
+    expect(health.state).toBe('ok');
+    expect(health.message).toContain('Responses');
   });
 });

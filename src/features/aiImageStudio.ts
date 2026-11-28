@@ -24,6 +24,7 @@ import {
 } from '../ai/llmConfig';
 import { compressBoxPhoto } from './medPhotos';
 import { reportSilentFailure } from '../app/diagnostics';
+import { requestResponsesText } from '../ai/responsesApi';
 
 export interface MedVisualFeatures {
   name: string;
@@ -180,6 +181,10 @@ export async function extractVisualFeatures(
   return fallback;
 }
 
+const FEATURE_SYSTEM_PROMPT =
+  '你是医药包装视觉分析助手。观察该药盒照片，提取其外观特征并仅输出严格 JSON，不要 markdown、不要解释。'
+  + '格式：{"name":"药名，可参考用户提供","dosageText":"规格","boxColorTheme":"包装主辅配色描述，如：纯白底配蓝绿条纹","form":"paper_box或bottle","featureNotes":"包装主要图案特征用英文简述，如：green wave pattern with silver logo"}';
+
 /** 单次视觉特征提取请求；拿不到完整 JSON 时返回 null 交给下一家。 */
 async function requestFeatureExtraction(
   cfg: { baseUrl: string; apiKey: string; model: string },
@@ -188,6 +193,8 @@ async function requestFeatureExtraction(
   dosageText?: string,
   signal?: AbortSignal,
 ): Promise<Partial<MedVisualFeatures> | null> {
+  const userText = `已知药名: ${name || '未知'}, 规格: ${dosageText || '未知'}。请分析图中的药盒包装外观。`;
+  const imageDataUrl = `data:image/jpeg;base64,${base64}`;
   const chatUrl = resolveChatEndpoint(cfg.baseUrl);
   const resp = await fetch(chatUrl, {
     method: 'POST',
@@ -198,23 +205,12 @@ async function requestFeatureExtraction(
     body: JSON.stringify({
       model: cfg.model,
       messages: [
-        {
-          role: 'system',
-          content:
-            '你是医药包装视觉分析助手。观察该药盒照片，提取其外观特征并仅输出严格 JSON，不要 markdown、不要解释。'
-            + '格式：{"name":"药名，可参考用户提供","dosageText":"规格","boxColorTheme":"包装主辅配色描述，如：纯白底配蓝绿条纹","form":"paper_box或bottle","featureNotes":"包装主要图案特征用英文简述，如：green wave pattern with silver logo"}',
-        },
+        { role: 'system', content: FEATURE_SYSTEM_PROMPT },
         {
           role: 'user',
           content: [
-            {
-              type: 'text',
-              text: `已知药名: ${name || '未知'}, 规格: ${dosageText || '未知'}。请分析图中的药盒包装外观。`,
-            },
-            {
-              type: 'image_url',
-              image_url: { url: `data:image/jpeg;base64,${base64}` },
-            },
+            { type: 'text', text: userText },
+            { type: 'image_url', image_url: { url: imageDataUrl } },
           ],
         },
       ],
@@ -224,7 +220,13 @@ async function requestFeatureExtraction(
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
   });
 
-  if (!resp.ok) return null;
+  if (!resp.ok) {
+    // 有些中转只实现新版 /responses，没有 /chat/completions；自动改道再试一次。
+    if (resp.status === 404 || resp.status === 405 || resp.status === 501) {
+      return requestFeatureViaResponses(cfg, userText, imageDataUrl, signal);
+    }
+    return null;
+  }
   const data = await resp.json() as { choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }> };
   const raw = data.choices?.[0]?.message?.content;
   const content = typeof raw === 'string'
@@ -232,6 +234,37 @@ async function requestFeatureExtraction(
     : Array.isArray(raw)
       ? raw.map((part) => part?.text || '').join('')
       : '';
+  return parseFeatureJson(content);
+}
+
+/** 走 OpenAI Responses API 兜底提取；结构与 chat 版保持同一套解析。 */
+async function requestFeatureViaResponses(
+  cfg: { baseUrl: string; apiKey: string; model: string },
+  userText: string,
+  imageDataUrl: string,
+  signal?: AbortSignal,
+): Promise<Partial<MedVisualFeatures> | null> {
+  try {
+    const text = await requestResponsesText({
+      baseUrl: cfg.baseUrl,
+      apiKey: cfg.apiKey,
+      model: cfg.model,
+      system: FEATURE_SYSTEM_PROMPT,
+      userText,
+      imageDataUrl,
+      json: true,
+      signal,
+      timeoutMs: 20_000,
+    });
+    return parseFeatureJson(text);
+  } catch (error) {
+    reportSilentFailure('aiImageStudio.extractFeaturesResponses', error);
+    return null;
+  }
+}
+
+/** 兼容 ```json 代码块和前后解释文字，只取最外层 JSON 对象。 */
+function parseFeatureJson(content: string): Partial<MedVisualFeatures> | null {
   const cleaned = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');

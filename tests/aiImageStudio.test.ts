@@ -558,6 +558,50 @@ describe('image generation specs, retries and dedicated vision chat', () => {
     expect(features.featureNotes).toBe('blue wave');
   });
 
+  it('falls back to the /responses API when the relay has no chat endpoint', async () => {
+    const { setImageGenConfig, setLlmProviderSet } = await import('../src/ai/llmConfig');
+    const { extractVisualFeatures } = await import('../src/features/aiImageStudio');
+    await setLlmProviderSet({
+      providers: [{ id: 'default', label: '主对话', baseUrl: 'https://main.example.com/v1', apiKey: 'main-key', model: 'gpt-4o-mini' }],
+      activeId: 'default',
+      failover: false,
+    });
+    await setImageGenConfig({
+      enabled: true,
+      baseUrl: 'https://img.example.com/v1',
+      apiKey: 'img-key',
+      model: 'gpt-image-1',
+      chatModel: 'vision-chat-1',
+    });
+
+    let responsesBody: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/chat/completions')) {
+        return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+      }
+      if (url.endsWith('/responses')) {
+        responsesBody = JSON.parse(init?.body as string) as Record<string, unknown>;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            output: [{
+              type: 'message',
+              content: [{ type: 'output_text', text: '{"name":"阿莫西林胶囊","form":"paper_box","boxColorTheme":"responses blue"}' }],
+            }],
+          }),
+        } as unknown as Response;
+      }
+      throw new Error(`Unexpected url: ${url}`);
+    }));
+
+    const features = await extractVisualFeatures(new Blob(['photo'], { type: 'image/jpeg' }), '阿莫西林胶囊');
+    expect(responsesBody.model).toBe('vision-chat-1');
+    const input = responsesBody.input as Array<Record<string, unknown>>;
+    expect(JSON.stringify(input)).toContain('input_image');
+    expect(features.boxColorTheme).toBe('responses blue');
+  });
+
   it('falls back to the main chat model when the dedicated vision model fails', async () => {
     const { setImageGenConfig, setLlmProviderSet } = await import('../src/ai/llmConfig');
     const { extractVisualFeatures } = await import('../src/features/aiImageStudio');
