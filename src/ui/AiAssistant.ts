@@ -406,6 +406,8 @@ export function mountGlobalAssistant(): void {
   input.setAttribute('aria-label', '想对小助手说的话');
   const attachBtn = el('button', { class: 'ai-tool-btn', type: 'button' }, [icon('plus')]);
   attachBtn.setAttribute('aria-label', '添加图片或文件');
+  attachBtn.setAttribute('aria-haspopup', 'dialog');
+  attachBtn.setAttribute('aria-expanded', 'false');
   const sendBtn = el('button', { class: 'ai-send', type: 'submit' }, [icon('send')]);
   sendBtn.setAttribute('aria-label', '发送');
   const form = el('form', { class: 'ai-composer' }, [
@@ -995,7 +997,7 @@ export function mountGlobalAssistant(): void {
 
   function closePanel(): void {
     busy?.abort();
-    closeAttachMenu();
+    closeAttachMenu(true);
     clearGestureVisuals();
     setFullscreen(false);
     root.classList.remove('is-open');
@@ -1052,10 +1054,13 @@ export function mountGlobalAssistant(): void {
 
   let attachMenuTrap: (() => void) | null = null;
   let attachMenuFocusedFrom: HTMLElement | null = null;
+  let attachMenuClosing = false;
 
-  function closeAttachMenu(): void {
-    if (attachMenu.hidden && !attachMenuTrap) return;
+  function finishCloseAttachMenu(): void {
     attachMenu.hidden = true;
+    attachMenu.classList.remove('is-closing', 'is-opening');
+    attachBtn.classList.remove('is-open');
+    attachBtn.setAttribute('aria-expanded', 'false');
     attachMenu.replaceChildren();
     attachMenuTrap?.();
     attachMenuTrap = null;
@@ -1063,6 +1068,24 @@ export function mountGlobalAssistant(): void {
     const backTo = attachMenuFocusedFrom;
     attachMenuFocusedFrom = null;
     backTo?.focus({ preventScroll: true });
+    attachMenuClosing = false;
+  }
+
+  /** immediate=true 用于选中文件后立刻收菜单，不等退场动画。 */
+  function closeAttachMenu(immediate = false): void {
+    if (attachMenu.hidden && !attachMenuTrap) return;
+    if (attachMenuClosing) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (immediate || reduced) {
+      finishCloseAttachMenu();
+      return;
+    }
+    attachMenuClosing = true;
+    attachMenu.classList.remove('is-opening');
+    attachMenu.classList.add('is-closing');
+    attachBtn.classList.remove('is-open');
+    attachBtn.setAttribute('aria-expanded', 'false');
+    window.setTimeout(finishCloseAttachMenu, 190);
   }
 
   function openAttachMenu(): void {
@@ -1074,19 +1097,19 @@ export function mountGlobalAssistant(): void {
     const camera = createButton({
       label: '拍照',
       icon: 'camera',
-      onClick: () => { closeAttachMenu(); void pickFile('camera'); },
+      onClick: () => { closeAttachMenu(true); void pickFile('camera'); },
     });
     const album = createButton({
       label: '从相册选图',
       variant: 'secondary',
       icon: 'image',
-      onClick: () => { closeAttachMenu(); void pickFile('album'); },
+      onClick: () => { closeAttachMenu(true); void pickFile('album'); },
     });
     const file = createButton({
       label: '上传文件',
       variant: 'secondary',
       icon: 'box',
-      onClick: () => { closeAttachMenu(); void pickFile('file'); },
+      onClick: () => { closeAttachMenu(true); void pickFile('file'); },
     });
     const cancel = createButton({ label: '取消', variant: 'text', onClick: () => closeAttachMenu() });
     const sheet = el('div', { class: 'ai-attach-menu-sheet' }, [
@@ -1098,6 +1121,10 @@ export function mountGlobalAssistant(): void {
     scrim.onclick = () => closeAttachMenu();
     attachMenu.replaceChildren(scrim, sheet);
     attachMenu.hidden = false;
+    attachMenu.classList.remove('is-closing');
+    attachMenu.classList.add('is-opening');
+    attachBtn.classList.add('is-open');
+    attachBtn.setAttribute('aria-expanded', 'true');
     makeAppInert();
     attachMenuTrap = trapFocusIn(attachMenu, closeAttachMenu);
     camera.focus();
@@ -1139,7 +1166,7 @@ export function mountGlobalAssistant(): void {
     e.preventDefault();
     const text = input.value.trim();
     if (!text && !pendingAttachment) return;
-    closeAttachMenu();
+    closeAttachMenu(true);
     input.value = '';
     input.placeholder = '跟我说点什么…';
     const att = pendingAttachment;
