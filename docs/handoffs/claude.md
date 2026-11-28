@@ -4,7 +4,7 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-11-28
 Status: active
-Latest version: `1.2.13` (Android `versionCode: 90`, 局域网同步增强、后端路由修复、AI 助手高刷 GPU 动画与卡片排版优化)
+Latest version: `1.2.14` (Android `versionCode: 91`, 生图看图模型与画质规格、Responses 接口与中转连通性优化)
 
 ## Summary of Accomplished Work
 
@@ -26,14 +26,17 @@ Latest version: `1.2.13` (Android `versionCode: 90`, 局域网同步增强、后
    - `assistantContent.ts` + `assistant.css`：消除服药统计卡重复显示百分比、图例窄屏防溢出、事实卡去嵌套硬边框、清理快捷胶囊玻璃底色。
 5. **验证与产物**：`npm run release:build` 通过；`npm run typecheck` 0 错误；Vitest **106 文件 / 742 项** 全过；Android Gradle `testDebugUnitTest` 通过；Playwright 四视口 **164/164** 全过；360×800 / 320×568 实拍截图自查并收口折行细节；APK **21,016,310** 字节（sha256 `2653c841974131e04b8df51e4a03050ca6c70aaa4da1c0194f986230f67ba684`，较 v1.2.12 +6,184 字节），Web Bundle **8,385,027** 字节（sha256 `462c9c122cc032fa44d239868b00a9b237bd15f90ba91f271f9b9313ab26f11f`），118 个内嵌资源校验通过。
 
-### 91. 生图独立看图模型、画面规格与出图成功率优化（未发布，待定版本）
+### 91. 生图看图模型、画质规格、Responses 接口与中转连通性（随 `v1.2.14` / `versionCode 91` 发布）
 
 1. **生图面板新增独立看图模型**：`ImageGenConfig` 增加可选 `chatModel`；填写后药盒特征提取走生图服务商自己的 `/chat/completions` 和密钥，留空仍复用「对话模型」。`getEffectiveImageChatConfig()` 在生图地址/密钥不全时整组回落到主对话模型，避免把 A 家密钥配到 B 家地址；提取失败先回退主对话模型，再回退本地形态推断。
 2. **助手对话可复用生图服务**：面板新增「同步为助手对话模型」按钮，把当前生图服务 + 看图模型写成 `image-gen-chat` 供应商并设为当前，原有服务商保留；地址会剥掉 `/images/*` 后缀再写入，避免助手拼出错误的 chat 路径。
 3. **画质与规格**：新增 `aspectRatio`（1:1 / 4:3 / 3:4 / 16:9）与 `quality`（standard / high）；`resolveImageGenParams()` 按模型换算尺寸——Agnes 用 `1K/2K + ratio`、DALL·E 3 用 `1792x1024` 档与 `hd`、GPT Image 用 `1536x1024` 档与 `high`，其余中转给长边尺寸。高清出图存储上限放宽到 1080px / 260KB（`compressBoxPhoto` 支持可选 `maxEdge/targetBytes`），标准仍为 720px / 220KB。
 4. **出图成功率**：请求超时 60s → 90s；429/5xx 退避 600ms 重试一次；尺寸/清晰度被 400/422 拒绝时自动改用极简请求体再试一次；新增图片二进制响应、`data` 为对象的返回、`images/output` 字段、data-URI 直链与正确 MIME 解析；特征提取兼容模型返回数组内容与 ```json 代码块包裹。
 5. **配置档案**：`ImageGenProfile` 同步保存/载入看图模型、比例与清晰度；旧档案缺字段按 1:1 / 标准处理。
-6. **验证**：`npm run typecheck` 0 错误；Vitest **106 文件 / 746 项**全过（新增 9 项覆盖尺寸映射、400 极简重试、503 重试、对象/DataURI 解析、独立看图模型与主模型回落、配置载入与一键同步）。未执行发版与真机验证。
+6. **中转连接诊断**：粘贴的完整端点（含 `/images/generations`、`/images/edits`、`/models`）统一剥成 Base URL；`listModels` 抛带状态码的 `LlmHttpError`；对话体检在 `/models` 404/405/400 时改用 1 token 最小对话请求实测，生图体检在同样情况改用根地址探测，不再把「没开放模型列表」误报成无法连接；401/403 与跨域/超时分别给出不同提示。
+7. **Responses 接口支持**：新增 `src/ai/responsesApi.ts`（`/responses` 地址解析、`input_text`/`input_image` 请求体、`output_text`/`output` 数组/嵌套 response/choices 多形态解析、`text.format` 被拒自动降级）；看图特征提取在 `/chat/completions` 404/405/501 时自动改走 `/responses`；对话体检在 chat 端点缺失时也会试 `/responses` 并提示「只提供 Responses 接口」。助手对话暂仍走 Chat Completions（工具与流式协议未改）。
+8. **验证**：`npm run typecheck` 0 错误；Vitest **106 文件 / 748 项**全过（新增 11 项覆盖尺寸映射、400 极简重试、503 重试、对象/DataURI 解析、独立看图模型与主模型回落、配置载入与一键同步、Responses-only 中转与看图改道）；`npm run release:build` 通过，Playwright 四视口 **164/164** 全过；APK **21,020,186** 字节（sha256 `19b57bcb415a7bb78f552545a27c47e3a1df7fffd20739abac1bbdb79276ddde`，较 1.2.13 +3,876 字节），Web Bundle **8,388,924** 字节（sha256 `cdf81e118cc9307982ebaffa9b8f33aac67b6554470d46db83f6512e4e557691`）。
+9. **小助手附件菜单动画**：`openAttachMenu()` 新增 `is-opening` 入场（遮罩 200ms 淡入 + 面板 300ms 自下弹起），`closeAttachMenu(immediate?)` 改为 `is-closing` 退场 190ms 后再 `hidden` 并清空；选中文件与关闭面板走 `immediate=true` 立即收，避免与系统选择器抢焦点。`+` 按钮加 `is-open` 后图标旋转 45° 成「×」并变主题色，`aria-expanded` 同步；附件胶囊 200ms 弹入；`prefers-reduced-motion` 下以上动画全部关闭。
 
 ### 89. 底部五个一级页恢复即时切换并消除点击闪烁（已随 `v1.2.12` / `versionCode 89` 发布）
 

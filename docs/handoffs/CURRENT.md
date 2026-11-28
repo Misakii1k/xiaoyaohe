@@ -2,8 +2,19 @@
 
 Updated: 2026-11-28
 Integration branch: `main` (同步自 `workspace/claude`)
-Product version: `1.2.13` (versionCode 90)
-Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 局域网同步增强、后端路由修复、AI 助手高刷动画与卡片排版优化 — v1.2.13 (versionCode 90)
+Product version: `1.2.14` (versionCode 91)
+Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 生图看图模型与画质规格、Responses 接口与中转连通性优化 — v1.2.14 (versionCode 91)
+
+## Release v1.2.14 (versionCode 91, workspace/claude)
+
+- **核心改动**：
+  - **生图看图模型**：生图面板新增可选 `chatModel`，参考图特征提取优先走生图服务商自己的对话接口，留空复用「对话模型」；失败先回落主对话模型再回落本地推断。新增「同步为助手对话模型」，把该服务写成 `image-gen-chat` 供应商并设为当前，原服务商保留。
+  - **画质与规格**：新增画面比例（1:1 / 4:3 / 3:4 / 16:9）与清晰度（标准 / 高清），`resolveImageGenParams` 按模型换算 Agnes `1K/2K`、DALL·E 3 `1792x1024`/`hd`、GPT Image `1536x1024`/`high`；高清出图存储放宽到 1080px / 260KB。
+  - **出图成功率**：超时 90s、429/5xx 退避重试、400/422 尺寸被拒自动改极简请求；补齐二进制响应、对象型 data、images/output、data-URI 与 MIME 解析。
+  - **中转连通性**：完整端点后缀自动剥离；`/models` 缺失不再误报无法连接，对话体检改用 1 token 最小请求、生图体检改用根地址探测；401/403/跨域/超时分别提示。
+  - **Responses 接口**：新增 `responsesApi.ts`，看图提取在 chat 端点 404/405 时自动改走 `/responses`；对话体检同样兜底探测。助手对话仍走 Chat Completions。
+  - **小助手附件菜单动画**：点击输入框左侧「+」时遮罩淡入、菜单自下弹起，图标旋转成关闭样子；收起与选中文件后各自有退场/立即收两种路径，附件胶囊弹入；`prefers-reduced-motion` 下全部关闭。
+- **质量门禁与产物**：`npm run release:build` 通过；Typecheck 0 错误、Vitest **106 文件 / 748 项**、Playwright 4 视口 **164/164** 全过；118 个内嵌资源校验通过。APK **21,020,186** 字节（sha256 `19b57bcb415a7bb78f552545a27c47e3a1df7fffd20739abac1bbdb79276ddde`，较 v1.2.13 的 21,016,310 字节 +3,876），Web Bundle **8,388,924** 字节（sha256 `cdf81e118cc9307982ebaffa9b8f33aac67b6554470d46db83f6512e4e557691`）。
 
 ## Release v1.2.13 (versionCode 90, workspace/claude)
 
