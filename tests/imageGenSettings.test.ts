@@ -20,6 +20,9 @@ import {
   saveImageGenProfile,
   getSavedImageGenProfiles,
   deleteImageGenProfile,
+  setImageGenConfig,
+  setLlmProviderSet,
+  getLlmProviderSet,
 } from '../src/ai/llmConfig';
 
 describe('imageGenSettingsPanel custom profile management & zero preset templates', () => {
@@ -111,5 +114,72 @@ describe('imageGenSettingsPanel custom profile management & zero preset template
     expect(saved[0].baseUrl).toBe('https://apihub.agnes-ai.com/v1');
     expect(saved[0].model).toBe('agnes-image-2.1-flash');
     expect(saved[0].apiKey).toBe('sk-test-secret');
+  });
+
+  it('renders dedicated vision model plus aspect ratio and quality controls', () => {
+    const { element } = renderImageGenSettingsPanel();
+    const text = element.textContent || '';
+    expect(text).toContain('看图模型');
+    expect(text).toContain('画面比例');
+    expect(text).toContain('清晰度');
+    expect(text).toContain('同步为助手对话模型');
+  });
+
+  it('restores chat model, aspect ratio and quality when loading a profile', async () => {
+    await saveImageGenProfile({
+      name: '高清横版专线',
+      baseUrl: 'https://img.example.com/v1',
+      apiKey: 'sk-img',
+      model: 'gpt-image-1',
+      endpointMode: 'generations',
+      chatModel: 'vision-chat-1',
+      aspectRatio: '4:3',
+      quality: 'high',
+    });
+
+    const { element } = renderImageGenSettingsPanel();
+    const nameBtn = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('高清横版专线'),
+    );
+    expect(nameBtn).toBeDefined();
+    nameBtn?.click();
+
+    const chatInput = element.querySelector('input[placeholder*="gpt-4o-mini"]') as HTMLInputElement;
+    expect(chatInput.value).toBe('vision-chat-1');
+
+    const selects = Array.from(element.querySelectorAll('select')) as HTMLSelectElement[];
+    const aspectSelect = selects.find((s) => Array.from(s.options).some((o) => o.value === '4:3'));
+    const qualitySelect = selects.find((s) => Array.from(s.options).some((o) => o.value === 'high'));
+    expect(aspectSelect?.value).toBe('4:3');
+    expect(qualitySelect?.value).toBe('high');
+  });
+
+  it('syncs the image panel chat model into the assistant provider list', async () => {
+    await setImageGenConfig({
+      enabled: true,
+      baseUrl: 'https://img.example.com/v1',
+      apiKey: 'img-key',
+      model: 'gpt-image-1',
+      chatModel: 'vision-chat-1',
+    });
+    await setLlmProviderSet({
+      providers: [{ id: 'default', label: '主对话', baseUrl: 'https://main.example.com/v1', apiKey: 'main-key', model: 'gpt-4o-mini' }],
+      activeId: 'default',
+      failover: false,
+    });
+
+    const { element } = renderImageGenSettingsPanel();
+    const syncBtn = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent === '同步为助手对话模型',
+    );
+    expect(syncBtn).toBeDefined();
+    await (syncBtn as unknown as { onclick: () => Promise<void> }).onclick();
+
+    const set = getLlmProviderSet();
+    expect(set.activeId).toBe('image-gen-chat');
+    expect(set.providers[0]?.id).toBe('image-gen-chat');
+    expect(set.providers[0]?.model).toBe('vision-chat-1');
+    expect(set.providers[0]?.baseUrl).toBe('https://img.example.com/v1');
+    expect(set.providers.some((p) => p.id === 'default')).toBe(true);
   });
 });

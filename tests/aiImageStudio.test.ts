@@ -427,6 +427,173 @@ describe('generateMedPackshot dual-mode network & parsing behavior', () => {
   });
 });
 
+describe('image generation specs, retries and dedicated vision chat', () => {
+  const sampleB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('maps aspect ratio and quality to provider-specific sizes', async () => {
+    const { resolveImageGenParams } = await import('../src/features/aiImageStudio');
+    expect(resolveImageGenParams('gpt-image-1', '1:1', 'standard')).toEqual({ size: '1024x1024' });
+    expect(resolveImageGenParams('gpt-image-1', '16:9', 'high')).toEqual({ size: '1536x1024', quality: 'high' });
+    expect(resolveImageGenParams('gpt-image-1', '3:4', 'standard')).toEqual({ size: '1024x1536' });
+    expect(resolveImageGenParams('dall-e-3', '4:3', 'high')).toEqual({ size: '1792x1024', quality: 'hd' });
+    expect(resolveImageGenParams('agnes-image-2.1-flash', '4:3', 'high')).toEqual({ size: '2K', ratio: '4:3' });
+    expect(resolveImageGenParams('flux-dev', '16:9', 'high')).toEqual({ size: '1536x1024' });
+  });
+
+  it('sends high-quality wide specs and retries minimal body when provider rejects size', async () => {
+    const { setImageGenConfig } = await import('../src/ai/llmConfig');
+    await setImageGenConfig({
+      enabled: true,
+      baseUrl: 'https://api.mockimage.com/v1',
+      apiKey: 'test-key',
+      model: 'gpt-image-1',
+      endpointMode: 'generations',
+      aspectRatio: '16:9',
+      quality: 'high',
+    });
+
+    const sentBodies: Array<Record<string, unknown>> = [];
+    const fakeFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+      sentBodies.push(body);
+      if (sentBodies.length === 1) {
+        return { ok: false, status: 400, json: async () => ({ error: { message: 'invalid size' } }) } as unknown as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: sampleB64 }] }) } as unknown as Response;
+    });
+    vi.stubGlobal('fetch', fakeFetch);
+
+    const blob = await generateMedPackshot({ name: '布洛芬缓释胶囊' });
+    expect(blob).toBeInstanceOf(Blob);
+    expect(sentBodies.length).toBe(2);
+    expect(sentBodies[0]?.size).toBe('1536x1024');
+    expect(sentBodies[0]?.quality).toBe('high');
+    expect(sentBodies[1]?.size).toBeUndefined();
+    expect(sentBodies[1]?.quality).toBeUndefined();
+  });
+
+  it('retries once on 503 before giving up', async () => {
+    const { setImageGenConfig } = await import('../src/ai/llmConfig');
+    await setImageGenConfig({
+      enabled: true,
+      baseUrl: 'https://api.mockimage.com/v1',
+      apiKey: 'test-key',
+      model: 'gpt-image-1',
+      endpointMode: 'generations',
+    });
+
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+      return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: sampleB64 }] }) } as unknown as Response;
+    }));
+
+    const blob = await generateMedPackshot({ name: '感冒灵颗粒' });
+    expect(blob).toBeInstanceOf(Blob);
+    expect(calls).toBe(2);
+  });
+
+  it('parses object-shaped data and data-URI base64 with the right mime type', async () => {
+    const { setImageGenConfig } = await import('../src/ai/llmConfig');
+    await setImageGenConfig({
+      enabled: true,
+      baseUrl: 'https://api.mockimage.com/v1',
+      apiKey: 'test-key',
+      model: 'gpt-image-1',
+      endpointMode: 'generations',
+    });
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { b64_json: `data:image/jpeg;base64,${sampleB64}` } }),
+    }) as unknown as Response));
+
+    const blob = await generateMedPackshot({ name: '维生素C片' });
+    expect(blob.type).toBe('image/jpeg');
+    expect(blob.size).toBeGreaterThan(0);
+  });
+
+  it('uses the dedicated image-panel chat model to read the reference photo', async () => {
+    const { setImageGenConfig, setLlmProviderSet } = await import('../src/ai/llmConfig');
+    const { extractVisualFeatures } = await import('../src/features/aiImageStudio');
+    await setLlmProviderSet({
+      providers: [{ id: 'default', label: '主对话', baseUrl: 'https://main.example.com/v1', apiKey: 'main-key', model: 'gpt-4o-mini' }],
+      activeId: 'default',
+      failover: false,
+    });
+    await setImageGenConfig({
+      enabled: true,
+      baseUrl: 'https://img.example.com/v1',
+      apiKey: 'img-key',
+      model: 'gpt-image-1',
+      chatModel: 'vision-chat-1',
+    });
+
+    let sentUrl = '';
+    let sentBody: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      sentUrl = url;
+      sentBody = JSON.parse(init?.body as string) as Record<string, unknown>;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: '```json\n{"name":"阿莫西林胶囊","dosageText":"0.25g","boxColorTheme":"white with blue wave","form":"paper_box","featureNotes":"blue wave"}\n```' } }],
+        }),
+      } as unknown as Response;
+    }));
+
+    const features = await extractVisualFeatures(new Blob(['photo'], { type: 'image/jpeg' }), '阿莫西林胶囊', '0.25g');
+    expect(sentUrl).toBe('https://img.example.com/v1/chat/completions');
+    expect(sentBody.model).toBe('vision-chat-1');
+    expect(features.boxColorTheme).toBe('white with blue wave');
+    expect(features.featureNotes).toBe('blue wave');
+  });
+
+  it('falls back to the main chat model when the dedicated vision model fails', async () => {
+    const { setImageGenConfig, setLlmProviderSet } = await import('../src/ai/llmConfig');
+    const { extractVisualFeatures } = await import('../src/features/aiImageStudio');
+    await setLlmProviderSet({
+      providers: [{ id: 'default', label: '主对话', baseUrl: 'https://main.example.com/v1', apiKey: 'main-key', model: 'gpt-4o-mini' }],
+      activeId: 'default',
+      failover: false,
+    });
+    await setImageGenConfig({
+      enabled: true,
+      baseUrl: 'https://img.example.com/v1',
+      apiKey: 'img-key',
+      model: 'gpt-image-1',
+      chatModel: 'vision-chat-1',
+    });
+
+    const models: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+      models.push(body.model as string);
+      if (models.length === 1) {
+        return { ok: false, status: 500, json: async () => ({}) } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '{"name":"阿莫西林胶囊","form":"paper_box","boxColorTheme":"main fallback"}' } }] }),
+      } as unknown as Response;
+    }));
+
+    const features = await extractVisualFeatures(new Blob(['photo'], { type: 'image/jpeg' }), '阿莫西林胶囊');
+    expect(models).toEqual(['vision-chat-1', 'gpt-4o-mini']);
+    expect(features.boxColorTheme).toBe('main fallback');
+  });
+});
+
 describe('ImageGenProfile storage operations', () => {
   beforeEach(() => {
     sessionStorage.clear();

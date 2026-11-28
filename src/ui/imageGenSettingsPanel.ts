@@ -1,5 +1,5 @@
 import { el, icon, toast, confirmDialog, promptDialog } from './components';
-import { enhanceSelect } from './primitives/Pickers';
+import { enhanceSelect, createSelectControl } from './primitives/Pickers';
 import {
   getImageGenConfig,
   setImageGenConfig,
@@ -9,7 +9,13 @@ import {
   deleteImageGenProfile,
   pingImageGenService,
   getActiveLlmProvider,
+  getLlmProviderSet,
+  setLlmProviderSet,
+  buildAssistantProviderFromImageChat,
+  MAX_LLM_PROVIDERS,
   type ImageGenEndpointMode,
+  type ImageAspectRatio,
+  type ImageQuality,
 } from '../ai/llmConfig';
 
 export interface ImageGenPanelResult {
@@ -171,6 +177,54 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
     }) as HTMLInputElement;
     modelField.append(modelLabel, modelInput);
 
+    // 参考图理解模型（独立 chat 模型，可选）
+    const chatField = el('div', { class: 'field mt-2' });
+    const chatLabel = el('label', { text: '看图模型（可选）' });
+    const chatInput = el('input', {
+      type: 'text',
+      class: 'input',
+      placeholder: effective.chatModel ? `留空复用：${effective.chatModel}` : '例如：gpt-4o-mini、agnes-chat',
+      value: current.chatModel ?? '',
+    }) as HTMLInputElement;
+    const chatHint = el('div', {
+      class: 'muted text-xs mt-1',
+      text: '填了就用生图服务商的地址和密钥看参考图；留空则用「对话模型」。',
+    });
+    chatField.append(chatLabel, chatInput, chatHint);
+
+    // 画面比例与清晰度
+    const specRow = el('div', { class: 'image-gen-spec-row mt-2' });
+    const aspectField = el('div', { class: 'field' });
+    aspectField.append(el('label', { text: '画面比例' }));
+    const aspectControl = createSelectControl({
+      ariaLabel: '画面比例',
+      options: [
+        { value: '1:1', label: '方形（推荐）' },
+        { value: '4:3', label: '横版 4:3' },
+        { value: '3:4', label: '竖版 3:4' },
+        { value: '16:9', label: '宽屏 16:9' },
+      ],
+      value: effective.aspectRatio,
+    });
+    aspectField.append(aspectControl.root);
+
+    const qualityField = el('div', { class: 'field' });
+    qualityField.append(el('label', { text: '清晰度' }));
+    const qualityControl = createSelectControl({
+      ariaLabel: '清晰度',
+      options: [
+        { value: 'standard', label: '标准' },
+        { value: 'high', label: '高清' },
+      ],
+      value: effective.quality,
+    });
+    qualityField.append(qualityControl.root);
+    specRow.append(aspectField, qualityField);
+    const specHint = el('div', {
+      class: 'muted text-xs mt-1',
+      text: '高清出图更大更清晰，等待也更久；原图修图始终跟随照片本身的比例。',
+    });
+
     // 接口模式选项：auto / edits / generations
     const modeField = el('div', { class: 'field mt-2' });
     const modeLabel = el('label', { text: '生成方式' });
@@ -251,8 +305,13 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
           if (p.baseUrl) urlInput.value = p.baseUrl;
           if (p.apiKey) keyInput.value = p.apiKey;
           modelInput.value = p.model;
+          chatInput.value = p.chatModel ?? '';
           modeSelect.value = p.endpointMode;
           modeControl.refresh();
+          aspectControl.input.value = p.aspectRatio ?? '1:1';
+          aspectControl.refresh();
+          qualityControl.input.value = p.quality ?? 'standard';
+          qualityControl.refresh();
           updateModeHint(p.endpointMode);
           toast(`已载入配置「${p.name}」`);
         };
@@ -288,6 +347,7 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
     const saveProfileBtn = el('button', { class: 'btn tonal', type: 'button', text: '存为新配置' });
     const testBtn = el('button', { class: 'btn tonal', type: 'button', text: '测试生图连接' });
     const copyMainBtn = el('button', { class: 'btn tonal', type: 'button', text: '复用对话模型' });
+    const syncChatBtn = el('button', { class: 'btn tonal', type: 'button', text: '同步为助手对话模型' });
 
     saveProfileBtn.onclick = async () => {
       const defaultName = modelInput.value.trim() || '自定义配置';
@@ -307,6 +367,9 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
           apiKey: keyInput.value.trim(),
           model: modelInput.value.trim() || 'gpt-image-1',
           endpointMode: (modeSelect.value as ImageGenEndpointMode) || 'auto',
+          chatModel: chatInput.value.trim(),
+          aspectRatio: (aspectControl.input.value as ImageAspectRatio) || '1:1',
+          quality: (qualityControl.input.value as ImageQuality) || 'standard',
         });
         refreshProfilesList();
         toast(`配置「${name.trim()}」已保存`);
@@ -324,6 +387,41 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
       urlInput.value = main.baseUrl;
       keyInput.value = main.apiKey;
       toast('已填入当前主 AI 服务商的地址与密钥');
+    };
+
+    // 把生图面板这套服务同时接进「对话模型」，让助手聊天也能直接用。
+    syncChatBtn.onclick = async () => {
+      syncChatBtn.disabled = true;
+      try {
+        await setImageGenConfig({
+          enabled: toggleSwitch.checked,
+          baseUrl: urlInput.value.trim(),
+          apiKey: keyInput.value.trim(),
+          model: modelInput.value.trim() || 'gpt-image-1',
+          endpointMode: (modeSelect.value as ImageGenEndpointMode) || 'auto',
+          chatModel: chatInput.value.trim(),
+          aspectRatio: (aspectControl.input.value as ImageAspectRatio) || '1:1',
+          quality: (qualityControl.input.value as ImageQuality) || 'standard',
+        });
+        refreshChip();
+        const provider = buildAssistantProviderFromImageChat('image-gen-chat');
+        if (!provider) {
+          toast('先填「看图模型」，并配好生图地址和密钥');
+          return;
+        }
+        const set = getLlmProviderSet();
+        const others = set.providers.filter((item) => item.id !== provider.id);
+        await setLlmProviderSet({
+          providers: [provider, ...others].slice(0, MAX_LLM_PROVIDERS),
+          activeId: provider.id,
+          failover: set.failover,
+        });
+        toast('已设为小助手当前对话模型');
+      } catch (e) {
+        toast('同步失败：' + (e instanceof Error ? e.message : String(e)));
+      } finally {
+        syncChatBtn.disabled = false;
+      }
     };
 
     testBtn.onclick = async () => {
@@ -364,6 +462,9 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
           apiKey: keyInput.value.trim(),
           model: modelInput.value.trim() || 'gpt-image-1',
           endpointMode: (modeSelect.value as ImageGenEndpointMode) || 'auto',
+          chatModel: chatInput.value.trim(),
+          aspectRatio: (aspectControl.input.value as ImageAspectRatio) || '1:1',
+          quality: (qualityControl.input.value as ImageQuality) || 'standard',
         };
         await setImageGenConfig(next);
         refreshChip();
@@ -375,8 +476,8 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
       }
     };
 
-    btnRow.append(saveBtn, saveProfileBtn, testBtn, copyMainBtn);
-    formWrap.append(profilesField, urlField, keyField, modelField, modeField, btnRow);
+    btnRow.append(saveBtn, saveProfileBtn, testBtn, copyMainBtn, syncChatBtn);
+    formWrap.append(profilesField, urlField, keyField, modelField, chatField, specRow, specHint, modeField, btnRow);
   }
 
   refreshChip();

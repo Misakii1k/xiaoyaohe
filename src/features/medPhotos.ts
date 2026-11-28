@@ -207,26 +207,34 @@ export async function migrateOversizedMedPhotos(limit = 12): Promise<number> {
   }
 }
 
-/** 压缩到最长边 720px 的 JPEG；多档质量；解码失败时尽量别把超大原图再交回去 */
-export async function compressBoxPhoto(blob: Blob): Promise<Blob> {
-  if (blob.size > 0 && blob.size <= TARGET_BYTES && blob.type === 'image/jpeg') {
+/**
+ * 压缩到指定最长边（默认 720px）的 JPEG；多档质量；解码失败时尽量别把超大原图再交回去。
+ * AI 高清出图可以传更大的 maxEdge，让药盒文字保留更多细节。
+ */
+export async function compressBoxPhoto(
+  blob: Blob,
+  options: { maxEdge?: number; targetBytes?: number } = {},
+): Promise<Blob> {
+  const maxEdge = options.maxEdge && options.maxEdge > 0 ? options.maxEdge : MAX_EDGE;
+  const targetBytes = options.targetBytes && options.targetBytes > 0 ? options.targetBytes : TARGET_BYTES;
+  if (blob.size > 0 && blob.size <= targetBytes && blob.type === 'image/jpeg') {
     try {
       // 这里要判断的是「原图长边是否已经够小」，所以必须按原始尺寸解码，
-      // 不能用会缩边的 decodeImage（那样 width 恒为 MAX_EDGE，判断失去意义）。
-      // 本分支已限定体积不超过 TARGET_BYTES，全尺寸解码的内存开销可控。
+      // 不能用会缩边的 decodeImage（那样 width 恒为 maxEdge，判断失去意义）。
+      // 本分支已限定体积不超过 targetBytes，全尺寸解码的内存开销可控。
       const probe = await createImageBitmap(blob);
       const longEdge = Math.max(probe.width, probe.height);
       probe.close();
-      if (longEdge <= MAX_EDGE) return blob;
+      if (longEdge <= maxEdge) return blob;
     } catch {
       /* 下面走完整压缩 */
     }
   }
 
   try {
-    const bitmap = await decodeImage(blob);
+    const bitmap = await decodeImage(blob, maxEdge);
     try {
-      const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+      const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * scale));
       const height = Math.max(1, Math.round(bitmap.height * scale));
       const canvas = document.createElement('canvas');
@@ -241,10 +249,10 @@ export async function compressBoxPhoto(blob: Blob): Promise<Blob> {
         const out = await canvasToJpeg(canvas, quality);
         if (!out || out.size === 0) continue;
         best = out;
-        if (out.size <= TARGET_BYTES) break;
+        if (out.size <= targetBytes) break;
       }
       // 画布结果必须明显更小，或原图已经过大
-      if (best && best.size > 0 && (best.size < blob.size || blob.size > TARGET_BYTES)) {
+      if (best && best.size > 0 && (best.size < blob.size || blob.size > targetBytes)) {
         return best;
       }
       return preferSmaller(blob, best);
@@ -285,16 +293,16 @@ function invalidateMedPhotoCache(medId: string): void {
   }
 }
 
-async function decodeImage(blob: Blob): Promise<ImageBitmap> {
+async function decodeImage(blob: Blob, maxEdge = MAX_EDGE): Promise<ImageBitmap> {
   // 优先让浏览器在解码时就缩边，显著降低峰值内存。
   //
   // 只能给出 resizeWidth 一个维度：规范规定另一个维度会按原图宽高比自动推导。
-  // 若两个维度都写死 MAX_EDGE，任何非正方形照片都会被拉伸成正方形。
-  // 竖图这里会得到「宽 720、高 > 720」的中间结果，长边由下游 compressBoxPhoto
-  // 的等比缩放收敛到 MAX_EDGE，比例始终保持正确。
+  // 若两个维度都写死 maxEdge，任何非正方形照片都会被拉伸成正方形。
+  // 竖图这里会得到「宽 maxEdge、高 > maxEdge」的中间结果，长边由下游 compressBoxPhoto
+  // 的等比缩放收敛到 maxEdge，比例始终保持正确。
   try {
     return await createImageBitmap(blob, {
-      resizeWidth: MAX_EDGE,
+      resizeWidth: maxEdge,
       resizeQuality: 'low',
     } as ImageBitmapOptions);
   } catch {

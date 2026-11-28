@@ -26,6 +26,15 @@ Latest version: `1.2.13` (Android `versionCode: 90`, 局域网同步增强、后
    - `assistantContent.ts` + `assistant.css`：消除服药统计卡重复显示百分比、图例窄屏防溢出、事实卡去嵌套硬边框、清理快捷胶囊玻璃底色。
 5. **验证与产物**：`npm run release:build` 通过；`npm run typecheck` 0 错误；Vitest **106 文件 / 742 项** 全过；Android Gradle `testDebugUnitTest` 通过；Playwright 四视口 **164/164** 全过；360×800 / 320×568 实拍截图自查并收口折行细节；APK **21,016,310** 字节（sha256 `2653c841974131e04b8df51e4a03050ca6c70aaa4da1c0194f986230f67ba684`，较 v1.2.12 +6,184 字节），Web Bundle **8,385,027** 字节（sha256 `462c9c122cc032fa44d239868b00a9b237bd15f90ba91f271f9b9313ab26f11f`），118 个内嵌资源校验通过。
 
+### 91. 生图独立看图模型、画面规格与出图成功率优化（未发布，待定版本）
+
+1. **生图面板新增独立看图模型**：`ImageGenConfig` 增加可选 `chatModel`；填写后药盒特征提取走生图服务商自己的 `/chat/completions` 和密钥，留空仍复用「对话模型」。`getEffectiveImageChatConfig()` 在生图地址/密钥不全时整组回落到主对话模型，避免把 A 家密钥配到 B 家地址；提取失败先回退主对话模型，再回退本地形态推断。
+2. **助手对话可复用生图服务**：面板新增「同步为助手对话模型」按钮，把当前生图服务 + 看图模型写成 `image-gen-chat` 供应商并设为当前，原有服务商保留；地址会剥掉 `/images/*` 后缀再写入，避免助手拼出错误的 chat 路径。
+3. **画质与规格**：新增 `aspectRatio`（1:1 / 4:3 / 3:4 / 16:9）与 `quality`（standard / high）；`resolveImageGenParams()` 按模型换算尺寸——Agnes 用 `1K/2K + ratio`、DALL·E 3 用 `1792x1024` 档与 `hd`、GPT Image 用 `1536x1024` 档与 `high`，其余中转给长边尺寸。高清出图存储上限放宽到 1080px / 260KB（`compressBoxPhoto` 支持可选 `maxEdge/targetBytes`），标准仍为 720px / 220KB。
+4. **出图成功率**：请求超时 60s → 90s；429/5xx 退避 600ms 重试一次；尺寸/清晰度被 400/422 拒绝时自动改用极简请求体再试一次；新增图片二进制响应、`data` 为对象的返回、`images/output` 字段、data-URI 直链与正确 MIME 解析；特征提取兼容模型返回数组内容与 ```json 代码块包裹。
+5. **配置档案**：`ImageGenProfile` 同步保存/载入看图模型、比例与清晰度；旧档案缺字段按 1:1 / 标准处理。
+6. **验证**：`npm run typecheck` 0 错误；Vitest **106 文件 / 746 项**全过（新增 9 项覆盖尺寸映射、400 极简重试、503 重试、对象/DataURI 解析、独立看图模型与主模型回落、配置载入与一键同步）。未执行发版与真机验证。
+
 ### 89. 底部五个一级页恢复即时切换并消除点击闪烁（已随 `v1.2.12` / `versionCode 89` 发布）
 
 1. **根因**：`v1.2.11` 把底部五个一级页的切换统一接进整页转场。点击后旧页仍留在屏幕上、新页从右侧 24px 盖入，420ms 内两页同屏；首渲染和子页换页又叠加 `preparePage` / `animatePageSwap`，视觉上就是“页面闪一下、像刷新了一遍”。底部导航中的 `/scan` 与 `/meds/inventory` 还不是 keep-alive Tab，会走子页容器，换页时整页从 0.65 透明度淡入，闪烁更明显。

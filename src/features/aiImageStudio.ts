@@ -15,7 +15,13 @@
  *    - 所有输出统一通过 compressBoxPhoto 限制在 720px / 220KB 内，杜绝 WebView 内存溢出
  */
 
-import { getEffectiveImageGenConfig, getActiveLlmProvider } from '../ai/llmConfig';
+import {
+  getEffectiveImageGenConfig,
+  getEffectiveImageChatConfig,
+  getActiveLlmProvider,
+  type ImageAspectRatio,
+  type ImageQuality,
+} from '../ai/llmConfig';
 import { compressBoxPhoto } from './medPhotos';
 import { reportSilentFailure } from '../app/diagnostics';
 
@@ -123,7 +129,7 @@ export function inferDefaultVisualFeatures(name: string, dosageText?: string): M
   };
 }
 
-/** 提取原图包装视觉特征（若失败则优雅回退至默认推测） */
+/** 提取原图包装视觉特征；独立看图模型失败时回落到主对话模型，再回落到本地推断。 */
 export async function extractVisualFeatures(
   photoBlob: Blob,
   name: string,
@@ -131,65 +137,109 @@ export async function extractVisualFeatures(
   signal?: AbortSignal,
 ): Promise<MedVisualFeatures> {
   const fallback = inferDefaultVisualFeatures(name, dosageText);
-  const activeLlm = getActiveLlmProvider();
-  if (!activeLlm.baseUrl || !activeLlm.apiKey) return fallback;
+  const chat = getEffectiveImageChatConfig();
+  if (!chat.configured) return fallback;
 
+  const candidates: Array<{ baseUrl: string; apiKey: string; model: string }> = [
+    { baseUrl: chat.baseUrl, apiKey: chat.apiKey, model: chat.model },
+  ];
+  // 独立看图模型不可用时，补一次主对话模型；两边同源就不重复请求。
+  if (chat.isDedicated) {
+    const main = getActiveLlmProvider();
+    if (main.baseUrl && main.apiKey && main.model && main.baseUrl !== chat.baseUrl) {
+      candidates.push({ baseUrl: main.baseUrl, apiKey: main.apiKey, model: main.model });
+    }
+  }
+
+  let base64: string;
   try {
-    const base64 = await blobToBase64(photoBlob);
-    if (signal?.aborted) return fallback;
-
-    const chatUrl = resolveChatEndpoint(activeLlm.baseUrl);
-    const resp = await fetch(chatUrl, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + activeLlm.apiKey,
-      },
-      body: JSON.stringify({
-        model: activeLlm.model,
-        messages: [
-          {
-            role: 'system',
-            content:
-              '你是医药包装视觉分析助手。观察该药盒照片，提取其外观特征并仅输出严格 JSON，不要 markdown、不要解释。'
-              + '格式：{"name":"药名，可参考用户提供","dosageText":"规格","boxColorTheme":"包装主辅配色描述，如：纯白底配蓝绿条纹","form":"paper_box或bottle","featureNotes":"包装主要图案特征用英文简述，如：green wave pattern with silver logo"}',
-          },
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: `已知药名: ${name || '未知'}, 规格: ${dosageText || '未知'}。请分析图中的药盒包装外观。`,
-              },
-              {
-                type: 'image_url',
-                image_url: { url: `data:image/jpeg;base64,${base64}` },
-              },
-            ],
-          },
-        ],
-        response_format: { type: 'json_object' },
-        temperature: 0.2,
-      }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
-    });
-
-    if (!resp.ok) return fallback;
-    const data = await resp.json() as { choices?: { message?: { content?: string } }[] };
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) return fallback;
-
-    const parsed = JSON.parse(content) as Partial<MedVisualFeatures>;
-    return {
-      name: (parsed.name || name || fallback.name).trim(),
-      dosageText: (parsed.dosageText || dosageText || fallback.dosageText).trim(),
-      form: parsed.form === 'bottle' ? 'bottle' : 'paper_box',
-      boxColorTheme: parsed.boxColorTheme || fallback.boxColorTheme,
-      featureNotes: parsed.featureNotes || fallback.featureNotes,
-    };
+    base64 = await blobToBase64(photoBlob);
   } catch (error) {
-    reportSilentFailure('aiImageStudio.extractFeatures', error);
+    reportSilentFailure('aiImageStudio.encodePhoto', error);
     return fallback;
+  }
+  if (signal?.aborted) return fallback;
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = await requestFeatureExtraction(candidate, base64, name, dosageText, signal);
+      if (parsed) {
+        return {
+          name: (parsed.name || name || fallback.name).trim(),
+          dosageText: (parsed.dosageText || dosageText || fallback.dosageText).trim(),
+          form: parsed.form === 'bottle' ? 'bottle' : 'paper_box',
+          boxColorTheme: parsed.boxColorTheme || fallback.boxColorTheme,
+          featureNotes: parsed.featureNotes || fallback.featureNotes,
+        };
+      }
+    } catch (error) {
+      reportSilentFailure('aiImageStudio.extractFeatures', error);
+      if (signal?.aborted) return fallback;
+    }
+  }
+  return fallback;
+}
+
+/** 单次视觉特征提取请求；拿不到完整 JSON 时返回 null 交给下一家。 */
+async function requestFeatureExtraction(
+  cfg: { baseUrl: string; apiKey: string; model: string },
+  base64: string,
+  name: string,
+  dosageText?: string,
+  signal?: AbortSignal,
+): Promise<Partial<MedVisualFeatures> | null> {
+  const chatUrl = resolveChatEndpoint(cfg.baseUrl);
+  const resp = await fetch(chatUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer ' + cfg.apiKey,
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      messages: [
+        {
+          role: 'system',
+          content:
+            '你是医药包装视觉分析助手。观察该药盒照片，提取其外观特征并仅输出严格 JSON，不要 markdown、不要解释。'
+            + '格式：{"name":"药名，可参考用户提供","dosageText":"规格","boxColorTheme":"包装主辅配色描述，如：纯白底配蓝绿条纹","form":"paper_box或bottle","featureNotes":"包装主要图案特征用英文简述，如：green wave pattern with silver logo"}',
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `已知药名: ${name || '未知'}, 规格: ${dosageText || '未知'}。请分析图中的药盒包装外观。`,
+            },
+            {
+              type: 'image_url',
+              image_url: { url: `data:image/jpeg;base64,${base64}` },
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.2,
+    }),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
+  });
+
+  if (!resp.ok) return null;
+  const data = await resp.json() as { choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }> };
+  const raw = data.choices?.[0]?.message?.content;
+  const content = typeof raw === 'string'
+    ? raw
+    : Array.isArray(raw)
+      ? raw.map((part) => part?.text || '').join('')
+      : '';
+  const cleaned = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(cleaned.slice(start, end + 1)) as Partial<MedVisualFeatures>;
+  } catch {
+    return null;
   }
 }
 
@@ -315,7 +365,11 @@ export async function generateMedPackshot(options: GeneratePackshotOptions): Pro
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
   onProgress?.('正在压缩优化药盒图片…');
-  const compressed = await compressBoxPhoto(rawBlob);
+  // 高清出图保留到 1080px，手机上放大看药盒文字更清楚；标准仍压到 720px 省内存。
+  const compressed = await compressBoxPhoto(
+    rawBlob,
+    config.quality === 'high' ? { maxEdge: 1080, targetBytes: 260_000 } : undefined,
+  );
   return compressed;
 }
 
@@ -378,10 +432,42 @@ export async function requestImageEdit(
   throw new ImageGenError('未能从返回结果中解析出图片');
 }
 
+/** 按模型能力把「画面比例 + 清晰度」换算成各家接口认的尺寸参数。 */
+export function resolveImageGenParams(
+  model: string,
+  aspectRatio: ImageAspectRatio = '1:1',
+  quality: ImageQuality = 'standard',
+): { size: string; ratio?: string; quality?: string } {
+  const lower = model.toLowerCase();
+  const wide = aspectRatio === '4:3' || aspectRatio === '16:9';
+  const tall = aspectRatio === '3:4';
+
+  // Agnes 原生用 1K/2K + 比例字符串
+  if (lower.includes('agnes')) {
+    return { size: quality === 'high' ? '2K' : '1K', ratio: aspectRatio };
+  }
+  // DALL·E 3 只认三档尺寸 + standard/hd
+  if (lower.startsWith('dall-e-3')) {
+    return {
+      size: wide ? '1792x1024' : tall ? '1024x1792' : '1024x1024',
+      ...(quality === 'high' ? { quality: 'hd' } : {}),
+    };
+  }
+  // GPT Image 系列支持横竖长边尺寸 + high 清晰度
+  if (lower.startsWith('gpt-image')) {
+    return {
+      size: wide ? '1536x1024' : tall ? '1024x1536' : '1024x1024',
+      ...(quality === 'high' ? { quality: 'high' } : {}),
+    };
+  }
+  // 通用中转：给长边尺寸，被拒时自动退回 1024x1024，不额外发 quality 免得踩雷
+  return { size: wide ? '1536x1024' : tall ? '1024x1536' : '1024x1024' };
+}
+
 /** 通过 JSON 调用 /images/generations 接口 */
 export async function requestImageGeneration(
   url: string,
-  config: { apiKey: string; model: string },
+  config: { apiKey: string; model: string; aspectRatio?: ImageAspectRatio; quality?: ImageQuality },
   prompt: string,
   requestB64: boolean,
   signal?: AbortSignal,
@@ -390,60 +476,84 @@ export async function requestImageGeneration(
   const modelLower = config.model.toLowerCase();
   const isAgnes = modelLower.includes('agnes');
   const isOpenAiStandard = modelLower.startsWith('dall-e') || modelLower.startsWith('gpt-image');
+  const params = resolveImageGenParams(config.model, config.aspectRatio, config.quality);
+  const referenceDataUri = inputImageBase64
+    ? (inputImageBase64.startsWith('data:')
+      ? inputImageBase64
+      : `data:image/jpeg;base64,${inputImageBase64}`)
+    : undefined;
 
-  const body: Record<string, unknown> = {
-    model: config.model,
-    prompt,
+  // includeSpecs=false 是给 400/422 的极简重试：只保留模型与提示词，尺寸/清晰度回到服务商默认。
+  const buildBody = (includeSpecs: boolean): Record<string, unknown> => {
+    const body: Record<string, unknown> = {
+      model: config.model,
+      prompt,
+    };
+
+    if (isAgnes) {
+      if (includeSpecs) {
+        body.size = params.size;
+        body.ratio = params.ratio;
+      }
+      if (requestB64) {
+        body.return_base64 = true;
+        body.extra_body = { response_format: 'b64_json' };
+      }
+      if (referenceDataUri) {
+        const extra = (body.extra_body as Record<string, unknown>) || {};
+        extra.image = [referenceDataUri];
+        body.extra_body = extra;
+      }
+      return body;
+    }
+
+    if (isOpenAiStandard) {
+      if (includeSpecs) {
+        body.size = params.size;
+        if (params.quality) body.quality = params.quality;
+      }
+      body.n = 1;
+      if (requestB64) body.response_format = 'b64_json';
+      return body;
+    }
+
+    // 通用兼容模式（中转、Flux、CogView 等）
+    if (includeSpecs) body.size = params.size;
+    if (requestB64) {
+      body.return_base64 = true;
+      body.response_format = 'b64_json';
+      body.extra_body = { response_format: 'b64_json' };
+    }
+    if (referenceDataUri) {
+      const extra = (body.extra_body as Record<string, unknown>) || {};
+      extra.image = [referenceDataUri];
+      body.extra_body = extra;
+    }
+    return body;
   };
 
-  if (isAgnes) {
-    body.size = '1K';
-    body.ratio = '1:1';
-    if (requestB64) {
-      body.return_base64 = true;
-      body.extra_body = { response_format: 'b64_json' };
-    }
-    if (inputImageBase64) {
-      const dataUri = inputImageBase64.startsWith('data:')
-        ? inputImageBase64
-        : `data:image/jpeg;base64,${inputImageBase64}`;
-      const extra = (body.extra_body as Record<string, unknown>) || {};
-      extra.image = [dataUri];
-      body.extra_body = extra;
-    }
-  } else if (isOpenAiStandard) {
-    body.size = '1024x1024';
-    body.n = 1;
-    if (requestB64) {
-      body.response_format = 'b64_json';
-    }
-  } else {
-    // 通用兼容模式（中转、Flux、CogView 等）
-    body.size = '1024x1024';
-    if (requestB64) {
-      body.return_base64 = true;
-      body.response_format = 'b64_json';
-      body.extra_body = { response_format: 'b64_json' };
-    }
-    if (inputImageBase64) {
-      const dataUri = inputImageBase64.startsWith('data:')
-        ? inputImageBase64
-        : `data:image/jpeg;base64,${inputImageBase64}`;
-      const extra = (body.extra_body as Record<string, unknown>) || {};
-      extra.image = [dataUri];
-      body.extra_body = extra;
-    }
-  }
-
-  const resp = await fetch(url, {
+  const post = (body: Record<string, unknown>): Promise<Response> => fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       authorization: 'Bearer ' + config.apiKey,
     },
     body: JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
   });
+
+  let body = buildBody(true);
+  let resp = await post(body);
+  // 限流和临时服务端故障退避重试一次，避免高峰时段直接失败。
+  if (!resp.ok && isRetryableImageStatus(resp.status)) {
+    await delayWithSignal(600, signal);
+    resp = await post(body);
+  }
+  // 尺寸/清晰度不被支持时退回极简请求，保住这次出图。
+  if (!resp.ok && (resp.status === 400 || resp.status === 422)) {
+    body = buildBody(false);
+    resp = await post(body);
+  }
 
   if (!resp.ok) {
     const errorData = await resp.json().catch(() => ({})) as { error?: { message?: string } | string };
@@ -453,23 +563,43 @@ export async function requestImageGeneration(
     throw new ImageGenError(msg, resp.status);
   }
 
-  const json = await resp.json() as {
-    data?: Array<{ b64_json?: string; url?: string; image?: string; b64?: string }>;
-    image?: string;
-  };
-
-  const item = json.data?.[0];
-  const b64 = item?.b64_json || item?.image || item?.b64 || (typeof json.image === 'string' ? json.image : undefined);
-
-  if (b64) {
-    return base64ToBlob(b64, 'image/png');
+  // 少数服务商直接回图片二进制。
+  const contentType = resp.headers?.get?.('content-type') || '';
+  if (contentType.startsWith('image/')) {
+    return await resp.blob();
   }
 
-  if (item?.url) {
-    const urlStr = item.url;
+  const json = await resp.json() as {
+    data?: Array<{ b64_json?: string; url?: string; image?: string; b64?: string }> | { b64_json?: string; url?: string };
+    images?: Array<{ url?: string; b64_json?: string }>;
+    output?: Array<{ url?: string; b64_json?: string }>;
+    image?: string;
+    url?: string;
+  };
+
+  const firstOf = (value: unknown): Record<string, unknown> | undefined => {
+    if (Array.isArray(value)) return value[0] as Record<string, unknown> | undefined;
+    if (value && typeof value === 'object') return value as Record<string, unknown>;
+    return undefined;
+  };
+  const item = firstOf(json.data) ?? firstOf(json.images) ?? firstOf(json.output);
+  const b64 = (typeof item?.b64_json === 'string' && item.b64_json)
+    || (typeof item?.image === 'string' && item.image)
+    || (typeof item?.b64 === 'string' && item.b64)
+    || (typeof json.image === 'string' ? json.image : undefined);
+
+  if (b64) {
+    return base64ToBlob(b64, mimeFromBase64Payload(b64));
+  }
+
+  const urlStr = typeof item?.url === 'string' ? item.url : (typeof json.url === 'string' ? json.url : undefined);
+  if (urlStr) {
+    if (urlStr.startsWith('data:')) {
+      return base64ToBlob(urlStr, mimeFromBase64Payload(urlStr));
+    }
     try {
       const imgResp = await fetch(urlStr, {
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
       });
       if (!imgResp.ok) throw new ImageGenError(`拉取生成的图片失败（HTTP ${imgResp.status}）`);
       return await imgResp.blob();
@@ -483,6 +613,29 @@ export async function requestImageGeneration(
   }
 
   throw new ImageGenError('未能从返回结果中解析出图片');
+}
+
+function isRetryableImageStatus(status: number): boolean {
+  return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+function delayWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    }, { once: true });
+  });
+}
+
+function mimeFromBase64Payload(payload: string): string {
+  const match = /^data:([^;,]+)[;,]/.exec(payload);
+  return match?.[1] || 'image/png';
 }
 
 export function resolveImageEditUrl(baseUrl: string): string {

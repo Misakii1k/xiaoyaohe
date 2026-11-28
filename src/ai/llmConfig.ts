@@ -419,6 +419,19 @@ function buildLegacyLlmConfig(legacy: Partial<LlmConfig>): LlmConfig {
 
 export type ImageGenEndpointMode = 'auto' | 'edits' | 'generations';
 
+/** 出图比例；只影响文生图，修图模式始终跟随原照片。 */
+export type ImageAspectRatio = '1:1' | '4:3' | '3:4' | '16:9';
+/** 出图清晰度；high 会按模型能力提升尺寸档位。 */
+export type ImageQuality = 'standard' | 'high';
+
+export function normalizeImageAspectRatio(value: unknown): ImageAspectRatio {
+  return value === '4:3' || value === '3:4' || value === '16:9' ? value : '1:1';
+}
+
+export function normalizeImageQuality(value: unknown): ImageQuality {
+  return value === 'high' ? 'high' : 'standard';
+}
+
 /** 独立 AI 生图服务商配置 */
 export interface ImageGenConfig {
   enabled: boolean;
@@ -426,6 +439,10 @@ export interface ImageGenConfig {
   apiKey: string;
   model: string;
   endpointMode?: ImageGenEndpointMode;
+  /** 可选的对话/视觉模型，专门用于看参考图、提取药盒特征；留空则用「对话模型」。 */
+  chatModel?: string;
+  aspectRatio?: ImageAspectRatio;
+  quality?: ImageQuality;
 }
 
 export const DEFAULT_IMAGE_GEN_CONFIG: ImageGenConfig = {
@@ -434,6 +451,9 @@ export const DEFAULT_IMAGE_GEN_CONFIG: ImageGenConfig = {
   apiKey: '',
   model: 'gpt-image-1',
   endpointMode: 'auto',
+  chatModel: '',
+  aspectRatio: '1:1',
+  quality: 'standard',
 };
 
 /** 读取当前保存的生图独立配置 */
@@ -451,6 +471,9 @@ export function getImageGenConfig(): ImageGenConfig {
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
       model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : 'gpt-image-1',
       endpointMode: mode,
+      chatModel: typeof parsed.chatModel === 'string' ? parsed.chatModel.trim() : '',
+      aspectRatio: normalizeImageAspectRatio(parsed.aspectRatio),
+      quality: normalizeImageQuality(parsed.quality),
     };
   } catch {
     return { ...DEFAULT_IMAGE_GEN_CONFIG };
@@ -471,6 +494,9 @@ export async function setImageGenConfig(cfg: ImageGenConfig): Promise<void> {
     endpointMode: cfg.endpointMode === 'edits' || cfg.endpointMode === 'generations'
       ? cfg.endpointMode
       : 'auto',
+    chatModel: (cfg.chatModel ?? '').trim(),
+    aspectRatio: normalizeImageAspectRatio(cfg.aspectRatio),
+    quality: normalizeImageQuality(cfg.quality),
   };
   await serializeConfigMutation(async () => {
     await setSessionSecret(JSON.stringify(clean), IMAGE_GEN_CONFIG_SECRET_KEY);
@@ -484,6 +510,9 @@ export interface ImageGenProfile {
   apiKey: string;
   model: string;
   endpointMode: ImageGenEndpointMode;
+  chatModel?: string;
+  aspectRatio?: ImageAspectRatio;
+  quality?: ImageQuality;
   createdAt: number;
 }
 
@@ -501,6 +530,9 @@ export function getSavedImageGenProfiles(): ImageGenProfile[] {
       apiKey: typeof item.apiKey === 'string' ? item.apiKey.trim() : '',
       model: typeof item.model === 'string' && item.model.trim() ? item.model.trim() : 'gpt-image-1',
       endpointMode: (item.endpointMode === 'edits' || item.endpointMode === 'generations' ? item.endpointMode : 'auto') as ImageGenEndpointMode,
+      chatModel: typeof item.chatModel === 'string' ? item.chatModel.trim() : '',
+      aspectRatio: normalizeImageAspectRatio(item.aspectRatio),
+      quality: normalizeImageQuality(item.quality),
       createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
     }));
   } catch {
@@ -523,6 +555,9 @@ export async function saveImageGenProfile(profile: Omit<ImageGenProfile, 'id' | 
     apiKey: profile.apiKey.trim(),
     model: profile.model.trim() || 'gpt-image-1',
     endpointMode: profile.endpointMode === 'edits' || profile.endpointMode === 'generations' ? profile.endpointMode : 'auto',
+    chatModel: (profile.chatModel ?? '').trim(),
+    aspectRatio: normalizeImageAspectRatio(profile.aspectRatio),
+    quality: normalizeImageQuality(profile.quality),
     createdAt: Date.now(),
   };
   const existingIdx = list.findIndex((p) => p.id === id);
@@ -557,6 +592,9 @@ export function getEffectiveImageGenConfig(): {
   apiKey: string;
   model: string;
   endpointMode: ImageGenEndpointMode;
+  chatModel: string;
+  aspectRatio: ImageAspectRatio;
+  quality: ImageQuality;
   isConfigured: boolean;
   isDerivedFromMain: boolean;
 } {
@@ -578,9 +616,70 @@ export function getEffectiveImageGenConfig(): {
     apiKey,
     model,
     endpointMode,
+    chatModel: (cfg.chatModel ?? '').trim(),
+    aspectRatio: normalizeImageAspectRatio(cfg.aspectRatio),
+    quality: normalizeImageQuality(cfg.quality),
     isConfigured,
     isDerivedFromMain,
   };
+}
+
+/**
+ * 参考图理解实际使用的对话模型配置。
+ * - 生图面板填了对话模型，且生图服务地址/密钥齐全：走生图服务商自己的 chat 接口；
+ * - 否则回落到「对话模型」里当前选中的服务商，绝不把 A 家的密钥配到 B 家地址。
+ */
+export function getEffectiveImageChatConfig(): {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** 是否使用生图面板独立配置的对话模型（false 表示复用主对话模型）。 */
+  isDedicated: boolean;
+  configured: boolean;
+} {
+  const cfg = getImageGenConfig();
+  const chatModel = (cfg.chatModel ?? '').trim();
+  const imageUrl = cfg.baseUrl.trim();
+  const imageKey = cfg.apiKey.trim();
+
+  if (chatModel && imageUrl && imageKey) {
+    return {
+      baseUrl: imageUrl,
+      apiKey: imageKey,
+      model: chatModel,
+      isDedicated: true,
+      configured: true,
+    };
+  }
+
+  const active = getActiveLlmProvider();
+  return {
+    baseUrl: active.baseUrl.trim(),
+    apiKey: active.apiKey.trim(),
+    model: active.model.trim(),
+    isDedicated: false,
+    configured: Boolean(active.baseUrl.trim() && active.apiKey.trim() && active.model.trim()),
+  };
+}
+
+/** 把生图面板里的对话模型整理成一家可写入「对话模型」的服务商配置。 */
+export function buildAssistantProviderFromImageChat(providerId: string): LlmProvider | null {
+  const chat = getEffectiveImageChatConfig();
+  if (!chat.isDedicated || !chat.configured) return null;
+  const baseUrl = chat.baseUrl
+    .replace(/\/+$/, '')
+    .replace(/\/images\/(?:generations|edits)$/i, '');
+  try {
+    return {
+      id: providerId,
+      label: '生图服务 · 对话',
+      baseUrl: normalizeAndValidateBaseUrl(baseUrl),
+      apiKey: chat.apiKey,
+      model: chat.model,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** 测试生图服务连通性（检测对应端点 /models 或网络连通度） */
