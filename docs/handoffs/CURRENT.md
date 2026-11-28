@@ -2,8 +2,17 @@
 
 Updated: 2026-11-28
 Integration branch: `main` (同步自 `workspace/claude`)
-Product version: `1.2.14` (versionCode 91)
-Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 生图看图模型与画质规格、Responses 接口与中转连通性优化 — v1.2.14 (versionCode 91)
+Product version: `1.3.0` (versionCode 92)
+Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 鱼鱼服务接入、小助手 Responses 对话与统一错误提示 — v1.3.0 (versionCode 92)
+
+## Release v1.3.0 (versionCode 92, workspace/claude)
+
+- **核心改动**：
+  - **鱼鱼服务预设与地址归一**：服务商编辑器新增「鱼鱼 API」预设（`https://www.anzhiyu.com/v1`，默认 `deepseek-v4.1-flash`）；完整端点会自动剥 `/responses`、重复 `/v1/v1` 收敛、只填 `anzhiyu.com` 根地址时补 `/v1`。
+  - **接口协议可选**：每家服务商可选「自动 / 对话接口 / Responses 接口」，默认自动；旧配置缺字段按自动处理。
+  - **小助手 Responses 对话**：完整支持 Responses 的输入项、扁平工具声明、流式文本与函数调用参数增量、完成/失败事件；自动模式在对话接口 404/405 时同一服务商改走 Responses，不再直接判失败。
+  - **统一错误提示**：`serviceError.ts` 兼容多种中转错误体，把「密钥无效、余额不足、没有该模型权限、请求太频繁、模型名不对」翻译成中文；对话、模型列表、Responses 探测与生图/修图共用。
+- **质量门禁与产物**：`npm run release:build` 的类型检查 0 错误、Vitest **106 文件 / 753 项**全过；Playwright 首轮 **163/164**，唯一失败的 `camera-actions` 平板样式断言单独重跑 **3/3** 通过（并行跑批偶发）；118 个内嵌资源校验通过。APK **21,022,294** 字节（sha256 `204f980f047f25fd7882e0e3820e20b94863c3319182a52d7ecf83e351e7336c`，较 v1.2.14 的 21,020,186 字节 +2,108），Web Bundle **8,391,032** 字节（sha256 `65b6e60c02fc295f1d1130fe1193b1983446e1ea45cf931a31b1c22c8db998ec`）。
 
 ## Release v1.2.14 (versionCode 91, workspace/claude)
 

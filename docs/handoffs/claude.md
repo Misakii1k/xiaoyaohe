@@ -4,7 +4,7 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-11-28
 Status: active
-Latest version: `1.2.14` (Android `versionCode: 91`, 生图看图模型与画质规格、Responses 接口与中转连通性优化)
+Latest version: `1.3.0` (Android `versionCode: 92`, 鱼鱼服务预设、小助手 Responses 对话与更直白的服务错误)
 
 ## Summary of Accomplished Work
 
@@ -25,6 +25,15 @@ Latest version: `1.2.14` (Android `versionCode: 91`, 生图看图模型与画质
    - `med-wizard.css` + `MedList.ts` + `medications.css`：补齐 `.med-wizard-card` 内边距与单按钮全宽、小屏 2×2 时段格；移除 `.medication-batch-dock` 违规模糊滤镜改为纯实色微质感；批量「启用提醒时段」改 2×2 带图标网格；
    - `assistantContent.ts` + `assistant.css`：消除服药统计卡重复显示百分比、图例窄屏防溢出、事实卡去嵌套硬边框、清理快捷胶囊玻璃底色。
 5. **验证与产物**：`npm run release:build` 通过；`npm run typecheck` 0 错误；Vitest **106 文件 / 742 项** 全过；Android Gradle `testDebugUnitTest` 通过；Playwright 四视口 **164/164** 全过；360×800 / 320×568 实拍截图自查并收口折行细节；APK **21,016,310** 字节（sha256 `2653c841974131e04b8df51e4a03050ca6c70aaa4da1c0194f986230f67ba684`，较 v1.2.12 +6,184 字节），Web Bundle **8,385,027** 字节（sha256 `462c9c122cc032fa44d239868b00a9b237bd15f90ba91f271f9b9313ab26f11f`），118 个内嵌资源校验通过。
+
+### 92. 鱼鱼服务接入优化、小助手 Responses 对话与统一错误提示（随 `v1.3.0` / `versionCode 92` 发布）
+
+1. **站点实测**：`https://www.anzhiyu.com` 的 OpenAI 兼容入口是 `/v1`；未带密钥时 `/v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1/images/generations|edits`、`/v1/embeddings` 均返回 401（路由存在），`/v1/models` 提供 GET、余额与模型市场可用；教程提示 Claude / Gemini 客户端用根地址，OpenAI 兼容与 Codex 用 `/v1`。
+2. **快捷预设与地址归一**：服务商编辑器新增「鱼鱼 API」预设（`https://www.anzhiyu.com/v1`，默认模型 `deepseek-v4.1-flash`，按模型市场热度取当前常见项）；`normalizeAndValidateBaseUrl` 新增剥 `/responses`、把重复 `/v1/v1` 收成 `/v1`、只填 `anzhiyu.com` 根地址时自动补 `/v1`（此前会拼成 `/chat/completions` 而 404）。
+3. **接口协议可选**：`LlmProvider.protocol: 'auto' | 'chat' | 'responses'`（默认 `auto`），编辑器「接口协议」用 `createSelectControl` 提供三档；存储/载入兼容旧记录（缺字段按 auto）。
+4. **小助手 Responses 对话**：`src/ai/assistant.ts` 新增完整 Responses 路径——`toResponsesInput` 把 system/user（含图片）、assistant 文本、`function_call`、`function_call_output` 转成 `input` 项；`tools` 用扁平 `{type:'function',name,description,parameters}`；`requestResponsesChat` 走 `store:false`、90s 超时；`readResponsesStream` 解析 `response.output_text.delta`、`response.function_call_arguments.delta`、`output_item.added/done`、`response.completed/failed`，工具循环与原有确认窗不变；`auto` 模式在 chat 返回 404/405 时同一服务商改走 `/responses`，不立刻切走。
+5. **统一错误文案**：新增 `src/ai/serviceError.ts`，兼容 `{error:{message}}`、`{code,message}`、`{detail}`；`API_KEY_REQUIRED`、`INSUFFICIENT_BALANCE`、`MODEL_NOT_ALLOWED`、`RATE_LIMIT_EXCEEDED`、`MODEL_NOT_FOUND` 翻成「密钥无效 / 余额不足 / 没有该模型权限 / 请求太频繁 / 模型名不对」。对话、模型列表、Responses 探测、生图与修图统一使用。
+6. **验证**：Typecheck 0 错误；Vitest **106 文件 / 753 项**全过（新增 5 项：Responses 文本/工具参数/失败事件、鱼鱼地址与协议归一、协议持久化）；`npm run release:build` 的类型检查与单测通过，Playwright 首轮 **163/164**——唯一失败的 `camera-actions` 平板视口样式断言单独重跑 **3/3** 通过，属并行跑批下的既有偶发；APK **21,022,294** 字节（sha256 `204f980f047f25fd7882e0e3820e20b94863c3319182a52d7ecf83e351e7336c`，较 1.2.14 +2,108），Web Bundle **8,391,032** 字节（sha256 `65b6e60c02fc295f1d1130fe1193b1983446e1ea45cf931a31b1c22c8db998ec`）。
 
 ### 91. 生图看图模型、画质规格、Responses 接口与中转连通性（随 `v1.2.14` / `versionCode 91` 发布）
 
