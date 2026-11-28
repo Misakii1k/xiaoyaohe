@@ -1,9 +1,20 @@
 # Current Integration State
 
-Updated: 2026-11-15
+Updated: 2026-11-28
 Integration branch: `main` (同步自 `workspace/claude`)
-Product version: `1.2.12` (versionCode 89)
-Latest integration commit: `8f3c306` — `workspace/claude` 底部一级页即时切换与闪烁修复 — v1.2.12 (versionCode 89)
+Product version: `1.2.13` (versionCode 90)
+Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 局域网同步增强、后端路由修复、AI 助手高刷动画与卡片排版优化 — v1.2.13 (versionCode 90)
+
+## Release v1.2.13 (versionCode 90, workspace/claude)
+
+- **核心改动**：
+  - **局域网数据同步与 Android 原生层增强**：原生帧上限提升至 24 MiB、读超时对齐 95s、新增局域网 UDP 广播重发现与 APK 轻量 `INFO` 版本探测头；TS 层修复整库覆盖时钟与墓碑清理、同步写入后派发 `notifyDataChanged('all')`、新增「使用人头像+昵称」身份核对与独立/共用库存按设备切换、新增时段提醒设置与多 AI 服务商同步及照片总字节预算（10 MiB）。
+  - **后端边缘函数与前后端连接修复**：补齐 `/api/download` 的 `HEAD`/`OPTIONS`/`POST` 路由与文件名净化、支持 `Range` 续传；放行预览域与本地回环 CORS 并透传给所有错误响应；`/api/count-pills` 增加 12.5s 总预算与多段 JSON 扫描；前端更新检查合并为 `/version.json` 单源优先、强制校验 `bundleSha256`、`scanLanForUpdates` 优先读轻量 `INFO` 头不再盲下完整 APK。
+  - **AI 助手展开拖拽高刷 GPU 动画**：将面板悬浮↔全屏重构为单一全屏布局 + GPU `clip-path: inset(...)` + 子区 `translate3d` 贴边补偿 + `rAF` 合并指针事件（`getCoalescedEvents`）+ 帧率无关的临界阻尼弹簧物理积分，全程零重排并自适应 60/90/120Hz 原生刷新率。
+  - **展开卡片与弹层内部排版优化（`oil-ui`）**：优化今日服药弹窗（去模糊光晕、吸底主按钮、补充规格与余量胶囊）、库存单药操作抽屉（结构化双列指标卡、清除步进器输入框样式污染、双列次要按钮收口）、「更多操作」5 磁贴末项全宽排布、添加库存表单间距、批量预扣数字槽、分药向导卡内边距与单按钮全宽、批量操作坞去模糊实色化与 2×2 时段弹层、AI 助手卡片去重复百分比与嵌套边框。
+- **质量门禁与产物**：`npm run release:build` 一次通过；Typecheck 0 错误、Vitest **106 文件 / 742 项**、Android Gradle `testDebugUnitTest`、Playwright 4 视口 **164/164** 全过；118 个内嵌资源校验通过。APK **21,016,310** 字节（sha256 `2653c841974131e04b8df51e4a03050ca6c70aaa4da1c0194f986230f67ba684`，较 v1.2.12 的 21,010,126 字节 +6,184），Web Bundle **8,385,027** 字节（sha256 `462c9c122cc032fa44d239868b00a9b237bd15f90ba91f271f9b9313ab26f11f`）。
+- **发布说明**：`docs/releases/1.2.13.md`，3 条大白话，通过 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts`。
+- **状态**：已发布。`release:publish` 提交白名单元数据、打 `v1.2.13` tag、推送 `workspace/claude` 与快进 `main`、创建 GitHub Release 上传三附件，并完成线上实测。
 
 ## Release v1.2.12 (versionCode 89, workspace/claude)
 

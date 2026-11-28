@@ -2,11 +2,29 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-11-15
+Updated: 2026-11-28
 Status: active
-Latest version: `1.2.12` (Android `versionCode: 89`, 底部一级页即时切换与闪烁修复)
+Latest version: `1.2.13` (Android `versionCode: 90`, 局域网同步增强、后端路由修复、AI 助手高刷 GPU 动画与卡片排版优化)
 
 ## Summary of Accomplished Work
+
+### 90. 局域网同步与原生层增强、后端路由修复、AI 助手高刷动画与展开卡片排版优化（正随 `v1.2.13` / `versionCode 90` 发布）
+
+1. **局域网同步与 Android 原生层**：
+   - 原生层：`FrameCodec.MAX_FRAME_BYTES` 提升至 `24 MiB`；`LanSyncPlugin` 读超时对齐 `95_000ms`、绑定通配端口并校私网 IPv4、内置 UDP `38474` 发现应答器与 `discoverPeers` 广播重发现；`ApkDistributionPlugin` 补私网 IPv4 校验与 60ms 轻量 `"INFO"` 版本头握手（向下兼容旧版流式协议）。
+   - TS 层：新增 `avatars.ts` 使用人昵称持久化与 `ProfileHero.ts` 可编辑使用人名；`store.ts` 修复整库覆盖时钟抬升与败出方墓碑清理并在落盘后调用 `notifyDataChanged('all')`；`policy.ts` 新增 `compareLanOwnerProfiles` 同一使用人识别与修正 `recommendLanPolicy`；`extras.ts` 扩展可选共用库存、时段提醒设置、多 AI 服务商 `providerSet` 与 10 MiB 照片总预算；`autoSync.ts` 消除启动竞态、防止重复重启 APK 服务、接入 DHCP 换 IP 自动 UDP 重发现；`settingsPanel.ts` 展示双方使用人头像昵称、确认页共用库存开关及已配对设备独立切换。
+2. **后端边缘函数与前后端连接**：
+   - `functions/api/_shared.ts` 放行 `*.xiaoyaohe.pages.dev` 预览域与本地回环 Origin、错误响应透传 CORS、新增文件名净化 `sanitizeDownloadFilename`。
+   - `functions/api/download.ts` 补齐 `onRequestHead` / `onRequestOptions` / `onRequestPost`（解决线上 `HEAD /api/download` 回落 HTML 缺陷）并支持 `Range` 续传；`functions/version.json.ts` 补 `onRequestHead`；`functions/api/count-pills.ts` 增设 12.5s 总预算与单阶段超时保护、重写多段平衡括号 JSON 提取器。
+   - `src/sync/lan/apkTransport.ts` 支持 `VITE_CLOUD_ORIGIN`、`checkOnlineRelease` 收敛为 `/version.json` 单源优先、强制校验 `bundleSha256`、`scanLanForUpdates` 优先读原生轻量 `INFO` 版本头免除盲下 21MB APK；`vite.config.ts` 增加 `/api` 与 `/version.json` 开发代理；`scripts/check-release-endpoints.mjs` 补齐 `HEAD /api/download?asset=bundle` 与 `/api/count-pills` 线上实测项。
+3. **AI 助手展开拖拽高刷 GPU 动画**：
+   - `src/ui/AiAssistant.ts` + `src/ui/styles/pages/assistant.css`：取消逐帧写宽高与圆角引发的全树重排，改为单一全屏布局 + GPU `clip-path: inset(...)` + 子区 `translate3d` 贴边补偿 + `getCoalescedEvents` `rAF` 合并采样 + 帧率无关的临界阻尼弹簧积分器（支持中途打断与 `prefers-reduced-motion` 瞬时到位）。
+4. **展开卡片与弹层内部排版（`oil-ui`）**：
+   - `TakeMedModal.ts` + `primitives.css`：彻底移除残留模糊滤镜与光晕、取消负边距遮压、补充规格/余量/备注层级、主按钮吸底常驻；
+   - `MedInventory.ts` + `inventory.css`：补齐 `.inventory-add-form` 间距、重构单药操作抽屉双列指标卡与双列次要按钮（消除单字折行）、清除 `.inventory-adjust-controls input` 对自绘步进器的样式污染、修复「更多操作」5 磁贴末项全宽排布与取消键居中、优化批量预扣数字槽；
+   - `med-wizard.css` + `MedList.ts` + `medications.css`：补齐 `.med-wizard-card` 内边距与单按钮全宽、小屏 2×2 时段格；移除 `.medication-batch-dock` 违规模糊滤镜改为纯实色微质感；批量「启用提醒时段」改 2×2 带图标网格；
+   - `assistantContent.ts` + `assistant.css`：消除服药统计卡重复显示百分比、图例窄屏防溢出、事实卡去嵌套硬边框、清理快捷胶囊玻璃底色。
+5. **验证与产物**：`npm run release:build` 通过；`npm run typecheck` 0 错误；Vitest **106 文件 / 742 项** 全过；Android Gradle `testDebugUnitTest` 通过；Playwright 四视口 **164/164** 全过；360×800 / 320×568 实拍截图自查并收口折行细节；APK **21,016,310** 字节（sha256 `2653c841974131e04b8df51e4a03050ca6c70aaa4da1c0194f986230f67ba684`，较 v1.2.12 +6,184 字节），Web Bundle **8,385,027** 字节（sha256 `462c9c122cc032fa44d239868b00a9b237bd15f90ba91f271f9b9313ab26f11f`），118 个内嵌资源校验通过。
 
 ### 89. 底部五个一级页恢复即时切换并消除点击闪烁（已随 `v1.2.12` / `versionCode 89` 发布）
 
