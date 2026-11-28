@@ -13,6 +13,7 @@ import {
   setSessionSecret,
 } from './secretStore';
 import { requestResponsesText, ResponsesHttpError } from './responsesApi';
+import { serviceErrorDetail } from './serviceError';
 
 const LEGACY_LS_KEY = 'medbox.llmConfig.v1';
 const LEGACY_HEALTH_KEY = 'medbox.llmHealth.v1';
@@ -29,10 +30,14 @@ export interface LlmConfig {
   model: string;
 }
 
+/** 供应商使用的接口协议；auto 先试对话接口，404/405 时自动改走 Responses。 */
+export type LlmApiProtocol = 'auto' | 'chat' | 'responses';
+
 /** 一家供应商：在 LlmConfig 之上加稳定 id 和用户可读的名字。 */
 export interface LlmProvider extends LlmConfig {
   id: string;
   label: string;
+  protocol?: LlmApiProtocol;
 }
 
 /** 供应商全集；providers 的数组顺序就是故障转移顺序。 */
@@ -174,12 +179,16 @@ export function resetLlmConfig(): Promise<void> {
   });
 }
 
+export function normalizeLlmProtocol(value: unknown): LlmApiProtocol {
+  return value === 'chat' || value === 'responses' ? value : 'auto';
+}
+
 export function normalizeAndValidateBaseUrl(value: string): string {
   let raw = value.trim();
   // 手机端复制可能带有包裹引号或首尾空格
   raw = raw.replace(/^["']|["']$/g, '').trim();
-  // 智能剥离用户直接粘贴的完整调用端点后缀（如 /chat/completions、/images/generations 或 /models），保留通用 Base URL
-  raw = raw.replace(/\/(?:chat\/completions|images\/(?:generations|edits)|models)\/?$/i, '');
+  // 智能剥离用户直接粘贴的完整调用端点后缀（如 /chat/completions、/responses、/images/generations 或 /models），保留通用 Base URL
+  raw = raw.replace(/\/(?:chat\/completions|responses|images\/(?:generations|edits)|models)\/?$/i, '');
   const url = new URL(raw);
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '::1';
   if (url.protocol !== 'https:' && !(import.meta.env.DEV && local)) {
@@ -189,7 +198,13 @@ export function normalizeAndValidateBaseUrl(value: string): string {
     throw new Error('AI 地址不能包含账号密码、查询参数或片段');
   }
   let path = url.pathname.replace(/\/+$/, '');
-  path = path.replace(/\/(?:chat\/completions|images\/(?:generations|edits)|models)$/i, '');
+  path = path.replace(/\/(?:chat\/completions|responses|images\/(?:generations|edits)|models)$/i, '');
+  // 防止把 /v1 重复粘贴成 /v1/v1
+  path = path.replace(/(?:\/v1){2,}$/i, '/v1');
+  // 鱼鱼 API 的 OpenAI 兼容入口在 /v1；只填官网根地址时自动补上，Claude/Gemini 协议仍可直接用根地址。
+  if (/^(?:www\.)?anzhiyu\.com$/i.test(url.hostname) && path === '') {
+    path = '/v1';
+  }
   url.pathname = path;
   return url.toString().replace(/\/$/, '');
 }
@@ -211,8 +226,8 @@ export async function listModels(cfg: LlmConfig): Promise<string[]> {
     signal: AbortSignal.timeout(20_000),
   });
   if (!r.ok) {
-    const d = (await r.json().catch(() => ({}))) as any;
-    throw new LlmHttpError(d?.error?.message || `服务返回 ${r.status}`, r.status);
+    const d = await r.json().catch(() => ({}));
+    throw new LlmHttpError(serviceErrorDetail(d, r.status), r.status);
   }
   const data = (await r.json()) as { data?: { id: string }[] };
   const ids = (data.data || [])
@@ -302,17 +317,12 @@ async function probeChatEndpoint(cfg: LlmConfig): Promise<{ ok: boolean; message
       return { ok: false, message: describeNetworkError(error) };
     }
   }
-  const data = await resp.json().catch(() => ({})) as { error?: { message?: string } | string };
-  const detail = typeof data.error === 'string' ? data.error : data.error?.message;
+  const data = await resp.json().catch(() => ({}));
+  const detail = serviceErrorDetail(data, resp.status);
   if (resp.status === 401 || resp.status === 403) {
     return { ok: false, message: authFailureMessage(resp.status) };
   }
-  return {
-    ok: false,
-    message: detail
-      ? `对话接口不可用：${detail}`
-      : `对话接口返回 HTTP ${resp.status}`,
-  };
+  return { ok: false, message: `对话接口不可用：${detail}` };
 }
 
 /** 把 fetch 失败翻译成用户能判断的下一步。 */
@@ -416,6 +426,7 @@ function normalizeProvider(provider: Partial<LlmProvider>): LlmProvider {
     baseUrl,
     apiKey: provider.apiKey?.trim() ?? '',
     model: provider.model?.trim() || DEFAULT_LLM_CONFIG.model,
+    protocol: normalizeLlmProtocol(provider.protocol),
   };
 }
 

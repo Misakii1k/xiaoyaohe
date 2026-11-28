@@ -2,13 +2,15 @@
 // 独立成模块是因为设置页的架构契约禁止出现 openDialog/closeDialog 等标识符。
 import { el, toast, openDialog, closeDialog, field, type IconName } from './components';
 import { grantBatchConsent } from '../ai/consent';
-import { enhanceSelect } from './primitives/Pickers';
+import { enhanceSelect, createSelectControl } from './primitives/Pickers';
 import {
   createLlmProviderId,
   DEFAULT_LLM_CONFIG,
   getLlmHealth,
   listModels,
   normalizeAndValidateBaseUrl,
+  normalizeLlmProtocol,
+  type LlmApiProtocol,
   type LlmProvider,
 } from '../ai/llmConfig';
 
@@ -70,9 +72,18 @@ export interface LlmPresetTemplate {
   defaultModel: string;
   keyPlaceholder?: string;
   hint?: string;
+  protocol?: LlmApiProtocol;
 }
 
 export const LLM_PRESETS: readonly LlmPresetTemplate[] = [
+  {
+    name: '鱼鱼 API',
+    label: '鱼鱼 API',
+    baseUrl: 'https://www.anzhiyu.com/v1',
+    defaultModel: 'deepseek-v4.1-flash',
+    keyPlaceholder: '平台创建的令牌',
+    hint: 'OpenAI 兼容入口；Claude / Gemini 客户端使用根地址 https://www.anzhiyu.com',
+  },
   {
     name: 'DeepSeek',
     label: 'DeepSeek',
@@ -201,6 +212,18 @@ export function openLlmProviderEditor(
   const modelField = field('模型', modelRow);
   const modelLabel = modelField.querySelector<HTMLLabelElement>('label')!;
 
+  // 接口协议：自动优先对话接口，404/405 时自动改走 Responses；也可以手动锁定。
+  const protocolCtl = createSelectControl({
+    options: [
+      { value: 'auto', label: '自动（先对话，不支持再走 Responses）' },
+      { value: 'chat', label: '对话接口（/chat/completions）' },
+      { value: 'responses', label: 'Responses 接口（/responses）' },
+    ],
+    value: normalizeLlmProtocol(existing?.protocol),
+    ariaLabel: '接口协议',
+  });
+  const protocolField = field('接口协议', protocolCtl.root);
+
   const statusBar = el('div', { class: 'llm-status' });
   populateModelControl(modelSel, modelIn, modelLabel, existing ? getLlmHealth(existing.id).models : [], existing?.model ?? '');
   statusBar.replaceChildren(el('span', { class: 'muted', html: '点「刷新」自动拉取模型列表；拉不到就手填模型名。' }));
@@ -219,6 +242,8 @@ export function openLlmProviderEditor(
       labelIn.value = preset.label;
       urlIn.value = preset.baseUrl;
       modelIn.value = preset.defaultModel;
+      protocolCtl.select.value = preset.protocol ?? 'auto';
+      protocolCtl.refresh();
       if (preset.keyPlaceholder && !keyIn.value) {
         keyIn.placeholder = preset.keyPlaceholder;
       }
@@ -268,6 +293,7 @@ export function openLlmProviderEditor(
     field('API 地址', urlIn),
     field('API 密钥', keyWrap),
     modelField,
+    protocolField,
     statusBar,
   );
 
@@ -294,7 +320,14 @@ export function openLlmProviderEditor(
       // 一次批量同意：保存即确认把用药/对话数据发给这些服务商，后续不再逐个询问。
       const granted = await grantBatchConsent([baseUrl], '授权会保留给这些服务商；可在设置中随时撤销。');
       if (!granted) return;
-      await onSave({ id: existing?.id ?? createLlmProviderId(), label, baseUrl, apiKey, model });
+      await onSave({
+        id: existing?.id ?? createLlmProviderId(),
+        label,
+        baseUrl,
+        apiKey,
+        model,
+        protocol: normalizeLlmProtocol(protocolCtl.select.value),
+      });
       close();
       toast('已保存');
     } catch (e) {

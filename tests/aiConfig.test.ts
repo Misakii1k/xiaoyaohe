@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { normalizeAndValidateBaseUrl, pingLlm } from '../src/ai/llmConfig';
+import { normalizeAndValidateBaseUrl, normalizeLlmProtocol, pingLlm } from '../src/ai/llmConfig';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,6 +44,25 @@ describe('AI provider URL validation', () => {
     expect(
       normalizeAndValidateBaseUrl('https://api.relay.example.com/v1/images/edits/'),
     ).toBe('https://api.relay.example.com/v1');
+  });
+
+  it('normalizes yuyu API addresses: strips /responses, collapses /v1 and fills the OpenAI path', () => {
+    expect(normalizeAndValidateBaseUrl('https://www.anzhiyu.com/v1/responses')).toBe(
+      'https://www.anzhiyu.com/v1',
+    );
+    expect(normalizeAndValidateBaseUrl('https://www.anzhiyu.com/')).toBe(
+      'https://www.anzhiyu.com/v1',
+    );
+    expect(normalizeAndValidateBaseUrl('https://www.anzhiyu.com/v1/v1')).toBe(
+      'https://www.anzhiyu.com/v1',
+    );
+  });
+
+  it('defaults unknown protocol values to auto', () => {
+    expect(normalizeLlmProtocol('chat')).toBe('chat');
+    expect(normalizeLlmProtocol('responses')).toBe('responses');
+    expect(normalizeLlmProtocol(undefined)).toBe('auto');
+    expect(normalizeLlmProtocol('something-else')).toBe('auto');
   });
 
   it('treats a responses-only relay as connected instead of unreachable', async () => {

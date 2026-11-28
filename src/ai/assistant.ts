@@ -1,7 +1,9 @@
 // 全局小助手对话引擎：把用户的话发给 OpenAI 兼容服务，
 // 模型需要查数据或帮忙操作时走 assistantTools 的工具循环。
 import { hasAiConsent, requireAiConsent } from './consent';
-import { getLlmConfig, getLlmRouteCandidates, normalizeAndValidateBaseUrl, type LlmProvider } from './llmConfig';
+import { getLlmConfig, getLlmRouteCandidates, normalizeAndValidateBaseUrl, normalizeLlmProtocol, type LlmProvider } from './llmConfig';
+import { resolveResponsesUrl } from './responsesApi';
+import { serviceErrorDetail } from './serviceError';
 import { assistantTools, findAssistantTool } from './assistantTools';
 import { isLlmAttemptError, type LlmAttemptError } from './llmRouting';
 import type { AssistantReasoningEffort } from './assistantPrefs';
@@ -557,6 +559,10 @@ async function requestChat(
   prefs?: ChatRequestPrefs,
 ): Promise<WireReply> {
   const baseUrl = normalizeAndValidateBaseUrl(provider.baseUrl);
+  const protocol = normalizeLlmProtocol(provider.protocol);
+  if (protocol === 'responses') {
+    return requestResponsesChat(provider, messages, external, allowTools, onText, prefs);
+  }
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/chat/completions`, {
@@ -598,7 +604,17 @@ async function requestChat(
     error?: { message?: string };
   };
   if (!response.ok) {
-    const detail = data.error?.message || `服务返回 ${response.status}`;
+    // 只提供 Responses 的中转：同一个服务商再走一次 /responses，不直接判失败。
+    if (protocol === 'auto' && (response.status === 404 || response.status === 405)) {
+      try {
+        return await requestResponsesChat(provider, messages, external, allowTools, onText, prefs);
+      } catch (fallbackError) {
+        if (!(fallbackError instanceof LlmRequestError && (fallbackError.status === 404 || fallbackError.status === 405))) {
+          throw fallbackError;
+        }
+      }
+    }
+    const detail = serviceErrorDetail(data, response.status);
     // 两个降级方向一次重试里同时处理：流式不被支持 → 丢 stream；
     // 服务商不认识 reasoning_effort → 丢该参数。重试后不会再触发同一分支，不会死循环。
     const dropStream = stream && /stream(?:ing)?\s*(is\s*)?(not supported|unsupported)|unknown field/i.test(detail);
@@ -624,6 +640,265 @@ async function requestChat(
   const message = data.choices?.[0]?.message;
   if (!message) throw new AssistantError('service', 'AI 服务返回的内容看不懂，稍后再试一次。');
   return { content: message.content, tool_calls: message.tool_calls };
+}
+
+const RESPONSES_TIMEOUT_MS = 90_000;
+
+/** 把对话消息转成 Responses 的 input 项：普通消息 + function_call + function_call_output。 */
+function toResponsesInput(messages: readonly WireMessage[]): Array<Record<string, unknown>> {
+  const input: Array<Record<string, unknown>> = [];
+  for (const message of messages) {
+    if (message.role === 'system' || message.role === 'user') {
+      const content = typeof message.content === 'string'
+        ? [{ type: 'input_text', text: message.content }]
+        : (message.content ?? []).map((part) => (
+          part.type === 'text'
+            ? { type: 'input_text', text: part.text }
+            : { type: 'input_image', image_url: part.image_url.url }
+        ));
+      input.push({ role: message.role, content });
+      continue;
+    }
+    if (message.role === 'assistant') {
+      const text = textOf(message.content);
+      if (text) input.push({ role: 'assistant', content: [{ type: 'input_text', text }] });
+      for (const call of message.tool_calls ?? []) {
+        input.push({
+          type: 'function_call',
+          call_id: call.id,
+          name: call.function.name,
+          arguments: call.function.arguments || '{}',
+        });
+      }
+      continue;
+    }
+    if (message.role === 'tool') {
+      input.push({
+        type: 'function_call_output',
+        call_id: message.tool_call_id ?? '',
+        output: typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? ''),
+      });
+    }
+  }
+  return input;
+}
+
+/** 走 OpenAI Responses 协议完成一轮（支持流式与工具调用）。 */
+async function requestResponsesChat(
+  provider: LlmProvider,
+  messages: readonly WireMessage[],
+  external: AbortSignal | undefined,
+  allowTools: boolean,
+  onText?: (text: string) => void,
+  prefs?: ChatRequestPrefs,
+): Promise<WireReply> {
+  const url = resolveResponsesUrl(normalizeAndValidateBaseUrl(provider.baseUrl));
+  const body: Record<string, unknown> = {
+    model: prefs?.model?.trim() || provider.model,
+    input: toResponsesInput(messages),
+    stream: true,
+    store: false,
+    ...(allowTools
+      ? {
+          tools: assistantTools.map((tool) => ({
+            type: 'function',
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.parameters,
+          })),
+          tool_choice: 'auto',
+        }
+      : {}),
+  };
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${provider.apiKey}` },
+      body: JSON.stringify(body),
+      signal: combineSignals(external, AbortSignal.timeout(RESPONSES_TIMEOUT_MS)),
+    });
+  } catch (e) {
+    if (external?.aborted) throw new AssistantError('cancelled', '已停止这次回复。');
+    if (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'TimeoutError')) {
+      throw new LlmRequestError(true, undefined, 'Responses 服务响应太慢，这次先不等了，稍后再试。');
+    }
+    throw new LlmRequestError(true, undefined, '连不上 Responses 服务，检查一下网络或服务地址。');
+  }
+
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+  if (response.ok && contentType.includes('text/event-stream') && response.body) {
+    return readResponsesStream(response.body, onText);
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = serviceErrorDetail(data, response.status);
+    const retryable = response.status === 401 || response.status === 403
+      || response.status === 404 || response.status === 429 || response.status >= 500;
+    throw new LlmRequestError(retryable, response.status, `Responses 接口出错了：${detail}`);
+  }
+  return responsesReplyFromJson(data);
+}
+
+/** 解析非流式 Responses 返回；同时兼容被中转改写成 choices 的情况。 */
+function responsesReplyFromJson(data: unknown): WireReply {
+  const record = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+  const calls: WireToolCall[] = [];
+  let text = typeof record.output_text === 'string' ? record.output_text : '';
+  const output = Array.isArray(record.output) ? record.output : [];
+  for (const item of output) {
+    collectResponsesItem(item, calls, (chunk) => { text += chunk; });
+  }
+  const choices = Array.isArray(record.choices) ? record.choices : [];
+  const message = (choices[0] as { message?: { content?: unknown; tool_calls?: WireToolCall[] } } | undefined)?.message;
+  if (!text && message) text = textOf(message.content);
+  return { content: text, tool_calls: calls.length ? calls : message?.tool_calls };
+}
+
+function collectResponsesItem(
+  item: unknown,
+  calls: WireToolCall[],
+  addText: (text: string) => void,
+): void {
+  if (!item || typeof item !== 'object') return;
+  const record = item as Record<string, unknown>;
+  if (record.type === 'function_call' && typeof record.name === 'string' && record.name) {
+    calls.push({
+      id: String(record.call_id ?? record.id ?? `resp-call-${calls.length}`),
+      type: 'function',
+      function: { name: record.name, arguments: argumentsToString(record.arguments) },
+    });
+  }
+  if (Array.isArray(record.content)) {
+    for (const part of record.content) {
+      if (part && typeof part === 'object') {
+        const text = (part as Record<string, unknown>).text;
+        if (typeof text === 'string' && text) addText(text);
+      }
+    }
+  }
+}
+
+function argumentsToString(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value == null) return '{}';
+  try { return JSON.stringify(value); } catch { return '{}'; }
+}
+
+/** 读 Responses 的 SSE：文本增量、函数调用参数增量与完成事件。 */
+export async function readResponsesStream(
+  body: ReadableStream<Uint8Array>,
+  onText?: (text: string) => void,
+): Promise<WireReply> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let eventData: string[] = [];
+  let text = '';
+  let sawTextDelta = false;
+  let failure: string | undefined;
+  const calls = new Map<string, WireToolCall>();
+
+  const upsertCall = (key: string, patch: Partial<WireToolCall['function']> & { id?: string }): WireToolCall => {
+    const current = calls.get(key) ?? {
+      id: patch.id ?? key,
+      type: 'function' as const,
+      function: { name: '', arguments: '' },
+    };
+    if (patch.id) current.id = patch.id;
+    if (patch.name && !current.function.name) current.function.name = patch.name;
+    if (patch.arguments) current.function.arguments += patch.arguments;
+    calls.set(key, current);
+    return current;
+  };
+
+  const consumeEvent = (payload: string): void => {
+    if (!payload || payload === '[DONE]') return;
+    let data: Record<string, unknown>;
+    try { data = JSON.parse(payload) as Record<string, unknown>; } catch { return; }
+    const type = typeof data.type === 'string' ? data.type : '';
+    if (type === 'response.output_text.delta' && typeof data.delta === 'string') {
+      sawTextDelta = true;
+      text += data.delta;
+      onText?.(data.delta);
+      return;
+    }
+    if (type === 'response.function_call_arguments.delta' && typeof data.delta === 'string') {
+      const key = String(data.item_id ?? 'call');
+      upsertCall(key, { arguments: data.delta });
+      return;
+    }
+    if (type === 'response.output_item.added' || type === 'response.output_item.done') {
+      const item = data.item;
+      if (item && typeof item === 'object') {
+        const record = item as Record<string, unknown>;
+        if (record.type === 'function_call' && typeof record.name === 'string') {
+          const key = String(record.call_id ?? record.id ?? `call-${calls.size}`);
+          const call = upsertCall(key, {
+            id: String(record.call_id ?? key),
+            name: record.name,
+          });
+          if (type === 'response.output_item.done') {
+            call.function.arguments = argumentsToString(record.arguments);
+          }
+        }
+      }
+      return;
+    }
+    if (type === 'response.completed') {
+      const response = data.response;
+      if (response && typeof response === 'object') {
+        const output = (response as Record<string, unknown>).output;
+        if (Array.isArray(output)) {
+          for (const item of output) {
+            const record = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+            if (record.type === 'function_call' && typeof record.name === 'string') {
+              const key = String(record.call_id ?? record.id ?? `done-${calls.size}`);
+              const call = upsertCall(key, { id: String(record.call_id ?? key), name: record.name });
+              call.function.arguments = argumentsToString(record.arguments);
+            } else if (!sawTextDelta && Array.isArray(record.content)) {
+              for (const part of record.content) {
+                const chunk = part && typeof part === 'object' ? (part as Record<string, unknown>).text : undefined;
+                if (typeof chunk === 'string' && chunk) text += chunk;
+              }
+            }
+          }
+        }
+      }
+      return;
+    }
+    if (type === 'response.failed' || type === 'error') {
+      failure = serviceErrorDetail(data, 500);
+    }
+  };
+
+  const consumeLine = (line: string): void => {
+    if (line.startsWith('data:')) eventData.push(line.slice(5).trimStart());
+    else if (line === '') {
+      consumeEvent(eventData.join('\n'));
+      eventData = [];
+    }
+  };
+
+  let finished = false;
+  while (!finished) {
+    const chunk = await reader.read();
+    finished = chunk.done;
+    buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !finished });
+    let newline = buffer.indexOf('\n');
+    while (newline >= 0) {
+      const line = buffer.slice(0, newline).replace(/\r$/, '');
+      buffer = buffer.slice(newline + 1);
+      consumeLine(line);
+      newline = buffer.indexOf('\n');
+    }
+  }
+  if (buffer) consumeLine(buffer.replace(/\r$/, ''));
+  consumeEvent(eventData.join('\n'));
+  if (failure) throw new LlmRequestError(true, undefined, failure);
+  const toolCalls = [...calls.values()].filter((call) => call.function.name);
+  return { content: text, tool_calls: toolCalls.length ? toolCalls : undefined };
 }
 
 interface StreamToolAccumulator {

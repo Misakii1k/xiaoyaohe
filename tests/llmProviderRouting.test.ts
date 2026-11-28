@@ -57,6 +57,22 @@ describe('LLM multi-provider routing config', () => {
     expect(llm.getLlmRouteCandidates().map((p) => p.id)).toEqual(['deepseek', 'agnes']);
   });
 
+  it('persists per-provider protocol and defaults missing entries to auto', async () => {
+    const llm = await import('../src/ai/llmConfig');
+    await llm.initializeLlmSecretStore();
+
+    await llm.setLlmProviderSet({
+      providers: [
+        { id: 'yuyu', label: '鱼鱼 API', baseUrl: 'https://www.anzhiyu.com/v1', apiKey: 'key-y', model: 'deepseek-v4.1-flash', protocol: 'responses' },
+        { id: 'chat', label: 'Chat', baseUrl: 'https://api.example.com/v1', apiKey: 'key-c', model: 'gpt-4o-mini' },
+      ],
+      activeId: 'yuyu',
+      failover: true,
+    });
+
+    expect(llm.getLlmProviderSet().providers.map((item) => item.protocol)).toEqual(['responses', 'auto']);
+  });
+
   it('returns only the active provider when failover is disabled', async () => {
     const llm = await import('../src/ai/llmConfig');
     await llm.initializeLlmSecretStore();

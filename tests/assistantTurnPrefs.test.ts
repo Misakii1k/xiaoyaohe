@@ -17,6 +17,7 @@ vi.mock('../src/ai/llmConfig', () => ({
   getLlmConfig: () => routeState.config,
   getLlmRouteCandidates: () => routeState.candidates,
   normalizeAndValidateBaseUrl: (url: string) => url,
+  normalizeLlmProtocol: (value: unknown) => (value === 'chat' || value === 'responses' ? value : 'auto'),
 }));
 
 vi.mock('../src/ai/consent', () => ({

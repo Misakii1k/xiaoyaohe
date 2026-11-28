@@ -2,6 +2,8 @@
 // 部分中转只开 /responses，没有 /chat/completions；这里负责发请求并把各种返回形态统一成文本。
 // 只用于看图特征提取与连通性探测，不接管助手对话（助手仍依赖 Chat Completions 的流式与工具协议）。
 
+import { serviceErrorDetail } from './serviceError';
+
 export class ResponsesHttpError extends Error {
   constructor(message: string, public status: number) {
     super(message);
@@ -50,9 +52,8 @@ export async function requestResponsesText(req: ResponsesTextRequest): Promise<s
     resp = await post(buildResponsesBody(req, false));
   }
   if (!resp.ok) {
-    const data = await resp.json().catch(() => ({})) as { error?: { message?: string } | string };
-    const detail = typeof data.error === 'string' ? data.error : data.error?.message;
-    throw new ResponsesHttpError(detail || `Responses 接口返回 HTTP ${resp.status}`, resp.status);
+    const data = await resp.json().catch(() => ({}));
+    throw new ResponsesHttpError(serviceErrorDetail(data, resp.status), resp.status);
   }
 
   const data = await resp.json().catch(() => null);

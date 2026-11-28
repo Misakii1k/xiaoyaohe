@@ -25,6 +25,7 @@ import {
 import { compressBoxPhoto } from './medPhotos';
 import { reportSilentFailure } from '../app/diagnostics';
 import { requestResponsesText } from '../ai/responsesApi';
+import { serviceErrorDetail } from '../ai/serviceError';
 
 export interface MedVisualFeatures {
   name: string;
@@ -436,11 +437,8 @@ export async function requestImageEdit(
   });
 
   if (!resp.ok) {
-    const errorData = await resp.json().catch(() => ({})) as { error?: { message?: string } | string };
-    const msg = typeof errorData.error === 'string'
-      ? errorData.error
-      : errorData.error?.message || `图片编辑服务返回异常（HTTP ${resp.status}）`;
-    throw new ImageGenError(msg, resp.status);
+    const errorData = await resp.json().catch(() => ({}));
+    throw new ImageGenError(`图片编辑服务返回异常：${serviceErrorDetail(errorData, resp.status)}`, resp.status);
   }
 
   const json = await resp.json() as {
@@ -589,11 +587,8 @@ export async function requestImageGeneration(
   }
 
   if (!resp.ok) {
-    const errorData = await resp.json().catch(() => ({})) as { error?: { message?: string } | string };
-    const msg = typeof errorData.error === 'string'
-      ? errorData.error
-      : errorData.error?.message || `生图服务返回异常（HTTP ${resp.status}）`;
-    throw new ImageGenError(msg, resp.status);
+    const errorData = await resp.json().catch(() => ({}));
+    throw new ImageGenError(`生图服务返回异常：${serviceErrorDetail(errorData, resp.status)}`, resp.status);
   }
 
   // 少数服务商直接回图片二进制。

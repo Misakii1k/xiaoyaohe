@@ -183,6 +183,12 @@ export function buildLlmBody(body: HTMLElement, onHealthChange: (h: LlmHealth) =
         el('span', { class: 'llm-meta-sep', text: '·' }),
         el('span', { class: 'llm-meta-model', text: provider.model }),
       );
+      if (provider.protocol === 'responses' || provider.protocol === 'chat') {
+        meta.append(
+          el('span', { class: 'llm-meta-sep', text: '·' }),
+          el('span', { class: 'llm-meta-model', text: provider.protocol === 'responses' ? '回复接口' : '对话接口' }),
+        );
+      }
       row.append(meta);
 
       const actions = el('div', { class: 'llm-provider-actions' });

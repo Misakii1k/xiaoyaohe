@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readStreamingReply } from '../src/ai/assistant';
+import { readResponsesStream, readStreamingReply } from '../src/ai/assistant';
 
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   return new ReadableStream({
@@ -43,5 +43,37 @@ describe('assistant streaming responses', () => {
       type: 'function',
       function: { name: 'web_search_exa', arguments: '{"query":"Exa MCP"}' },
     }]);
+  });
+});
+
+describe('assistant Responses streaming', () => {
+  it('streams output_text deltas and assembles function calls with call_id', async () => {
+    const deltas: string[] = [];
+    const events = [
+      { type: 'response.output_item.added', item: { type: 'function_call', call_id: 'fc_1', name: 'web_search_exa', arguments: '' } },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_1', delta: '{"query":"' },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_1', delta: 'Exa"}' },
+      { type: 'response.output_text.delta', delta: '稍等，' },
+      { type: 'response.output_text.delta', delta: '我查一下。' },
+      { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'fc_1', name: 'web_search_exa', arguments: '{"query":"Exa"}' } },
+    ];
+    const result = await readResponsesStream(streamOf(
+      ...events.map((event) => `data: ${JSON.stringify(event)}\n\n`),
+      'data: [DONE]\n\n',
+    ), (value) => deltas.push(value));
+
+    expect(deltas).toEqual(['稍等，', '我查一下。']);
+    expect(result.content).toBe('稍等，我查一下。');
+    expect(result.tool_calls).toEqual([{
+      id: 'fc_1',
+      type: 'function',
+      function: { name: 'web_search_exa', arguments: '{"query":"Exa"}' },
+    }]);
+  });
+
+  it('surfaces a response.failed event as a service error', async () => {
+    await expect(readResponsesStream(streamOf(
+      `data: ${JSON.stringify({ type: 'response.failed', error: { message: '额度不足' } })}\n\n`,
+    ))).rejects.toThrow(/额度不足/);
   });
 });
