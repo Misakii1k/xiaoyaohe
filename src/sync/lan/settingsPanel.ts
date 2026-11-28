@@ -2,6 +2,9 @@ import QRCode from 'qrcode';
 import { scanCodeFromImage, startScan, type Scanner } from '../../features/scanner';
 import { el, icon, toast } from '../../ui/components';
 import { openBottomSheet, type BottomSheetHandle } from '../../ui/primitives/BottomSheet';
+import { createButton } from '../../ui/primitives/Button';
+import { getAvatarById, getActiveAvatarId, getUserProfileName } from '../../ui/avatars';
+import { openProfileNameSheet } from '../../pages/settings/components/ProfileHero';
 import { isLanSyncAvailable } from './nativeTransport';
 import type { LanSyncContentOptions } from './extras';
 import {
@@ -11,20 +14,25 @@ import {
   setLanSyncDeviceName,
   startLanSyncHost,
   type HostedLanSyncSession,
+  type LanSyncPolicyDecision,
   type LanSyncProgress,
   type LanSyncSessionResult,
 } from './session';
 import {
+  compareLanOwnerProfiles,
   formatLanTime,
+  getLocalOwnerProfile,
   isLanAllowRemoteOverwrite,
   policyLabel,
   setLanAllowRemoteOverwrite,
   type LanDeviceSummary,
+  type LanOwnerProfile,
   type LanSyncPolicy,
 } from './policy';
 import {
   forgetPeer,
   listKnownPeers,
+  setPeerShareInventory,
 } from './knownPeers';
 import {
   isAutoSyncEnabled,
@@ -77,8 +85,32 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
   ]);
   const inventoryNote = el('p', {
     class: 'muted lan-sync-note',
-    text: '连接后可选合并或覆盖，库存各自保留。',
+    text: '默认按条目智能合并，库存各自独立；若两台手机属于同一使用人或共用同一药箱，可勾选共用库存。',
   });
+  const ownerRow = el('div', { class: 'lan-sync-owner-bar' });
+  const renderLocalOwnerBar = (): void => {
+    const avatar = getAvatarById(getActiveAvatarId());
+    const name = getUserProfileName();
+    const avatarImg = el('img', {
+      class: 'lan-sync-owner-avatar',
+      src: avatar.imgUrl,
+      alt: avatar.name,
+    });
+    const textWrap = el('div', { class: 'lan-sync-owner-copy' }, [
+      el('strong', { text: `当前使用人：${name}` }),
+      el('span', { class: 'muted', text: '用于配对时核对是否为同一人' }),
+    ]);
+    const editBtn = createButton({
+      label: '修改',
+      variant: 'secondary',
+      onClick: () => openProfileNameSheet(() => renderLocalOwnerBar()),
+    });
+    ownerRow.replaceChildren(avatarImg, textWrap, editBtn);
+  };
+  renderLocalOwnerBar();
+  const onProfileChange = () => renderLocalOwnerBar();
+  window.addEventListener('medbox:profile-change', onProfileChange);
+  window.addEventListener('medbox:avatar-change', onProfileChange);
   const nameInput = el('input', {
     class: 'lan-sync-device-input',
     type: 'text',
@@ -167,19 +199,47 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
     }));
     for (const peer of peers) {
       const row = el('div', { class: 'lan-sync-peer-row' });
+      const peerLead = el('div', { class: 'lan-sync-peer-lead' });
+      if (peer.ownerAvatarId) {
+        const avatar = getAvatarById(peer.ownerAvatarId);
+        peerLead.append(el('img', {
+          class: 'lan-sync-peer-avatar',
+          src: avatar.imgUrl,
+          alt: peer.ownerName || peer.deviceName,
+        }));
+      }
       const peerInfo = el('div', { class: 'lan-sync-peer-info' });
+      const titleText = peer.ownerName
+        ? `${peer.ownerName} · ${peer.deviceName}`
+        : peer.deviceName;
       peerInfo.append(
-        el('strong', { text: peer.deviceName }),
+        el('strong', { text: titleText }),
         el('span', { class: 'muted', text: `${peer.host}:${peer.port}` }),
       );
-      row.append(peerInfo);
+      peerLead.append(peerInfo);
+      row.append(peerLead);
+
+      const peerActions = el('div', { class: 'lan-sync-peer-actions' });
+      const shareBtn = el('button', {
+        class: `lan-sync-share-pill ${peer.shareInventory ? 'is-shared' : ''}`,
+        type: 'button',
+        'aria-pressed': String(Boolean(peer.shareInventory)),
+        text: peer.shareInventory ? '共用库存' : '独立库存',
+      });
+      shareBtn.onclick = () => {
+        const next = !peer.shareInventory;
+        setPeerShareInventory(peer.deviceId, next);
+        toast(next ? `已与「${peer.deviceName}」开启共用库存` : `已恢复与「${peer.deviceName}」独立库存`);
+        renderPeersList();
+      };
       const forget = el('button', { class: 'btn text', type: 'button', text: '忘记' });
       forget.onclick = () => {
         forgetPeer(peer.deviceId);
         toast(`已忘记「${peer.deviceName}」`);
         renderPeersList();
       };
-      row.append(forget);
+      peerActions.append(shareBtn, forget);
+      row.append(peerActions);
       peersBox.append(row);
     }
   };
@@ -194,11 +254,24 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
   renderLastResult(status, lastResult);
 
   // 额外同步内容勾选
+  const inventoryCheckbox = el('input', { type: 'checkbox', id: `lan-sync-inventory-${panelSequence}` });
+  const periodsCheckbox = el('input', { type: 'checkbox', id: `lan-sync-periods-${panelSequence}` });
+  periodsCheckbox.checked = true;
   const photosCheckbox = el('input', { type: 'checkbox', id: `lan-sync-photos-${panelSequence}` });
   const apiCheckbox = el('input', { type: 'checkbox', id: `lan-sync-api-${panelSequence}` });
   const extrasFieldset = el('fieldset', { class: 'lan-sync-extras' }, [
     el('legend', { text: '额外同步（可选）' }),
     el('div', { class: 'lan-sync-extras-grid' }, [
+      el('label', { class: 'lan-sync-extras-item', htmlFor: inventoryCheckbox.id }, [
+        inventoryCheckbox,
+        icon('box'),
+        el('span', { text: '药品库存余量（同一使用人/共用同一药箱）' }),
+      ]),
+      el('label', { class: 'lan-sync-extras-item', htmlFor: periodsCheckbox.id }, [
+        periodsCheckbox,
+        icon('bell'),
+        el('span', { text: '各时段提醒时间与方式' }),
+      ]),
       el('label', { class: 'lan-sync-extras-item', htmlFor: photosCheckbox.id }, [
         photosCheckbox,
         icon('image'),
@@ -207,7 +280,7 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
       el('label', { class: 'lan-sync-extras-item', htmlFor: apiCheckbox.id }, [
         apiCheckbox,
         icon('sparkles'),
-        el('span', { text: 'AI 接口配置（含密钥，加密传输）' }),
+        el('span', { text: 'AI 服务商与密钥（加密传输）' }),
       ]),
     ]),
   ]);
@@ -230,7 +303,7 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
       text: available ? '局域网直连' : '仅 App 可用',
     }),
   );
-  introCard.append(introHead, info, inventoryNote, nameField);
+  introCard.append(introHead, info, inventoryNote, ownerRow, nameField);
   if (!available) {
     showCode.disabled = true;
     scanCode.disabled = true;
@@ -294,6 +367,8 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
     if (disposed) return;
     disposed = true;
     document.body.classList.remove('lan-sync-panel-active');
+    window.removeEventListener('medbox:profile-change', onProfileChange);
+    window.removeEventListener('medbox:avatar-change', onProfileChange);
     scanController?.abort();
     scanController = null;
     const currentScanner = scanner;
@@ -340,6 +415,7 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
       if (disposed) return;
       setResultChip(chip, result);
       renderLastResult(status, result);
+      renderPeersList();
       toast(resultNeedsAttention(result) ? '同步完成，请查看提示' : `已与${result.peerName}同步`);
       sheet.close();
     } catch (error) {
@@ -493,6 +569,7 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
         if (controller.signal.aborted || disposed) return;
         setResultChip(chip, result);
         renderLastResult(status, result);
+        renderPeersList();
         toast(resultNeedsAttention(result) ? '同步完成，请查看提示' : `已与${result.peerName}同步`);
         sheet.close();
       } catch (error) {
@@ -508,10 +585,12 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
   }
 
   function getSyncOptions(): LanSyncContentOptions | undefined {
+    const inventory = inventoryCheckbox.checked;
+    const reminderPeriods = periodsCheckbox.checked;
     const photos = photosCheckbox.checked;
     const apiConfig = apiCheckbox.checked;
-    if (!photos && !apiConfig) return undefined;
-    return { photos, apiConfig };
+    if (!inventory && !reminderPeriods && !photos && !apiConfig) return undefined;
+    return { inventory, reminderPeriods, photos, apiConfig };
   }
 
   function setActionsBusy(busy: boolean): void {
@@ -630,28 +709,45 @@ function errorMessage(error: unknown): string {
 }
 
 
+function renderOwnerMini(owner?: LanOwnerProfile): HTMLElement {
+  const avatar = getAvatarById(owner?.avatarId || getActiveAvatarId());
+  const wrap = el('div', {
+    style: 'display:flex;align-items:center;gap:8px;margin-top:6px;',
+  });
+  wrap.append(
+    el('img', {
+      src: avatar.imgUrl,
+      alt: owner?.name || '未设置使用人',
+      style: 'width:28px;height:28px;border-radius:999px;object-fit:cover;flex-shrink:0;border:1px solid var(--color-border);',
+    }),
+    el('span', {
+      style: 'font-size:13px;font-weight:600;color:var(--color-text);',
+      text: owner?.name || '未设置使用人',
+    }),
+  );
+  return wrap;
+}
+
 function deviceCard(title: string, summary: LanDeviceSummary, recommended: boolean): HTMLElement {
   const card = el('div', {
-    style: `padding:12px 14px;border-radius:14px;border:1px solid ${recommended ? 'var(--color-primary)' : 'var(--color-border,#eeedf2)'};background:var(--color-surface,#fff);`,
+    style: `padding:12px 14px;border-radius:14px;border:1px solid ${recommended ? 'var(--color-primary)' : 'var(--color-border,#eeedf2)'};background:var(--color-surface-solid,#fff);`,
   });
   card.append(
     el('div', {
       style: 'display:flex;justify-content:space-between;gap:8px;align-items:center',
     }, [
-      el('strong', { text: title }),
+      el('strong', { text: `${title} · ${summary.deviceName}` }),
       recommended
         ? el('span', {
-          style: 'font-size:11px;font-weight:700;color:var(--color-primary)',
+          style: 'font-size:11px;font-weight:700;color:var(--color-primary);white-space:nowrap;flex-shrink:0;',
           text: '推荐',
         })
         : el('span', { text: '' }),
     ]),
-    el('div', { class: 'muted', style: 'font-size:13px;margin-top:6px;line-height:1.45' }, [
-      el('div', { text: `设备：${summary.deviceName}` }),
-      el('div', { text: `本机数据更新：${formatLanTime(summary.dataUpdatedAt)}` }),
-      el('div', { text: `同步版本时钟：${summary.maxClock || '—'}` }),
-      el('div', { text: `药品 ${summary.medicationCount} · 含库存记录 ${summary.withInventoryCount}` }),
-      el('div', { text: `本机库存摘要：${summary.inventoryHint}` }),
+    renderOwnerMini(summary.owner),
+    el('div', { class: 'muted', style: 'font-size:12.5px;margin-top:6px;line-height:1.5' }, [
+      el('div', { text: `最近更新：${formatLanTime(summary.dataUpdatedAt)} · 药品 ${summary.medicationCount} 种` }),
+      el('div', { text: `库存摘要：${summary.inventoryHint}` }),
     ]),
   );
   return card;
@@ -661,53 +757,77 @@ function promptLanSyncPolicy(input: {
   local: LanDeviceSummary;
   remote: LanDeviceSummary;
   recommended: LanSyncPolicy;
-}): Promise<LanSyncPolicy> {
+  knownShareInventory?: boolean;
+}): Promise<LanSyncPolicyDecision> {
   return new Promise((resolve) => {
     let settled = false;
+    const localOwner = input.local.owner ?? getLocalOwnerProfile();
+    const ownerComparison = compareLanOwnerProfiles(localOwner, input.remote.owner);
+    const shareCheckbox = el('input', {
+      type: 'checkbox',
+      id: `lan-sync-confirm-share-${Date.now()}`,
+    });
+    shareCheckbox.checked = input.knownShareInventory !== undefined
+      ? input.knownShareInventory
+      : ownerComparison.suggestShareInventory;
+
     const finish = (policy: LanSyncPolicy) => {
       if (settled) return;
       settled = true;
+      const shareInventory = shareCheckbox.checked;
       sheet.close();
-      resolve(policy);
+      resolve({ policy, shareInventory });
     };
-    const title = el('h3', { class: 'lan-sync-sheet-title', text: '选择同步数据版本' });
-    const tip = el('p', {
-      class: 'muted',
-      style: 'font-size:13px;line-height:1.5;margin:0 0 12px',
-      text: '两边都是本地数据。请对照更新时间（尤其库存）选择要保留的版本；推荐项会高亮。',
-    });
+    const title = el('h3', { class: 'lan-sync-sheet-title', text: '确认使用人与同步方式' });
+    const ownerBanner = el('div', {
+      class: `banner ${ownerComparison.status === 'same' ? 'ok' : 'info'}`,
+      style: 'margin-bottom:10px',
+    }, [
+      el('span', { text: `${ownerComparison.label}：${ownerComparison.detail}` }),
+    ]);
     const recLocal = input.recommended === 'overwrite-local';
     const recRemote = input.recommended === 'overwrite-remote';
     const cards = el('div', { style: 'display:grid;gap:10px;margin-bottom:12px' }, [
       deviceCard('本机', input.local, recLocal),
       deviceCard('对方', input.remote, recRemote),
     ]);
-    const recLabel = policyLabel(input.recommended);
-    const recBanner = el('div', {
-      class: 'banner info',
+    const shareRow = el('label', {
+      class: 'lan-sync-toggle-card',
+      htmlFor: shareCheckbox.id,
       style: 'margin-bottom:12px',
     }, [
-      el('span', { text: `推荐：${recLabel}` }),
+      shareCheckbox,
+      el('div', { class: 'lan-sync-toggle-copy' }, [
+        el('strong', { text: '共用药品库存余量' }),
+        el('span', { text: '同一使用人或共用同一药箱时开启；不同使用人请保持关闭' }),
+      ]),
     ]);
-    const useLocal = actionButton('check', '使用本机覆盖', recLocal ? undefined : 'tonal');
-    const useRemote = actionButton('send', '使用对方覆盖', recRemote ? undefined : 'tonal');
-    const useMerge = actionButton('info', '智能合并', input.recommended === 'merge' ? undefined : 'tonal');
+    const recLabel = policyLabel(input.recommended);
+    const recTip = el('p', {
+      class: 'muted',
+      style: 'font-size:12.5px;line-height:1.45;margin:0 0 10px',
+      text: `推荐采用「${recLabel}」，保留双方各自新增和打卡记录。`,
+    });
+    const useMerge = actionButton('check', '智能合并（推荐）', input.recommended === 'merge' ? undefined : 'tonal');
+    const useLocal = actionButton('send', '用本机覆盖对方', recLocal ? undefined : 'tonal');
+    const useRemote = actionButton('send', '用对方覆盖本机', recRemote ? undefined : 'tonal');
+    useMerge.onclick = () => finish('merge');
     useLocal.onclick = () => finish('overwrite-local');
     useRemote.onclick = () => finish('overwrite-remote');
-    useMerge.onclick = () => finish('merge');
-    const actions = el('div', { class: 'btn-row', style: 'flex-wrap:wrap;gap:8px' }, [
-      useLocal,
-      useRemote,
-      useMerge,
-    ]);
+    const secondaryRow = el('div', {
+      style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;',
+    }, [useLocal, useRemote]);
+    const actions = el('div', {
+      style: 'display:flex;flex-direction:column;gap:8px;',
+    }, [useMerge, secondaryRow]);
     const sheet = openBottomSheet({
-      label: '选择同步方式',
-      content: [title, tip, cards, recBanner, actions],
+      label: '确认使用人与同步方式',
+      content: [title, ownerBanner, cards, shareRow, recTip, actions],
       initialFocus: recRemote ? useRemote : recLocal ? useLocal : useMerge,
       onClose: () => {
         if (!settled) {
           settled = true;
-          resolve(input.recommended);
+          resolve({ policy: input.recommended, shareInventory: shareCheckbox.checked });
         }
       },
     });

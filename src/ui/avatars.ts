@@ -29,6 +29,8 @@ export interface AvatarItem {
 }
 
 const STORAGE_KEY = 'medbox_user_avatar_id';
+const PROFILE_NAME_KEY = 'medbox_user_profile_name';
+export const DEFAULT_USER_PROFILE_NAME = '小药盒用户';
 
 export const AVATAR_LIST: readonly AvatarItem[] = [
   {
@@ -470,4 +472,39 @@ export function getUserAvatarSvg(id?: string): string {
 export function getUserAvatarImg(id?: string): string {
   const targetId = id || getActiveAvatarId();
   return getAvatarById(targetId).imgUrl;
+}
+
+export function getUserProfileName(): string {
+  try {
+    const raw = localStorage.getItem(PROFILE_NAME_KEY)?.trim();
+    return raw ? raw.slice(0, 24) : DEFAULT_USER_PROFILE_NAME;
+  } catch {
+    return DEFAULT_USER_PROFILE_NAME;
+  }
+}
+
+export function hasCustomUserProfileName(): boolean {
+  try {
+    const raw = localStorage.getItem(PROFILE_NAME_KEY)?.trim();
+    return Boolean(raw && raw !== DEFAULT_USER_PROFILE_NAME);
+  } catch {
+    return false;
+  }
+}
+
+export function setUserProfileName(name: string): string {
+  const normalized = name.trim().slice(0, 24) || DEFAULT_USER_PROFILE_NAME;
+  try {
+    if (normalized === DEFAULT_USER_PROFILE_NAME) {
+      localStorage.removeItem(PROFILE_NAME_KEY);
+    } else {
+      localStorage.setItem(PROFILE_NAME_KEY, normalized);
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('medbox:profile-change', { detail: { name: normalized } }));
+    }
+  } catch {
+    // Storage might be restricted
+  }
+  return normalized;
 }

@@ -4,6 +4,7 @@ import {
   listMeds,
   listRules,
   listScheduleRevisions,
+  notifyDataChanged,
   openMedboxDatabase,
   revertLinkedIntakeInventoryEffect,
   type MedboxDB,
@@ -186,37 +187,55 @@ export async function mergeLanSnapshotsWithPolicy(
     verifyLanSyncSnapshotHashes(remote),
   ]);
 
-  if (policy === 'overwrite-local') {
+  if (policy === 'overwrite-local' || policy === 'overwrite-remote') {
+    const winner = policy === 'overwrite-local' ? local : remote;
+    const loser = policy === 'overwrite-local' ? remote : local;
+    let maxClock = 0;
+    for (const entry of local.entries) {
+      if (entry.clock > maxClock) maxClock = entry.clock;
+    }
+    for (const entry of remote.entries) {
+      if (entry.clock > maxClock) maxClock = entry.clock;
+    }
+    const nextClock = maxClock + 1;
+    const winnerKeys = new Set(winner.entries.map(entryKey));
+    const winnerDeviceId = winner.entries[0]?.deviceId ?? loser.entries[0]?.deviceId ?? 'overwrite';
+    const tombstoneHash = await hashLanPayload(null);
+
+    const overwriteEntries: LanSyncEntry[] = winner.entries.map((entry) => ({
+      ...entry,
+      clock: nextClock,
+    }));
+
+    for (const loserEntry of loser.entries) {
+      if (winnerKeys.has(entryKey(loserEntry))) continue;
+      // schedule 为不可变历史版本，不允许 tombstone；其他实体均补齐删除墓碑，避免败出方残留旧数据
+      if (loserEntry.entityType === 'schedule') continue;
+      overwriteEntries.push({
+        entityType: loserEntry.entityType,
+        entityId: loserEntry.entityId,
+        clock: nextClock,
+        deviceId: winnerDeviceId,
+        payloadHash: tombstoneHash,
+        tombstone: true,
+      });
+    }
+
+    overwriteEntries.sort(compareEntries);
+    const snapshot = parseLanSyncSnapshot({
+      schemaVersion: winner.schemaVersion,
+      sessionId: winner.sessionId,
+      entries: overwriteEntries,
+    });
     return {
-      snapshot: parseLanSyncSnapshot({
-        schemaVersion: local.schemaVersion,
-        sessionId: local.sessionId,
-        entries: local.entries,
-      }),
+      snapshot,
       conflicts: [],
       inventoryConflicts: [],
       stats: {
-        total: local.entries.length,
-        selectedLocal: local.entries.length,
-        selectedRemote: 0,
-        tombstones: local.entries.filter((entry) => entry.tombstone).length,
-      },
-    };
-  }
-  if (policy === 'overwrite-remote') {
-    return {
-      snapshot: parseLanSyncSnapshot({
-        schemaVersion: remote.schemaVersion,
-        sessionId: remote.sessionId,
-        entries: remote.entries,
-      }),
-      conflicts: [],
-      inventoryConflicts: [],
-      stats: {
-        total: remote.entries.length,
-        selectedLocal: 0,
-        selectedRemote: remote.entries.length,
-        tombstones: remote.entries.filter((entry) => entry.tombstone).length,
+        total: snapshot.entries.length,
+        selectedLocal: policy === 'overwrite-local' ? snapshot.entries.length : 0,
+        selectedRemote: policy === 'overwrite-remote' ? snapshot.entries.length : 0,
+        tombstones: snapshot.entries.filter((entry) => entry.tombstone).length,
       },
     };
   }
@@ -464,6 +483,9 @@ export async function applyLanMergedSnapshot(
 
   result.reminderRescheduleRequired =
     result.medications + result.reminderRules + result.schedules > 0;
+  if (result.applied > 0) {
+    notifyDataChanged('all');
+  }
   return result;
 }
 

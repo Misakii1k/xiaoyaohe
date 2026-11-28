@@ -20,6 +20,12 @@ export interface KnownPeer {
   /** 对方自动 host 使用的长期 secret（base64url） */
   pairingSecretB64: string;
   lastSeenAt: number;
+  /** 对方使用人昵称（用于同一使用人识别） */
+  ownerName?: string;
+  /** 对方使用人头像 ID */
+  ownerAvatarId?: string;
+  /** 是否与该设备共用药品库存（默认 false，各自独立） */
+  shareInventory?: boolean;
 }
 
 /** 本机自动同步身份：固定端口 + 长期 secret/sessionId，供对方 remember 后来 join。 */
@@ -64,13 +70,42 @@ function isPeer(v: unknown): v is KnownPeer {
 /** 记录或刷新一个已配对设备；超过 MAX_PEERS 丢弃最旧的。 */
 export function rememberPeer(peer: KnownPeer): void {
   if (!isPeer(peer)) return;
-  const peers = listKnownPeers().filter((p) => p.deviceId !== peer.deviceId);
-  peers.push(peer);
+  const existingList = listKnownPeers();
+  const previous = existingList.find((p) => p.deviceId === peer.deviceId);
+  const merged: KnownPeer = {
+    ...previous,
+    ...peer,
+    ownerName: peer.ownerName !== undefined ? peer.ownerName : previous?.ownerName,
+    ownerAvatarId: peer.ownerAvatarId !== undefined ? peer.ownerAvatarId : previous?.ownerAvatarId,
+    shareInventory: peer.shareInventory !== undefined ? peer.shareInventory : (previous?.shareInventory ?? false),
+  };
+  const peers = existingList.filter((p) => p.deviceId !== peer.deviceId);
+  peers.push(merged);
   while (peers.length > MAX_PEERS) peers.shift();
   try {
     localStorage.setItem(PEERS_KEY, JSON.stringify(peers));
   } catch {
     /* 存不了就算了 */
+  }
+}
+
+export function getKnownPeer(deviceId: string): KnownPeer | undefined {
+  return listKnownPeers().find((p) => p.deviceId === deviceId);
+}
+
+export function setPeerShareInventory(deviceId: string, shareInventory: boolean): void {
+  const peers = listKnownPeers();
+  let changed = false;
+  const updated = peers.map((peer) => {
+    if (peer.deviceId !== deviceId) return peer;
+    changed = true;
+    return { ...peer, shareInventory };
+  });
+  if (!changed) return;
+  try {
+    localStorage.setItem(PEERS_KEY, JSON.stringify(updated));
+  } catch {
+    /* ignore */
   }
 }
 

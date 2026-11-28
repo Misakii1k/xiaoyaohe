@@ -2,9 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { onRequestGet as releasesGet, onRequestOptions as releasesOptions } from '../functions/api/releases';
-import { onRequestGet as downloadGet } from '../functions/api/download';
-import { onRequestGet as versionGet } from '../functions/version.json';
-import { parseReleaseTag, releaseApiUrl, pickApkAsset } from '../functions/api/_shared';
+import {
+  onRequestGet as downloadGet,
+  onRequestHead as downloadHead,
+  onRequestOptions as downloadOptions,
+  onRequestPost as downloadPost,
+} from '../functions/api/download';
+import { onRequestGet as versionGet, onRequestHead as versionHead } from '../functions/version.json';
+import { parseReleaseTag, releaseApiUrl, pickApkAsset, sanitizeDownloadFilename } from '../functions/api/_shared';
 
 const TOKEN = 'test-token';
 const RELEASE_FIXTURE = {
@@ -100,6 +105,27 @@ describe('Cloudflare Functions: releases 代理', () => {
     expect(evil.headers.get('access-control-allow-origin')).toBeNull();
   });
 
+  it('CORS 支持预览域和本地开发回环地址，同时严格拒绝未知第三方域且错误响应透传 CORS', async () => {
+    const preview = await releasesGet({
+      request: request('/api/releases', 'https://feat-lan.xiaoyaohe.pages.dev'),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    expect(preview.headers.get('access-control-allow-origin')).toBe('https://feat-lan.xiaoyaohe.pages.dev');
+
+    const localDev = await releasesGet({
+      request: request('/api/releases', 'http://localhost:5173'),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    expect(localDev.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+
+    const errWithCors = await releasesGet({
+      request: request('/api/releases?tag=../bad', 'https://xiaoyaohe.pages.dev'),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    expect(errWithCors.status).toBe(400);
+    expect(errWithCors.headers.get('access-control-allow-origin')).toBe('https://xiaoyaohe.pages.dev');
+  });
+
   it('预检对白名单来源返回 204', async () => {
     const res = await releasesOptions({ request: request('/api/releases', 'https://localhost') });
     expect(res.status).toBe(204);
@@ -171,6 +197,45 @@ describe('Cloudflare Functions: download 代理', () => {
     const res = await downloadGet({ request: request('/api/download'), env: { GITHUB_TOKEN: TOKEN } });
     expect(res.status).toBe(502);
     expect(await res.text()).not.toContain('boom');
+  });
+
+  it('HEAD / OPTIONS / POST 路由行为与文件名净化正确', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({
+      tag_name: 'v1.2.12',
+      assets: [
+        { id: 10, name: 'xiaoyaohe-1.2.12-web-bundle.zip', size: 123456 },
+      ],
+    })) as unknown as typeof fetch;
+
+    const headRes = await downloadHead({
+      request: request('/api/download?tag=v1.2.12&asset=bundle', 'https://xiaoyaohe.pages.dev'),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('content-type')).toBe('application/zip');
+    expect(headRes.headers.get('content-length')).toBe('123456');
+    expect(headRes.headers.get('access-control-allow-origin')).toBe('https://xiaoyaohe.pages.dev');
+    // HEAD 只查一次 Release 元数据，不下载大文件实体流
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+
+    const optRes = await downloadOptions({
+      request: request('/api/download', 'https://xiaoyaohe.pages.dev'),
+    });
+    expect(optRes.status).toBe(204);
+    expect(optRes.headers.get('access-control-allow-methods')).toContain('HEAD');
+
+    const postRes = await downloadPost({
+      request: request('/api/download', 'https://xiaoyaohe.pages.dev'),
+    });
+    expect(postRes.status).toBe(405);
+
+    const verHeadRes = await versionHead({
+      request: request('/version.json', 'https://xiaoyaohe.pages.dev'),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    expect(verHeadRes.status).toBe(200);
+
+    expect(sanitizeDownloadFilename('evil"\r\nname.apk')).toBe('evil___name.apk');
   });
 });
 
@@ -451,11 +516,11 @@ describe('Cloudflare Functions: count-pills', () => {
     expect(detectJson.points).toEqual([{ x: 0.15, y: 0.25 }]);
     expect(detectJson.meta?.strategy).toBe('moondream_detect');
 
-    // 当 Moondream point + detect 都为空时自动使用 Qwen VLM 兜底并解析千分比 JSON 坐标
+    // 当 Moondream point + detect 都为空时自动使用 Qwen VLM 兜底，即使回复含多段花括号也能提取千分比 JSON 坐标
     const vlmRun = vi.fn(async (model: string) => {
       if (model === '@cf/qwen/qwen3.8-27b') {
         return {
-          response: '```json\n{"points": [[250, 500], [750, 250]]}\n```',
+          response: '思考说明：{注意排除阴影}\n```json\n{"points": [[250, 500], [750, 250]]}\n```\n完成 {end}',
         };
       }
       return { points: [] };

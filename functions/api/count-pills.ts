@@ -11,6 +11,23 @@ const VLM_FALLBACK_MODEL = '@cf/qwen/qwen3.8-27b';
 const MAX_IMAGE_DATA_URL_CHARS = 1_500_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
+/** 边缘函数总推理预算（低于客户端 15s 超时，确保及时返回而非整条链挂死） */
+const TOTAL_INFERENCE_BUDGET_MS = 12_500;
+const STAGE_MIN_BUDGET_MS = 1_200;
+
+async function withStageTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('STAGE_TIMEOUT')), Math.max(200, timeoutMs));
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 const DATA_URL_RE = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/;
 
@@ -128,6 +145,72 @@ function extractPoints(raw: unknown): RawPoint[] {
   return deduplicatePoints(out);
 }
 
+function collectJsonFragments(text: string): string[] {
+  const fragments: string[] = [];
+  // 1. 优先匹配 Markdown ```json ... ``` 或 ``` ... ``` 代码块
+  const fenced = text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi);
+  for (const m of fenced) {
+    if (m[1]?.trim()) fragments.push(m[1].trim());
+  }
+  // 2. 平衡括号扫描，避免前后出现多个 {...} 文本说明时贪婪正则吞并导致 JSON.parse 失败
+  for (let start = 0; start < text.length; start += 1) {
+    const open = text[start];
+    if (open !== '{' && open !== '[') continue;
+    const close = open === '{' ? '}' : ']';
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let end = start; end < text.length; end += 1) {
+      const ch = text[end];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === open) {
+        depth += 1;
+      } else if (ch === close) {
+        depth -= 1;
+        if (depth === 0) {
+          fragments.push(text.slice(start, end + 1));
+          start = end;
+          break;
+        }
+      }
+    }
+  }
+  return fragments;
+}
+
+function parsePointsFromParsedJson(parsed: unknown): RawPoint[] {
+  if (Array.isArray(parsed)) {
+    const pts: RawPoint[] = [];
+    for (const item of parsed) {
+      if (Array.isArray(item) && item.length >= 2) {
+        const pt = normalizeCoordPair(Number(item[0]), Number(item[1]));
+        if (pt) pts.push(pt);
+      } else if (item && typeof item === 'object') {
+        const r = item as Record<string, unknown>;
+        if (Array.isArray(r.point_2d) && r.point_2d.length >= 2) {
+          const pt = normalizeCoordPair(Number(r.point_2d[0]), Number(r.point_2d[1]));
+          if (pt) pts.push(pt);
+        } else if (typeof r.x === 'number' && typeof r.y === 'number') {
+          const pt = normalizeCoordPair(r.x, r.y);
+          if (pt) pts.push(pt);
+        }
+      }
+    }
+    return pts.length > 0 ? deduplicatePoints(pts) : [];
+  }
+  if (parsed && typeof parsed === 'object') {
+    return extractPoints(parsed);
+  }
+  return [];
+}
+
 function extractPointsFromVlmJson(raw: unknown): RawPoint[] {
   if (!raw || typeof raw !== 'object') return [];
   const obj = raw as Record<string, unknown>;
@@ -144,34 +227,14 @@ function extractPointsFromVlmJson(raw: unknown): RawPoint[] {
   ].filter(Boolean);
 
   for (const text of textCandidates) {
-    const jsonMatch = text.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-    if (!jsonMatch) continue;
-    try {
-      const parsed = JSON.parse(jsonMatch[0]) as unknown;
-      if (Array.isArray(parsed)) {
-        const pts: RawPoint[] = [];
-        for (const item of parsed) {
-          if (Array.isArray(item) && item.length >= 2) {
-            const pt = normalizeCoordPair(Number(item[0]), Number(item[1]));
-            if (pt) pts.push(pt);
-          } else if (item && typeof item === 'object') {
-            const r = item as Record<string, unknown>;
-            if (Array.isArray(r.point_2d) && r.point_2d.length >= 2) {
-              const pt = normalizeCoordPair(Number(r.point_2d[0]), Number(r.point_2d[1]));
-              if (pt) pts.push(pt);
-            } else if (typeof r.x === 'number' && typeof r.y === 'number') {
-              const pt = normalizeCoordPair(r.x, r.y);
-              if (pt) pts.push(pt);
-            }
-          }
-        }
-        if (pts.length > 0) return deduplicatePoints(pts);
-      } else if (parsed && typeof parsed === 'object') {
-        const pts = extractPoints(parsed);
+    for (const fragment of collectJsonFragments(text)) {
+      try {
+        const parsed = JSON.parse(fragment) as unknown;
+        const pts = parsePointsFromParsedJson(parsed);
         if (pts.length > 0) return pts;
+      } catch {
+        // Malformed JSON fragment — continue scanning
       }
-    } catch {
-      // Malformed JSON fragment — continue scanning
     }
   }
   return [];
@@ -266,27 +329,36 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     }
   };
 
+  const deadlineAt = Date.now() + TOTAL_INFERENCE_BUDGET_MS;
+  const remainingBudget = () => deadlineAt - Date.now();
+
   try {
-    const pointRes = await env.AI.run(MOONDREAM_MODEL, {
-      task: 'point',
-      image,
-      target: primaryTarget,
-      max_objects: 150,
-    });
+    const pointRes = await withStageTimeout(
+      env.AI.run(MOONDREAM_MODEL, {
+        task: 'point',
+        image,
+        target: primaryTarget,
+        max_objects: 150,
+      }),
+      Math.min(5_500, remainingBudget()),
+    );
     recordMeta(pointRes);
     points = extractPoints(pointRes);
   } catch {
     // Allow fallback strategies below
   }
 
-  if (points.length === 0 && mode === 'blister') {
+  if (points.length === 0 && mode === 'blister' && remainingBudget() >= STAGE_MIN_BUDGET_MS) {
     try {
-      const retryPointRes = await env.AI.run(MOONDREAM_MODEL, {
-        task: 'point',
-        image,
-        target: 'pill',
-        max_objects: 150,
-      });
+      const retryPointRes = await withStageTimeout(
+        env.AI.run(MOONDREAM_MODEL, {
+          task: 'point',
+          image,
+          target: 'pill',
+          max_objects: 150,
+        }),
+        Math.min(4_000, remainingBudget()),
+      );
       recordMeta(retryPointRes);
       points = extractPoints(retryPointRes);
       if (points.length > 0) strategy = 'moondream_point_generic';
@@ -295,14 +367,17 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     }
   }
 
-  if (points.length === 0) {
+  if (points.length === 0 && remainingBudget() >= STAGE_MIN_BUDGET_MS) {
     try {
-      const detectRes = await env.AI.run(MOONDREAM_MODEL, {
-        task: 'detect',
-        image,
-        target: 'pill',
-        max_objects: 150,
-      });
+      const detectRes = await withStageTimeout(
+        env.AI.run(MOONDREAM_MODEL, {
+          task: 'detect',
+          image,
+          target: 'pill',
+          max_objects: 150,
+        }),
+        Math.min(4_500, remainingBudget()),
+      );
       recordMeta(detectRes);
       points = extractPoints(detectRes);
       if (points.length > 0) strategy = 'moondream_detect';
@@ -311,26 +386,29 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     }
   }
 
-  if (points.length === 0) {
+  if (points.length === 0 && remainingBudget() >= STAGE_MIN_BUDGET_MS) {
     try {
       const vlmPrompt =
         mode === 'blister'
           ? 'Locate every filled pill/tablet/capsule inside the blister pack (ignore empty pressed pockets and glare). Reply ONLY valid JSON: {"points":[[x,y],...]} where x and y are integer 0..1000 normalized center coordinates.'
           : 'Locate every individual medicine pill/tablet/capsule on the surface (ignore cast shadows, reflections, wires, and table edges). Reply ONLY valid JSON: {"points":[[x,y],...]} where x and y are integer 0..1000 normalized center coordinates.';
-      const vlmRes = await env.AI.run(VLM_FALLBACK_MODEL, {
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'image_url', image_url: { url: image } },
-              { type: 'text', text: vlmPrompt },
-            ],
-          },
-        ],
-        max_tokens: 768,
-        temperature: 0.1,
-        chat_template_kwargs: { enable_thinking: false },
-      });
+      const vlmRes = await withStageTimeout(
+        env.AI.run(VLM_FALLBACK_MODEL, {
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'image_url', image_url: { url: image } },
+                { type: 'text', text: vlmPrompt },
+              ],
+            },
+          ],
+          max_tokens: 768,
+          temperature: 0.1,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+        remainingBudget(),
+      );
       recordMeta(vlmRes);
       points = extractPointsFromVlmJson(vlmRes);
       if (points.length > 0) strategy = 'qwen_vlm_points';

@@ -11,7 +11,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
 public final class FrameCodec {
-    public static final int MAX_FRAME_BYTES = 8 * 1024 * 1024;
+    public static final int MAX_FRAME_BYTES = 24 * 1024 * 1024;
 
     private FrameCodec() {}
 

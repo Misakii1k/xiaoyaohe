@@ -1235,6 +1235,74 @@ fieldset.lan-sync-extras legend {
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
+.lan-sync-peer-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+.lan-sync-peer-avatar {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 999px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+}
+.lan-sync-peer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.lan-sync-share-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+  cursor: pointer;
+}
+.lan-sync-share-pill.is-shared {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.lan-sync-owner-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 12px;
+  margin-block-end: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+.lan-sync-owner-avatar {
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 999px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+}
+.lan-sync-owner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  font-size: var(--fs-footnote);
+}
+.lan-sync-owner-copy strong {
+  color: var(--color-text);
+}
 .lan-sync-peer-info {
   min-inline-size: 0;
   font-size: var(--fs-footnote);
@@ -1244,6 +1312,9 @@ fieldset.lan-sync-extras legend {
 }
 .lan-sync-peer-info strong {
   color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lan-sync-actions {

@@ -611,6 +611,7 @@ async function enterBatchMode(root: HTMLElement, signal?: AbortSignal): Promise<
     for (const slot of SLOTS) {
       options.append(createButton({
         label: SLOT_LABEL[slot],
+        icon: SLOT_ICON[slot],
         variant: 'secondary',
         onClick: () => {
           sheet?.close();

@@ -2,12 +2,10 @@
 // 依赖保活（KeepAliveService）让 WebView 与本定时器在后台存活。
 //
 // 模型：
-// - 首次手动扫码配对成功后，双方交换 localAutoIdentity（固定 port + 长期 secret/sessionId）。
-// - 开启自动同步后：本机在固定端口常驻 host；同时每 30 分钟对 knownPeers 主动 join。
+// - 首次手动扫码配对成功后，双方交换 localAutoIdentity（固定 port + 长期 secret/sessionId）与使用人身份。
+// - 开启自动同步后：先串行完成首轮主动 join，再在固定端口常驻 host，彻底避免单会话锁竞态。
 // - 同一时刻原生 LanSync 只允许一个会话，所以 join 前会短暂停 host，join 完再恢复。
-// - choosePolicy 自动用 recommendLanPolicy，不弹窗；连接失败静默跳过。
-// - 「静默模式」开关 lanAutoSyncSilent（默认开）：关闭后，自动同步遇到推荐策略为整库覆盖时
-//   会跳过本次同步，而不是用 recommended 强行覆盖（让用户走手动同步来确认）。
+// - 自动同步与一键同步一律按条目智能合并，绝不自动整库覆盖；DHCP 换 IP 时自动通过 UDP 广播找回。
 import { encodeLanSyncInvitation } from './invitation';
 import { joinLanSyncHost, startLanSyncHost, getLanSyncDeviceName } from './session';
 import { isLanAllowRemoteOverwrite } from './policy';
@@ -18,7 +16,7 @@ import {
   rememberPeer,
   type KnownPeer,
 } from './knownPeers';
-import { isLanSyncAvailable } from './nativeTransport';
+import { discoverLanSyncPeers, isLanSyncAvailable } from './nativeTransport';
 import { notifyIfUpdateAvailable, startServingInstalledApk } from './apkTransport';
 import { reportSilentFailure } from '../../app/diagnostics';
 
@@ -28,6 +26,7 @@ const POLL_INTERVAL_MS = 30 * 60 * 1000;
 const PEER_CONNECT_TIMEOUT_MS = 12_000;
 const HOST_RESTART_DELAY_MS = 2_000;
 const HOST_RESTART_DELAY_MAX_MS = 30_000;
+const DISCOVER_TIMEOUT_MS = 1_800;
 /** 当 allowRemoteOverwrite=false 且 host 想做 overwrite-local 时，session.ts 抛出的文案片段。 */
 const OVERWRITE_REFUSED_MARKER = '未开启「允许被覆盖」';
 
@@ -35,6 +34,7 @@ let pollTimer: number | null = null;
 let hostLoopActive = false;
 let hostClose: (() => Promise<void>) | null = null;
 let joinRunning = false;
+let apkServerStarted = false;
 
 export function isAutoSyncEnabled(): boolean {
   try {
@@ -56,9 +56,8 @@ export function setAutoSyncEnabled(enabled: boolean): void {
 
 /**
  * 静默模式开关（默认开）。
- * - 开：自动同步使用 recommendLanPolicy 的推荐策略，无需用户确认（覆盖、合并都直接做）。
- * - 关：自动同步遇到推荐策略为整库覆盖（overwrite-local / overwrite-remote）时跳过本次同步，
- *   留给用户走手动同步来确认。merge 仍允许执行。
+ * - 开：自动同步按智能合并执行，无需打断弹窗。
+ * - 关：若旧版对端尝试发起整库覆盖，将拒绝并跳过本次同步，交由手动同步确认。
  */
 export function isLanAutoSyncSilent(): boolean {
   try {
@@ -78,15 +77,23 @@ export function setLanAutoSyncSilent(enabled: boolean): void {
   }
 }
 
-/** 启动自动轮询 + 常驻 host。开关关闭时 no-op。 */
+/** 启动自动轮询 + 常驻 host（串行启动避免单会话竞态）。开关关闭时 no-op。 */
 export function startAutoSync(): void {
   if (!isAutoSyncEnabled()) return;
   if (!isLanSyncAvailable()) return;
   if (pollTimer == null) {
     pollTimer = window.setInterval(() => { void runAutoJoin(); }, POLL_INTERVAL_MS);
-    void runAutoJoin();
+    // 先尝试一次主动同步，完成后再开启常驻 host，避免刚启动就触发 SESSION_ACTIVE
+    void runAutoJoin().finally(() => {
+      if (isAutoSyncEnabled() && !hostLoopActive && !joinRunning) {
+        void ensurePersistentHost();
+      }
+    });
+    return;
   }
-  void ensurePersistentHost();
+  if (!joinRunning) {
+    void ensurePersistentHost();
+  }
 }
 
 export function stopAutoSync(): void {
@@ -95,6 +102,7 @@ export function stopAutoSync(): void {
     pollTimer = null;
   }
   hostLoopActive = false;
+  apkServerStarted = false;
   const close = hostClose;
   hostClose = null;
   if (close) void close().catch(() => undefined);
@@ -160,7 +168,7 @@ async function performJoinRound(requireAutoEnabled: boolean): Promise<ManualJoin
   let skipped = 0;
   try {
     for (const peer of peers) {
-      const outcome = await tryJoinPeer(peer).catch<PeerSyncOutcome>((error) => {
+      const outcome = await tryJoinPeerWithRediscovery(peer).catch<PeerSyncOutcome>((error) => {
         reportSilentFailure('lan.auto-join', error);
         return 'failed';
       });
@@ -177,6 +185,28 @@ async function performJoinRound(requireAutoEnabled: boolean): Promise<ManualJoin
   return { joined, failed, skipped };
 }
 
+async function tryJoinPeerWithRediscovery(peer: KnownPeer): Promise<PeerSyncOutcome> {
+  try {
+    return await tryJoinPeer(peer);
+  } catch (firstError) {
+    // 尝试通过局域网 UDP 广播找回因 DHCP 换 IP 而失联的已配对设备
+    if (typeof discoverLanSyncPeers !== 'function') throw firstError;
+    const discovered = await discoverLanSyncPeers(DISCOVER_TIMEOUT_MS).catch(() => []);
+    const matched = discovered.find((item) => item.deviceId === peer.deviceId);
+    if (!matched || (matched.host === peer.host && matched.port === peer.port)) {
+      throw firstError;
+    }
+    const relocatedPeer: KnownPeer = {
+      ...peer,
+      host: matched.host,
+      port: matched.port,
+      lastSeenAt: Date.now(),
+    };
+    rememberPeer(relocatedPeer);
+    return tryJoinPeer(relocatedPeer);
+  }
+}
+
 async function tryJoinPeer(peer: KnownPeer): Promise<PeerSyncOutcome> {
   const secret = decodePairingSecret(peer.pairingSecretB64);
   const invitation = encodeLanSyncInvitation({
@@ -188,16 +218,21 @@ async function tryJoinPeer(peer: KnownPeer): Promise<PeerSyncOutcome> {
   });
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), PEER_CONNECT_TIMEOUT_MS);
-  // 静默模式关闭时：本机不再允许被 host 整库覆盖（allowRemoteOverwrite=false）。
-  // host 若推荐 overwrite-local（host 数据覆盖本机），会在 session.ts 里被拒。
-  // 我们识别该错误并记为 'skipped'，让用户走手动同步来确认。
+  // 静默模式关闭时：本机不再允许被旧版 host 整库覆盖（allowRemoteOverwrite=false）。
   const allowOverwrite = isLanAllowRemoteOverwrite() && isLanAutoSyncSilent();
   try {
     await joinLanSyncHost(invitation.uri, {
       signal: controller.signal,
       deviceName: getLanSyncDeviceName(),
       allowRemoteOverwrite: allowOverwrite,
-      choosePolicy: async (input) => input.recommended,
+      syncOptions: {
+        reminderPeriods: true,
+        ...(peer.shareInventory ? { inventory: true } : {}),
+      },
+      choosePolicy: async () => ({
+        policy: 'merge',
+        shareInventory: Boolean(peer.shareInventory),
+      }),
     });
     rememberPeer({ ...peer, lastSeenAt: Date.now() });
     return 'joined';
@@ -215,6 +250,7 @@ async function tryJoinPeer(peer: KnownPeer): Promise<PeerSyncOutcome> {
 /**
  * 常驻 host：用本机 localAutoIdentity 在固定端口监听。
  * 单次 session 结束后（对方 join 完成或超时）稍等再开下一轮。
+ * 自动同步永远采用智能合并，避免在无人值守时覆盖数据。
  */
 async function ensurePersistentHost(): Promise<void> {
   if (hostLoopActive) return;
@@ -228,7 +264,11 @@ async function ensurePersistentHost(): Promise<void> {
       const session = await startLanSyncHost({
         deviceName: getLanSyncDeviceName(),
         allowRemoteOverwrite: isLanAllowRemoteOverwrite(),
-        choosePolicy: async (input) => input.recommended,
+        syncOptions: { reminderPeriods: true },
+        choosePolicy: async (input) => ({
+          policy: 'merge',
+          shareInventory: Boolean(input.knownShareInventory),
+        }),
         port: identity.port,
         invitationOverride: {
           sessionId: identity.sessionId,
@@ -237,8 +277,11 @@ async function ensurePersistentHost(): Promise<void> {
         },
       });
       hostClose = session.close;
-      // host 启动成功后，同时开启 APK 分发，让其他设备能拉取本机已安装的新版本
-      void startServingInstalledApk().catch(() => undefined);
+      // 仅首次启动 APK 分发服务，避免每 120s 重启打断正在下载 APK 的对端设备
+      if (!apkServerStarted) {
+        apkServerStarted = true;
+        void startServingInstalledApk().catch(() => { apkServerStarted = false; });
+      }
       await session.completion.catch(() => undefined);
       hostClose = null;
       retryDelayMs = HOST_RESTART_DELAY_MS;

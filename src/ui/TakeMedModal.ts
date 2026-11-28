@@ -120,14 +120,32 @@ export function openTakeMedModal(options: TakeMedModalOptions): void {
   const medMeta = document.createElement('div');
   medMeta.className = 'take-med-meta';
   const dose = med.amountPerDose || med.dosageText || '1片';
-  medMeta.textContent = dose;
+  const specParts = [med.dosageText, med.amountPerDose && med.amountPerDose !== med.dosageText ? `每次 ${med.amountPerDose}` : ''].filter(Boolean);
+  medMeta.textContent = specParts.length > 0 ? specParts.join(' · ') : dose;
+
+  const badgeRow = document.createElement('div');
+  badgeRow.className = 'take-med-badges';
 
   const medFreqBadge = document.createElement('span');
   medFreqBadge.className = 'take-med-badge';
-  const freqText = med.slots && med.slots.length > 0 ? `每日${med.slots.length}次` : '每日1次';
+  const freqText = med.slots && med.slots.length > 0 ? `每日 ${med.slots.length} 次` : '每日 1 次';
   medFreqBadge.textContent = freqText;
+  badgeRow.append(medFreqBadge);
 
-  medInfo.append(medName, medMeta, medFreqBadge);
+  if (med.inventory) {
+    const stockBadge = document.createElement('span');
+    stockBadge.className = 'take-med-badge is-stock';
+    stockBadge.textContent = `余 ${med.inventory.remaining}${med.inventory.unit}`;
+    badgeRow.append(stockBadge);
+  }
+
+  medInfo.append(medName, medMeta, badgeRow);
+  if (med.notes?.trim()) {
+    const noteEl = document.createElement('div');
+    noteEl.className = 'take-med-note';
+    noteEl.textContent = med.notes.trim();
+    medInfo.append(noteEl);
+  }
   medCard.append(photoThumb, medInfo);
 
   // 底部行动按钮

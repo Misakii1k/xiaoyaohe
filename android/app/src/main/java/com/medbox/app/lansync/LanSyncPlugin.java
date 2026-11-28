@@ -1,5 +1,6 @@
 package com.medbox.app.lansync;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -8,13 +9,22 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,12 +38,20 @@ public final class LanSyncPlugin extends Plugin {
     private static final String FRAME_EVENT = "lanSyncFrame";
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int ACCEPT_TIMEOUT_MS = 120_000;
-    private static final int READ_IDLE_TIMEOUT_MS = 30_000;
+    // 与 JS 层 FRAME_TIMEOUT_MS (90s) 对齐，避免用户在同步方式确认弹窗停留超过 30s 被原生误断开。
+    private static final int READ_IDLE_TIMEOUT_MS = 95_000;
+    private static final int DISCOVERY_PORT = 38_474;
+    private static final String DISCOVERY_PROBE = "MBLAN1:PROBE";
+    private static final String DISCOVERY_REPLY_PREFIX = "MBLAN1:HERE:";
 
     private final Object sessionLock = new Object();
+    private final Object discoveryLock = new Object();
     private final ExecutorService ioExecutor = Executors.newCachedThreadPool(new NamedThreadFactory("medbox-lan-io"));
     private final ExecutorService writeExecutor = Executors.newSingleThreadExecutor(new NamedThreadFactory("medbox-lan-write"));
     private Session activeSession;
+    private DatagramSocket discoverySocket;
+    private volatile String discoveryDeviceId;
+    private volatile int discoveryTcpPort;
 
     @PluginMethod
     public void startHost(PluginCall call) {
@@ -137,6 +155,18 @@ public final class LanSyncPlugin extends Plugin {
         call.resolve(result);
     }
 
+    /** 局域网 UDP 广播重发现：已配对设备因 DHCP 换 IP 连不上时，按 deviceId 找回最新 IPv4 与端口。 */
+    @PluginMethod
+    public void discoverPeers(PluginCall call) {
+        int requestedTimeout = call.getInt("timeoutMs", 1500);
+        final int timeoutMs = Math.min(Math.max(requestedTimeout, 300), 4000);
+        try {
+            ioExecutor.execute(() -> runDiscoverPeers(timeoutMs, call));
+        } catch (RejectedExecutionException error) {
+            call.reject("LAN sync is closed", "PLUGIN_CLOSED");
+        }
+    }
+
     @Override
     protected void handleOnPause() {
         // 保活场景下切后台不主动断开会话：前台服务会让 WebView 与自动同步 host 监听继续存活。
@@ -146,6 +176,7 @@ public final class LanSyncPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        stopDiscoveryResponder();
         terminateCurrentSession("closed", "APP_DESTROYED");
         ioExecutor.shutdownNow();
         writeExecutor.shutdownNow();
@@ -154,6 +185,7 @@ public final class LanSyncPlugin extends Plugin {
 
     private void runHost(Session session, PluginCall call) {
         ServerSocket listener = null;
+        String hostDeviceId = call.getString("deviceId");
         try {
             Inet4Address address = LocalIpv4Address.select();
             listener = new ServerSocket();
@@ -163,13 +195,22 @@ public final class LanSyncPlugin extends Plugin {
                 ? preferredPort
                 : 0;
             listener.setReuseAddress(bindPort != 0);
-            listener.bind(new InetSocketAddress(address, bindPort), 1);
+            // 固定端口监听通配地址以便 Wi-Fi DHCP 换 IP 后仍可接收连接，accept 阶段严格校验私有 IPv4。
+            if (bindPort != 0) {
+                listener.bind(new InetSocketAddress(bindPort), 4);
+            } else {
+                listener.bind(new InetSocketAddress(address, 0), 1);
+            }
             listener.setSoTimeout(ACCEPT_TIMEOUT_MS);
-            session.setEndpoint(address.getHostAddress(), listener.getLocalPort());
+            int boundPort = listener.getLocalPort();
+            session.setEndpoint(address.getHostAddress(), boundPort);
             if (!session.attachServer(listener)) {
                 closeQuietly(listener);
                 call.reject("LAN sync was closed", "SESSION_CLOSED");
                 return;
+            }
+            if (bindPort != 0 && hostDeviceId != null && !hostDeviceId.isEmpty()) {
+                startDiscoveryResponder(hostDeviceId, boundPort);
             }
         } catch (LocalIpv4Address.NoLocalAddressException error) {
             closeQuietly(listener);
@@ -418,6 +459,161 @@ public final class LanSyncPlugin extends Plugin {
     private static void configureConnectedSocket(Socket socket) throws IOException {
         socket.setTcpNoDelay(true);
         socket.setSoTimeout(READ_IDLE_TIMEOUT_MS);
+    }
+
+    private void startDiscoveryResponder(String deviceId, int tcpPort) {
+        discoveryDeviceId = deviceId;
+        discoveryTcpPort = tcpPort;
+        synchronized (discoveryLock) {
+            if (discoverySocket != null && !discoverySocket.isClosed()) {
+                return;
+            }
+            try {
+                DatagramSocket socket = new DatagramSocket(null);
+                socket.setReuseAddress(true);
+                socket.setBroadcast(true);
+                socket.bind(new InetSocketAddress(DISCOVERY_PORT));
+                discoverySocket = socket;
+                ioExecutor.execute(() -> runDiscoveryResponderLoop(socket));
+            } catch (Exception ignored) {
+                // 发现端口被占用时不阻塞核心 TCP 同步
+            }
+        }
+    }
+
+    private void stopDiscoveryResponder() {
+        synchronized (discoveryLock) {
+            if (discoverySocket != null) {
+                try {
+                    discoverySocket.close();
+                } catch (Exception ignored) {}
+                discoverySocket = null;
+            }
+        }
+    }
+
+    private void runDiscoveryResponderLoop(DatagramSocket socket) {
+        byte[] buf = new byte[256];
+        while (!socket.isClosed()) {
+            try {
+                DatagramPacket packet = new DatagramPacket(buf, buf.length);
+                socket.receive(packet);
+                InetAddress sender = packet.getAddress();
+                if (!LocalIpv4Address.isAllowed(sender)) {
+                    continue;
+                }
+                String message = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8).trim();
+                if (!DISCOVERY_PROBE.equals(message)) {
+                    continue;
+                }
+                String id = discoveryDeviceId;
+                int port = discoveryTcpPort;
+                if (id == null || id.isEmpty() || port < 1024 || port > 65_535) {
+                    continue;
+                }
+                byte[] replyBytes = (DISCOVERY_REPLY_PREFIX + id + ":" + port).getBytes(StandardCharsets.UTF_8);
+                DatagramPacket reply = new DatagramPacket(replyBytes, replyBytes.length, sender, packet.getPort());
+                socket.send(reply);
+            } catch (IOException error) {
+                if (socket.isClosed()) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private void runDiscoverPeers(int timeoutMs, PluginCall call) {
+        String selfIp = null;
+        try {
+            selfIp = LocalIpv4Address.select().getHostAddress();
+        } catch (Exception ignored) {}
+
+        Map<String, JSObject> discovered = new LinkedHashMap<>();
+        try (DatagramSocket socket = new DatagramSocket()) {
+            socket.setBroadcast(true);
+            socket.setSoTimeout(200);
+            byte[] probeBytes = DISCOVERY_PROBE.getBytes(StandardCharsets.UTF_8);
+
+            // 发送两次广播包提高 Wi-Fi 环境下 UDP 到达率
+            sendDiscoveryProbes(socket, probeBytes);
+            long start = System.currentTimeMillis();
+            long deadline = start + timeoutMs;
+            boolean sentSecondBurst = false;
+            byte[] buf = new byte[512];
+
+            while (System.currentTimeMillis() < deadline) {
+                if (!sentSecondBurst && System.currentTimeMillis() - start >= 180) {
+                    sentSecondBurst = true;
+                    sendDiscoveryProbes(socket, probeBytes);
+                }
+                try {
+                    DatagramPacket packet = new DatagramPacket(buf, buf.length);
+                    socket.receive(packet);
+                    InetAddress sender = packet.getAddress();
+                    if (!LocalIpv4Address.isAllowed(sender)) {
+                        continue;
+                    }
+                    String host = sender.getHostAddress();
+                    if (host == null || host.equals(selfIp)) {
+                        continue;
+                    }
+                    String payload = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8).trim();
+                    if (!payload.startsWith(DISCOVERY_REPLY_PREFIX)) {
+                        continue;
+                    }
+                    String rest = payload.substring(DISCOVERY_REPLY_PREFIX.length());
+                    int sep = rest.lastIndexOf(':');
+                    if (sep <= 0 || sep >= rest.length() - 1) {
+                        continue;
+                    }
+                    String peerDeviceId = rest.substring(0, sep);
+                    int peerPort = Integer.parseInt(rest.substring(sep + 1));
+                    if (peerPort < 1024 || peerPort > 65_535) {
+                        continue;
+                    }
+                    JSObject peer = new JSObject();
+                    peer.put("deviceId", peerDeviceId);
+                    peer.put("host", host);
+                    peer.put("port", peerPort);
+                    discovered.put(peerDeviceId, peer);
+                } catch (SocketTimeoutException ignored) {
+                    // 继续等待至截止时间
+                } catch (NumberFormatException ignored) {
+                    // 忽略格式异常应答
+                }
+            }
+        } catch (Exception ignored) {
+            // 广播不可用时返回空列表，交由上层平滑降级
+        }
+
+        JSArray peersArray = new JSArray();
+        for (JSObject peer : discovered.values()) {
+            peersArray.put(peer);
+        }
+        JSObject result = new JSObject();
+        result.put("peers", peersArray);
+        call.resolve(result);
+    }
+
+    private static void sendDiscoveryProbes(DatagramSocket socket, byte[] probeBytes) {
+        try {
+            socket.send(new DatagramPacket(probeBytes, probeBytes.length, InetAddress.getByName("255.255.255.255"), DISCOVERY_PORT));
+        } catch (Exception ignored) {}
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface nif = interfaces.nextElement();
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (InterfaceAddress ifAddr : nif.getInterfaceAddresses()) {
+                    InetAddress broadcast = ifAddr.getBroadcast();
+                    if (broadcast instanceof Inet4Address) {
+                        try {
+                            socket.send(new DatagramPacket(probeBytes, probeBytes.length, broadcast, DISCOVERY_PORT));
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private static void closeQuietly(ServerSocket socket) {

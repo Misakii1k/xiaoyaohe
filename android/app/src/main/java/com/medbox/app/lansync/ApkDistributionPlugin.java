@@ -70,12 +70,16 @@ public final class ApkDistributionPlugin extends Plugin {
     static final int BUFFER_SIZE = 8 * 1024;
 
     private static final byte[] MAGIC = new byte[]{'M', 'B', 'A', 'P', 'K', '0', '0', '1'};
+    private static final byte[] INFO_REQUEST = new byte[]{'I', 'N', 'F', 'O'};
+    private static final byte[] INFO_MAGIC = new byte[]{'M', 'B', 'I', 'N', 'F', 'O', '0', '1'};
 
     private final Object serverLock = new Object();
     private static final ExecutorService ioExecutor =
             Executors.newCachedThreadPool(new NamedThreadFactory("medbox-apk-io"));
     private ServerSocket activeServer;
     private File servingApk;
+    private volatile long servingVersionCode = 0;
+    private volatile String servingVersionName = "";
 
     /** 返回本机已安装 APK 的路径（context.getPackageCodePath()），供 TS 层启动分发。 */
     @PluginMethod
@@ -107,6 +111,14 @@ public final class ApkDistributionPlugin extends Plugin {
         synchronized (serverLock) {
             stopServerLocked();
             servingApk = apk;
+            try {
+                PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+                servingVersionCode = versionCodeOf(info);
+                servingVersionName = info.versionName != null ? info.versionName : "";
+            } catch (Exception ignored) {
+                servingVersionCode = 0;
+                servingVersionName = "";
+            }
             try {
                 ServerSocket server = new ServerSocket();
                 server.setReuseAddress(true);
@@ -250,30 +262,67 @@ public final class ApkDistributionPlugin extends Plugin {
         }
 
         final String canonicalHost = address.getHostAddress();
+        final int targetPort = port != null ? port : APK_PORT;
         ioExecutor.execute(() -> {
-            boolean reachable = false;
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(canonicalHost, port != null ? port : APK_PORT), timeoutMs);
-                socket.setSoTimeout(timeoutMs);
-                InputStream in = socket.getInputStream();
-                byte[] magic = readN(in, MAGIC.length);
-                boolean matches = true;
-                for (int i = 0; i < MAGIC.length; i++) {
-                    if (magic[i] != MAGIC[i]) {
-                        matches = false;
-                        break;
-                    }
-                }
-                reachable = matches;
-            } catch (IOException ignored) {
-                reachable = false;
-            }
-            JSObject result = new JSObject();
-            result.put("reachable", reachable);
-            result.put("host", canonicalHost);
-            result.put("port", port != null ? port : APK_PORT);
+            JSObject result = probePeerMetadata(canonicalHost, targetPort, timeoutMs);
             call.resolve(result);
         });
+    }
+
+    private JSObject probePeerMetadata(String host, int port, int timeoutMs) {
+        JSObject result = new JSObject();
+        result.put("reachable", false);
+        result.put("host", host);
+        result.put("port", port);
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host, port), timeoutMs);
+            socket.setSoTimeout(timeoutMs);
+            OutputStream out = socket.getOutputStream();
+            out.write(INFO_REQUEST);
+            out.flush();
+
+            InputStream in = socket.getInputStream();
+            byte[] header = readN(in, INFO_MAGIC.length);
+            if (matchesBytes(header, INFO_MAGIC)) {
+                byte[] codeBytes = readN(in, 4);
+                int versionCode = ((codeBytes[0] & 0xFF) << 24)
+                        | ((codeBytes[1] & 0xFF) << 16)
+                        | ((codeBytes[2] & 0xFF) << 8)
+                        | (codeBytes[3] & 0xFF);
+                byte[] nameLenBytes = readN(in, 2);
+                int nameLen = ((nameLenBytes[0] & 0xFF) << 8) | (nameLenBytes[1] & 0xFF);
+                String versionName = "";
+                if (nameLen > 0 && nameLen <= 128) {
+                    versionName = new String(readN(in, nameLen), java.nio.charset.StandardCharsets.UTF_8);
+                }
+                byte[] sizeBytes = readN(in, 8);
+                long fileSize = 0;
+                for (int i = 0; i < 8; i++) {
+                    fileSize = (fileSize << 8) | (sizeBytes[i] & 0xFF);
+                }
+                result.put("reachable", true);
+                if (versionCode > 0) result.put("versionCode", versionCode);
+                if (!versionName.isEmpty()) result.put("versionName", versionName);
+                if (fileSize > 0) result.put("fileSize", fileSize);
+                return result;
+            }
+            if (matchesBytes(header, MAGIC)) {
+                // 向下兼容旧版仅回传 MBAPK001 流的对端
+                result.put("reachable", true);
+                return result;
+            }
+        } catch (IOException ignored) {
+            // unreachable
+        }
+        return result;
+    }
+
+    private static boolean matchesBytes(byte[] actual, byte[] expected) {
+        if (actual == null || expected == null || actual.length != expected.length) return false;
+        for (int i = 0; i < expected.length; i++) {
+            if (actual[i] != expected[i]) return false;
+        }
+        return true;
     }
 
     /**
@@ -320,24 +369,9 @@ public final class ApkDistributionPlugin extends Plugin {
                     try {
                         scanPool.execute(() -> {
                             try {
-                                try (Socket socket = new Socket()) {
-                                    socket.connect(new InetSocketAddress(targetIp, targetPort), connectTimeout);
-                                    socket.setSoTimeout(connectTimeout);
-                                    InputStream in = socket.getInputStream();
-                                    byte[] magic = readN(in, MAGIC.length);
-                                    boolean matches = true;
-                                    for (int m = 0; m < MAGIC.length; m++) {
-                                        if (magic[m] != MAGIC[m]) {
-                                            matches = false;
-                                            break;
-                                        }
-                                    }
-                                    if (matches) {
-                                        JSObject peer = new JSObject();
-                                        peer.put("host", targetIp);
-                                        peer.put("port", targetPort);
-                                        foundPeers.add(peer);
-                                    }
+                                JSObject peer = probePeerMetadata(targetIp, targetPort, connectTimeout);
+                                if (peer.getBoolean("reachable", false)) {
+                                    foundPeers.add(peer);
                                 }
                             } catch (Throwable ignored) {
                             } finally {
@@ -996,24 +1030,63 @@ public final class ApkDistributionPlugin extends Plugin {
     }
 
     private void sendApkToClient(Socket client, File apk) {
-        long totalSent = 0;
-        try (OutputStream out = client.getOutputStream()) {
-            // magic(8) + version(4) + length(8)
-            out.write(MAGIC);
-            out.write(new byte[]{0, 0, 0, 1});
-            long length = apk.length();
-            for (int i = 7; i >= 0; i--) {
-                out.write((int) ((length >>> (i * 8)) & 0xFF));
+        try {
+            // 仅允许同一局域网私有/链路本地 IPv4 拉取安装包，防止蜂窝/公网接口暴露。
+            if (!LocalIpv4Address.isAllowed(client.getInetAddress())) {
+                return;
             }
-            try (InputStream in = new java.io.FileInputStream(apk)) {
-                byte[] buffer = new byte[BUFFER_SIZE];
-                int read;
-                while ((read = in.read(buffer)) > 0) {
-                    out.write(buffer, 0, read);
-                    totalSent += read;
+            // 短等 60ms 探测客户端是否发送轻量化 INFO 握手；旧版客户端直接等流则超时后原样发送 v1 字节流。
+            boolean wantsInfoOnly = false;
+            try {
+                client.setSoTimeout(60);
+                InputStream in = client.getInputStream();
+                byte[] req = readN(in, INFO_REQUEST.length);
+                if (matchesBytes(req, INFO_REQUEST)) {
+                    wantsInfoOnly = true;
                 }
+            } catch (SocketTimeoutException ignored) {
+                wantsInfoOnly = false;
+            } catch (IOException ignored) {
+                wantsInfoOnly = false;
             }
-            out.flush();
+
+            try (OutputStream out = client.getOutputStream()) {
+                if (wantsInfoOnly) {
+                    byte[] nameBytes = (servingVersionName != null ? servingVersionName : "").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    int nameLen = Math.min(nameBytes.length, 128);
+                    int code = (int) servingVersionCode;
+                    long length = apk.length();
+                    out.write(INFO_MAGIC);
+                    out.write((code >>> 24) & 0xFF);
+                    out.write((code >>> 16) & 0xFF);
+                    out.write((code >>> 8) & 0xFF);
+                    out.write(code & 0xFF);
+                    out.write((nameLen >>> 8) & 0xFF);
+                    out.write(nameLen & 0xFF);
+                    if (nameLen > 0) out.write(nameBytes, 0, nameLen);
+                    for (int i = 7; i >= 0; i--) {
+                        out.write((int) ((length >>> (i * 8)) & 0xFF));
+                    }
+                    out.flush();
+                    return;
+                }
+
+                // magic(8) + version(4) + length(8)
+                out.write(MAGIC);
+                out.write(new byte[]{0, 0, 0, 1});
+                long length = apk.length();
+                for (int i = 7; i >= 0; i--) {
+                    out.write((int) ((length >>> (i * 8)) & 0xFF));
+                }
+                try (InputStream in = new java.io.FileInputStream(apk)) {
+                    byte[] buffer = new byte[BUFFER_SIZE];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        out.write(buffer, 0, read);
+                    }
+                }
+                out.flush();
+            }
         } catch (IOException error) {
             // client disconnected or write failed; log and move on
         } finally {

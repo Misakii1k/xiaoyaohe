@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  onDataChanged,
   openMedboxDatabase,
   softDeleteMed,
   undoInventoryOperation,
@@ -32,6 +33,7 @@ import {
   applyLanMergedSnapshot,
   createLanSnapshot,
   mergeLanSnapshots,
+  mergeLanSnapshotsWithPolicy,
 } from './store';
 
 const SESSION_A = '-12345678901234567890_';
@@ -540,6 +542,45 @@ describe('LAN sync snapshot store', () => {
     await expect(applyLanMergedSnapshot(missingRuleSnapshot, expectedEmpty))
       .rejects.toThrow(/missing reminder rule/);
     expect(await database.get('meds', medPayload.id)).toBeUndefined();
+  });
+
+  it('bumps clocks and tombstones loser-only entities on overwrite policy, and notifies UI after apply', async () => {
+    const database = await openMedboxDatabase();
+    const localMed = medication('med_local_only', 'Local only med', 10);
+    const sharedMedLocal = medication('med_shared_ow', 'Old local shared', 10);
+    await database.put('meds', localMed);
+    await database.put('meds', sharedMedLocal);
+    const localSnap = await createLanSnapshot('device_local', SESSION_A);
+
+    const remoteShared = selectLanMedicationPayload(medication('med_shared_ow', 'Remote authoritative', 20));
+    const remoteOnly = selectLanMedicationPayload(medication('med_remote_only', 'Remote only med', 20));
+    // 刻意让远端 clock 小于本机 clock，验证覆盖模式能抬升时钟避免 stale 错误
+    const remoteSnap = await snapshot([
+      await upsert('medication', remoteShared, 1, 'device_remote'),
+      await upsert('medication', remoteOnly, 1, 'device_remote'),
+    ]);
+
+    const merged = await mergeLanSnapshotsWithPolicy(localSnap, remoteSnap, 'overwrite-remote');
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.snapshot).not.toBeNull();
+    const tombstoneForLocal = merged.snapshot!.entries.find(
+      (entry) => entry.entityType === 'medication' && entry.entityId === localMed.id,
+    );
+    expect(tombstoneForLocal?.tombstone).toBe(true);
+
+    const notifiedScopes: Array<string | undefined> = [];
+    const unsubscribe = onDataChanged((scope) => { notifiedScopes.push(scope); });
+    try {
+      const applied = await applyLanMergedSnapshot(merged.snapshot!, localSnap);
+      expect(applied.applied).toBeGreaterThan(0);
+    } finally {
+      unsubscribe();
+    }
+
+    expect(notifiedScopes).toContain('all');
+    expect((await database.get('meds', localMed.id))?.deleted).toBe(true);
+    expect((await database.get('meds', sharedMedLocal.id))?.name).toBe('Remote authoritative');
+    expect((await database.get('meds', remoteOnly.id))?.name).toBe('Remote only med');
   });
 });
 

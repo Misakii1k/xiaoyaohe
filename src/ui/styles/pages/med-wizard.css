@@ -162,6 +162,11 @@
 .med-wizard-note { margin: 0; color: var(--color-text-muted); font-size: var(--fs-footnote); line-height: 1.45; }
 
 .med-wizard-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.med-wizard-actions:has(> :only-child) { grid-template-columns: 1fr; }
+
+@media (max-width: 360px) {
+  .med-wizard-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .med-wizard-summary { display: grid; gap: var(--space-2); justify-items: center; text-align: center; }
 
@@ -256,9 +261,10 @@
 }
 
 .med-wizard-card {
+  padding: var(--space-4);
   border-radius: var(--radius-xl);
   border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: var(--color-surface-solid);
   box-shadow: var(--shadow-sm);
 }
 

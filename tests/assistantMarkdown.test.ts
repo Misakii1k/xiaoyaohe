@@ -215,7 +215,7 @@ describe('assistant structured content', () => {
     // Protagonist hero number
     const heroValue = card.querySelector('.ai-stats-value');
     expect(heroValue?.textContent).toBe('82%');
-    expect(card.querySelector('.ai-stats-label')?.textContent).toContain('82% 良好 · 服药达成率');
+    expect(card.querySelector('.ai-stats-label')?.textContent).toBe('良好 · 服药达成率');
 
     // Horizontal distribution bar
     expect(card.querySelector('.ai-stats-bar-wrap')).toBeDefined();

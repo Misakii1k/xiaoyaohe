@@ -205,10 +205,10 @@ export function renderAssistantBlock(
     let adherenceAssessment = '按时服药达成率';
     if (percentage > 0 || dueNum > 0) {
       adherenceAssessment = percentage >= 90
-        ? `${percentage}% 极佳 · 服药达成率`
+        ? '极佳 · 服药达成率'
         : percentage >= 75
-          ? `${percentage}% 良好 · 服药达成率`
-          : `${percentage}% 需改善 · 服药达成率`;
+          ? '良好 · 服药达成率'
+          : '需改善 · 服药达成率';
     }
 
     const statsHero = el('div', { class: 'ai-stats-hero' }, [

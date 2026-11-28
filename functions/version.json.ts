@@ -12,11 +12,27 @@ import {
 } from './api/_shared';
 
 export const onRequestOptions = async (context: { request: Request }) => {
-  const headers = corsHeaders(context.request);
+  const headers = corsHeaders(context.request, 'GET, HEAD, OPTIONS');
   if (Object.keys(headers).length === 0) {
     return new Response(null, { status: 204, headers: { 'X-Content-Type-Options': 'nosniff' } });
   }
   return new Response(null, { status: 204, headers: { ...headers, 'X-Content-Type-Options': 'nosniff' } });
+};
+
+export const onRequestHead = async (context: { request: Request; env: Env }) => {
+  const cors = corsHeaders(context.request, 'GET, HEAD, OPTIONS');
+  if (!context.env.GITHUB_TOKEN) {
+    return tokenMissingResponse(cors);
+  }
+  return new Response(null, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=60, s-maxage=300',
+      'X-Content-Type-Options': 'nosniff',
+      ...cors,
+    },
+  });
 };
 
 /**
@@ -89,11 +105,11 @@ function parseVersionCode(version: string, body?: string): number | null {
 export const onRequestGet = async (context: { request: Request; env: Env }) => {
   const { request, env } = context;
   const token = env.GITHUB_TOKEN;
-  const cors = corsHeaders(request);
+  const cors = corsHeaders(request, 'GET, HEAD, OPTIONS');
   const cacheHeaders = { 'Cache-Control': 'public, max-age=60, s-maxage=300', ...cors };
 
   if (!token) {
-    return tokenMissingResponse();
+    return tokenMissingResponse(cors);
   }
 
   try {
@@ -102,14 +118,14 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
     });
 
     if (!res.ok) {
-      return upstreamFailureResponse(res.status);
+      return upstreamFailureResponse(res.status, cors);
     }
 
     const release = (await res.json()) as GithubRelease;
     const rawTag = typeof release.tag_name === 'string' ? release.tag_name.trim() : '';
     const version = rawTag.startsWith('v') || rawTag.startsWith('V') ? rawTag.slice(1) : rawTag;
     if (!version) {
-      return upstreamFailureResponse(502);
+      return upstreamFailureResponse(502, cors);
     }
 
     const assets = Array.isArray(release.assets) ? release.assets : [];
@@ -166,8 +182,12 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
 
     return jsonResponse(manifest, 200, cacheHeaders);
   } catch {
-    return upstreamFailureResponse(500);
+    return upstreamFailureResponse(500, cors);
   }
 };
 
-export const onRequestPost = async () => errorResponse('METHOD_NOT_ALLOWED', '只支持 GET。', 405, { Allow: 'GET, OPTIONS' });
+export const onRequestPost = async (context: { request: Request }) =>
+  errorResponse('METHOD_NOT_ALLOWED', '只支持 GET 或 HEAD。', 405, {
+    ...corsHeaders(context.request, 'GET, HEAD, OPTIONS'),
+    Allow: 'GET, HEAD, OPTIONS',
+  });

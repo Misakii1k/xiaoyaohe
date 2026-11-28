@@ -121,11 +121,48 @@ async function checkDownload(manifest) {
   }
 }
 
+async function checkDownloadHead(manifest) {
+  if (!manifest?.version) return;
+  const tag = `v${manifest.version}`;
+  try {
+    const res = await get(`/api/download?tag=${encodeURIComponent(tag)}&asset=bundle`, {
+      method: 'HEAD',
+      redirect: 'manual',
+    });
+    const contentType = res.headers.get('content-type') || '';
+    const contentLength = res.headers.get('content-length') || '未声明';
+    const ok = res.ok && contentType.includes('application/zip') && !contentType.includes('text/html');
+    record('HEAD /api/download (bundle)', ok, `HTTP ${res.status}, content-type ${contentType || '(无)'}, length ${contentLength}`);
+  } catch (error) {
+    record('HEAD /api/download (bundle)', false, error.message);
+  }
+}
+
+async function checkCountPillsRoute() {
+  try {
+    const [optRes, getRes, evilRes] = await Promise.all([
+      get('/api/count-pills', { method: 'OPTIONS', headers: { Origin: 'https://xiaoyaohe.pages.dev' } }),
+      get('/api/count-pills', { method: 'GET' }),
+      get('/api/count-pills', {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+        body: '{}',
+      }),
+    ]);
+    const ok = optRes.status === 204 && getRes.status === 405 && evilRes.status === 403;
+    record('/api/count-pills 路由与校验', ok, `OPTIONS=${optRes.status}, GET=${getRes.status}, evil POST=${evilRes.status}`);
+  } catch (error) {
+    record('/api/count-pills 路由与校验', false, error.message);
+  }
+}
+
 console.log(`发布链路冒烟检查：${ORIGIN}\n`);
 const manifest = await checkVersionJson();
 await checkReleases();
 await checkInvalidTag();
 await checkDownload(manifest);
+await checkDownloadHead(manifest);
+await checkCountPillsRoute();
 
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);

@@ -41,6 +41,16 @@ export default defineConfig({
   server: {
     host: true, // 允许局域网内手机访问（npm run dev 后用手机打开电脑 IP）
     port: 5173,
+    proxy: {
+      '/api': {
+        target: process.env.VITE_CLOUD_ORIGIN || 'https://xiaoyaohe.pages.dev',
+        changeOrigin: true,
+      },
+      '/version.json': {
+        target: process.env.VITE_CLOUD_ORIGIN || 'https://xiaoyaohe.pages.dev',
+        changeOrigin: true,
+      },
+    },
   },
   build: {
     target: 'es2022',

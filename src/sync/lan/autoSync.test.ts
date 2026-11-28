@@ -36,18 +36,26 @@ const state = vi.hoisted(() => ({
     pairingSessionId: string;
     pairingSecretB64: string;
     lastSeenAt: number;
+    shareInventory?: boolean;
   }>,
-  // 记录每次 joinLanSyncHost 调用的入参，便于断言 allowOverwrite 等
-  joinCalls: [] as Array<{ uri: string; allowOverwrite: boolean }>,
+  // 模拟局域网 UDP 广播发现结果
+  discoveredPeers: [] as Array<{ deviceId: string; host: string; port: number }>,
+  // 记录每次 joinLanSyncHost 调用的入参，便于断言 allowOverwrite / syncOptions 等
+  joinCalls: [] as Array<{
+    uri: string;
+    allowOverwrite: boolean;
+    syncInventory: boolean;
+  }>,
   // joinLanSyncHost 的可注入实现；null = 默认成功
   joinImpl: null as
-    | ((uri: string, opts: { allowRemoteOverwrite?: boolean }) => Promise<void>)
+    | ((uri: string, opts: { allowRemoteOverwrite?: boolean; syncOptions?: { inventory?: boolean } }) => Promise<void>)
     | null,
 }));
 
 // ---- 模块 mock ----
 vi.mock('./nativeTransport', () => ({
   isLanSyncAvailable: () => true,
+  discoverLanSyncPeers: async () => [...state.discoveredPeers],
 }));
 
 vi.mock('./knownPeers', () => ({
@@ -93,9 +101,13 @@ vi.mock('./session', () => ({
   }),
   joinLanSyncHost: (
     uri: string,
-    opts: { allowRemoteOverwrite?: boolean } = {},
+    opts: { allowRemoteOverwrite?: boolean; syncOptions?: { inventory?: boolean } } = {},
   ) => {
-    state.joinCalls.push({ uri, allowOverwrite: opts.allowRemoteOverwrite ?? false });
+    state.joinCalls.push({
+      uri,
+      allowOverwrite: opts.allowRemoteOverwrite ?? false,
+      syncInventory: Boolean(opts.syncOptions?.inventory),
+    });
     if (state.joinImpl) return state.joinImpl(uri, opts);
     return Promise.resolve();
   },
@@ -135,6 +147,7 @@ function setJoinImpl(
 
 function resetState(): void {
   state.peers.length = 0;
+  state.discoveredPeers.length = 0;
   state.joinCalls.length = 0;
   state.joinImpl = null;
 }
@@ -240,5 +253,21 @@ describe('triggerManualJoinAll', () => {
 
     expect(summary.joined).toBe(1);
     expect(isAutoSyncEnabled()).toBe(false);
+  });
+
+  it('rediscovers peer new LAN IP via UDP broadcast when cached IP fails', async () => {
+    setPeers([{ ...SAMPLE_PEER, host: '192.168.1.10', shareInventory: true }]);
+    state.discoveredPeers.push({ deviceId: SAMPLE_PEER.deviceId, host: '192.168.1.88', port: 38_472 });
+    setJoinImpl(async (uri) => {
+      if (uri.includes('192.168.1.10')) throw new Error('CONNECT_TIMEOUT');
+    });
+
+    const summary = await triggerManualJoinAll();
+
+    expect(summary).toEqual({ joined: 1, failed: 0, skipped: 0 });
+    expect(state.joinCalls).toHaveLength(2);
+    expect(state.joinCalls[1]?.uri).toContain('192.168.1.88');
+    expect(state.joinCalls[1]?.syncInventory).toBe(true);
+    expect(state.peers[0]?.host).toBe('192.168.1.88');
   });
 });

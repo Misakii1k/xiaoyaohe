@@ -25,12 +25,19 @@ export interface LanSyncFrameEvent {
   data: string;
 }
 
+export interface LanSyncDiscoveredPeer {
+  deviceId: string;
+  host: string;
+  port: number;
+}
+
 interface LanSyncPlugin {
-  startHost(options?: { port?: number }): Promise<LanSyncConnection>;
+  startHost(options?: { port?: number; deviceId?: string }): Promise<LanSyncConnection>;
   connect(options: { host: string; port: number }): Promise<LanSyncConnection>;
   send(options: { connectionId: string; data: string }): Promise<{ bytes: number }>;
   close(options: { connectionId: string }): Promise<{ closed: boolean }>;
   getLocalAddress(): Promise<{ host: string }>;
+  discoverPeers?(options?: { timeoutMs?: number }): Promise<{ peers: LanSyncDiscoveredPeer[] }>;
   addListener(
     eventName: 'lanSyncState',
     listener: (event: LanSyncStateEvent) => void,
@@ -42,11 +49,12 @@ interface LanSyncPlugin {
 }
 
 export interface LanSyncTransport {
-  startHost(options?: { port?: number }): Promise<LanSyncConnection>;
+  startHost(options?: { port?: number; deviceId?: string }): Promise<LanSyncConnection>;
   connect(options: { host: string; port: number }): Promise<LanSyncConnection>;
   send(options: { connectionId: string; data: string }): Promise<{ bytes: number }>;
   close(connectionId: string): Promise<boolean>;
   getLocalAddress?(): Promise<string | null>;
+  discoverPeers?(options?: { timeoutMs?: number }): Promise<LanSyncDiscoveredPeer[]>;
   onState(listener: (event: LanSyncStateEvent) => void): Promise<() => Promise<void>>;
   onFrame(listener: (event: LanSyncFrameEvent) => void): Promise<() => Promise<void>>;
 }
@@ -54,9 +62,12 @@ export interface LanSyncTransport {
 const plugin = registerPlugin<LanSyncPlugin>('LanSync');
 
 export class NativeLanSyncTransport implements LanSyncTransport {
-  async startHost(options?: { port?: number }): Promise<LanSyncConnection> {
+  async startHost(options?: { port?: number; deviceId?: string }): Promise<LanSyncConnection> {
     assertLanSyncAvailable();
-    return options?.port != null ? plugin.startHost({ port: options.port }) : plugin.startHost();
+    const payload: { port?: number; deviceId?: string } = {};
+    if (options?.port != null) payload.port = options.port;
+    if (options?.deviceId) payload.deviceId = options.deviceId;
+    return Object.keys(payload).length > 0 ? plugin.startHost(payload) : plugin.startHost();
   }
 
   async connect(options: { host: string; port: number }): Promise<LanSyncConnection> {
@@ -84,6 +95,16 @@ export class NativeLanSyncTransport implements LanSyncTransport {
     }
   }
 
+  async discoverPeers(options?: { timeoutMs?: number }): Promise<LanSyncDiscoveredPeer[]> {
+    if (!isLanSyncAvailable() || typeof plugin.discoverPeers !== 'function') return [];
+    try {
+      const result = await plugin.discoverPeers(options);
+      return Array.isArray(result?.peers) ? result.peers : [];
+    } catch {
+      return [];
+    }
+  }
+
   async onState(listener: (event: LanSyncStateEvent) => void): Promise<() => Promise<void>> {
     assertLanSyncAvailable();
     const handle = await plugin.addListener('lanSyncState', listener);
@@ -94,6 +115,16 @@ export class NativeLanSyncTransport implements LanSyncTransport {
     assertLanSyncAvailable();
     const handle = await plugin.addListener('lanSyncFrame', listener);
     return () => handle.remove();
+  }
+}
+
+export async function discoverLanSyncPeers(timeoutMs = 1_500): Promise<LanSyncDiscoveredPeer[]> {
+  if (!isLanSyncAvailable() || typeof plugin.discoverPeers !== 'function') return [];
+  try {
+    const result = await plugin.discoverPeers({ timeoutMs });
+    return Array.isArray(result?.peers) ? result.peers : [];
+  } catch {
+    return [];
   }
 }
 

@@ -391,7 +391,13 @@
   inline-size: 100%;
 }
 
-/* 添加库存弹窗增强：快捷预设与动态预览 */
+/* 添加库存弹窗增强：表单间距 + 快捷预设与动态预览 */
+.inventory-add-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .inventory-presets-row {
   display: flex;
   gap: 8px;
@@ -827,15 +833,89 @@
    单药库存操作抽屉（层级化面板）
    ========================================================================== */
 
-.inventory-actions-summary {
+.inventory-actions-summary,
+.inventory-actions-summary-card {
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-4);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: var(--space-3);
   margin-block-end: var(--space-3);
+}
+
+.inventory-actions-summary-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.inventory-actions-summary-spec {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inventory-actions-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.inventory-actions-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  min-inline-size: 0;
+}
+
+.inventory-actions-metric-label {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.inventory-actions-metric-value {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.inventory-actions-metric-sub {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inventory-actions-secondary-row,
+.inventory-actions-tail-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  inline-size: 100%;
+}
+
+.inventory-actions-secondary-row:has(> :only-child),
+.inventory-actions-tail-row:has(> :only-child) {
+  grid-template-columns: 1fr;
+}
+
+.inventory-actions-core > .ui-button,
+.inventory-actions-secondary-row > .ui-button,
+.inventory-actions-tail-row > .ui-button {
+  flex: 0 0 auto;
+  min-block-size: var(--tap);
+  inline-size: 100%;
+  white-space: nowrap;
 }
 
 .inventory-actions-summary-thumb {
@@ -914,7 +994,12 @@
   align-items: center;
 }
 
-.inventory-adjust-controls input {
+.inventory-adjust-controls .ui-stepper {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.inventory-adjust-controls > input {
   flex: 1 1 auto;
   min-inline-size: 0;
   min-block-size: 42px;
@@ -929,7 +1014,7 @@
   outline: none;
 }
 
-.inventory-adjust-controls input:focus {
+.inventory-adjust-controls > input:focus {
   border-color: var(--color-primary);
   background: var(--color-surface);
 }
@@ -971,6 +1056,21 @@
   transform: scale(0.97);
   background: var(--color-surface-muted);
   border-color: var(--color-primary);
+}
+
+/* 奇数项（如 5 磁贴）末项横向跨满双列，避免右下角出现空洞 */
+.inventory-more-grid > .inventory-more-tile:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+  justify-content: flex-start;
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-3);
+}
+
+.inventory-more-grid + .ui-button {
+  inline-size: 100%;
 }
 
 .inventory-more-tile-icon {
@@ -1493,6 +1593,9 @@
   flex-direction: column;
   gap: 2px;
   min-inline-size: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
 }
 
 .diff-values-grid strong {

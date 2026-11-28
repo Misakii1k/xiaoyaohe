@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { syncExtrasSchema, SYNC_MAX_PHOTOS } from './extras';
+import {
+  syncExtrasSchema,
+  SYNC_MAX_PHOTOS,
+} from './extras';
 
 describe('LAN sync extras schema', () => {
   it('accepts an empty object (no extras selected)', () => {
@@ -90,5 +93,43 @@ describe('LAN sync extras schema', () => {
       },
     });
     expect(result.success).toBe(false);
+  });
+
+  it('accepts optional shared inventory, reminderPeriods, and multi-provider apiConfig', () => {
+    const result = syncExtrasSchema.safeParse({
+      inventory: [
+        {
+          medId: 'med_001',
+          inventory: { remaining: 24, unit: '片', packageQuantity: 30, lowThreshold: 5 },
+          updatedAt: 1700000005000,
+        },
+      ],
+      reminderPeriods: [
+        {
+          slot: 'morning',
+          timeLocal: '07:30',
+          enabled: true,
+          mode: 'strong',
+          escalate: { repeatEveryMin: 15, maxRepeats: 3, notifyCaregiverAfterMin: 30 },
+          updatedAt: 1700000005000,
+        },
+      ],
+      apiConfig: {
+        providerSet: {
+          providers: [
+            {
+              id: 'p1',
+              label: '主力模型',
+              baseUrl: 'https://api.example.com/v1',
+              apiKey: 'sk-1',
+              model: 'gpt-4o-mini',
+            },
+          ],
+          activeId: 'p1',
+          failover: true,
+        },
+      },
+    });
+    expect(result.success).toBe(true);
   });
 });

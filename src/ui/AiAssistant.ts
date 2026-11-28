@@ -617,7 +617,7 @@ export function mountGlobalAssistant(): void {
   input.addEventListener('focus', () => { syncKeyboard(); window.setTimeout(() => scrollToBottom(), 300); });
   input.addEventListener('blur', () => window.setTimeout(syncKeyboard, 50));
 
-  // ---- 全屏形态切换 + 头部拖拽手势：跟随手指在浮动面板与全屏之间连续渐变 ----
+  // ---- 全屏形态切换 + 头部拖拽手势：纯 GPU 合成器 clip-path + translate3d + 帧率无关弹簧 ----
   interface PanelRect {
     x: number;
     y: number;
@@ -626,28 +626,49 @@ export function mountGlobalAssistant(): void {
     r: number;
   }
 
+  interface PanelRectPair {
+    floatRect: PanelRect;
+    fullRect: PanelRect;
+  }
+
   interface PanelGesture {
     pointerId: number;
     startY: number;
     startProgress: number; // 0 = 浮动面板，1 = 全屏
     lastProgress: number;
     moved: boolean;
-    floatRect: PanelRect;
-    fullRect: PanelRect;
+    rects: PanelRectPair;
     samples: { t: number; p: number }[];
   }
 
   let panelGesture: PanelGesture | null = null;
-  let snapCleanup: (() => void) | null = null;
+  let activeRects: PanelRectPair | null = null;
+  let currentProgress = 0;
+  let dragRafId = 0;
+  let pendingClientY: number | null = null;
+  let snapRafId = 0;
+  let cachedPanelRects: { vw: number; vh: number; kb: string; pair: PanelRectPair } | null = null;
+
+  const prefersReducedMotion = (): boolean =>
+    typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function setFullscreen(on: boolean): void {
+    currentProgress = on ? 1 : 0;
     panel.classList.toggle('is-fullscreen', on);
     expandBtn.setAttribute('aria-label', on ? '收起面板' : '展开面板');
     expandBtn.replaceChildren(icon(on ? 'contract' : 'expand'));
   }
 
-  /** 探针法量出两种形态的矩形：同帧隐藏切换读布局再还原，无可见闪烁，移动端/桌面几何都自适应 */
-  function measurePanelRects(): { floatRect: PanelRect; fullRect: PanelRect } {
+  /** 探针法量出两种形态的矩形（按视口与键盘高度缓存，避免高频重复强回流） */
+  function measurePanelRects(): PanelRectPair {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const kb = root.style.getPropertyValue('--ai-kb') || '0px';
+    if (cachedPanelRects && cachedPanelRects.vw === vw && cachedPanelRects.vh === vh && cachedPanelRects.kb === kb) {
+      return cachedPanelRects.pair;
+    }
     const wasFullscreen = panel.classList.contains('is-fullscreen');
     panel.classList.add('is-probing');
     const read = (fullscreen: boolean): PanelRect => {
@@ -660,71 +681,165 @@ export function mountGlobalAssistant(): void {
     const floatRect = read(false);
     panel.classList.toggle('is-fullscreen', wasFullscreen);
     panel.classList.remove('is-probing');
-    return { floatRect, fullRect };
+    const pair = { floatRect, fullRect };
+    cachedPanelRects = { vw, vh, kb, pair };
+    return pair;
   }
 
-  function applyGestureGeometry(g: { floatRect: PanelRect; fullRect: PanelRect }, p: number): void {
-    const { floatRect: f, fullRect: z } = g;
-    const x = f.x + (z.x - f.x) * p;
-    const y = f.y + (z.y - f.y) * p;
-    const w = f.w + (z.w - f.w) * p;
-    const h = f.h + (z.h - f.h) * p;
-    const r = f.r + (z.r - f.r) * p;
-    panel.style.transform = `translate(${x}px, ${y}px)`;
-    panel.style.inlineSize = `${w}px`;
-    panel.style.blockSize = `${h}px`;
-    panel.style.borderRadius = `${r}px`;
+  /**
+   * 零重排 GPU 合成器几何更新：
+   * 动画/拖拽全程面板保持单一 fullRect 布局，仅通过 clip-path 裁切外框圆角，
+   * 并用 translate3d 让顶栏与底部输入区精准贴边，避免每帧触发布局回流，轻松跑满 60/90/120Hz 原生刷新率。
+   */
+  function applyGpuPanelProgress(rects: PanelRectPair, rawProgress: number): void {
+    const p = Math.min(Math.max(rawProgress, 0), 1);
+    currentProgress = p;
+    const { floatRect: f, fullRect: z } = rects;
+    const left = f.x + (z.x - f.x) * p;
+    const top = f.y + (z.y - f.y) * p;
+    const right = (f.x + f.w) + ((z.x + z.w) - (f.x + f.w)) * p;
+    const bottom = (f.y + f.h) + ((z.y + z.h) - (f.y + f.h)) * p;
+    const radius = Math.max(0, f.r + (z.r - f.r) * p);
+
+    const insetTop = Math.max(0, top - z.y);
+    const insetRight = Math.max(0, (z.x + z.w) - right);
+    const insetBottom = Math.max(0, (z.y + z.h) - bottom);
+    const insetLeft = Math.max(0, left - z.x);
+
+    panel.style.clipPath = `inset(${insetTop.toFixed(2)}px ${insetRight.toFixed(2)}px ${insetBottom.toFixed(2)}px ${insetLeft.toFixed(2)}px round ${radius.toFixed(2)}px)`;
+    const topShift = `translate3d(0, ${insetTop.toFixed(2)}px, 0)`;
+    const bottomShift = `translate3d(0, ${(-insetBottom).toFixed(2)}px, 0)`;
+    header.style.transform = topShift;
+    prefsRow.style.transform = topShift;
+    log.style.transform = topShift;
+    quick.style.transform = bottomShift;
+    form.style.transform = bottomShift;
   }
 
-  /** 清掉手势/吸附留在面板上的内联几何与状态类，回到纯 CSS 驱动 */
+  function enterGpuAnimationStage(rects: PanelRectPair): void {
+    activeRects = rects;
+    root.classList.add('is-animating-panel');
+    panel.style.transform = `translate3d(${rects.fullRect.x}px, ${rects.fullRect.y}px, 0)`;
+    panel.style.inlineSize = `${rects.fullRect.w}px`;
+    panel.style.blockSize = `${rects.fullRect.h}px`;
+  }
+
+  function cancelPendingFrames(): void {
+    if (dragRafId) {
+      window.cancelAnimationFrame(dragRafId);
+      dragRafId = 0;
+    }
+    if (snapRafId) {
+      window.cancelAnimationFrame(snapRafId);
+      snapRafId = 0;
+    }
+    pendingClientY = null;
+  }
+
+  /** 清掉手势/弹簧留在面板上的内联 GPU 属性与状态类，回到纯 CSS 落定态 */
   function clearGestureVisuals(): void {
-    snapCleanup?.();
-    snapCleanup = null;
+    cancelPendingFrames();
     panelGesture = null;
-    root.classList.remove('is-gesturing', 'is-snapping');
+    activeRects = null;
+    root.classList.remove('is-gesturing', 'is-snapping', 'is-animating-panel');
     panel.style.transform = '';
     panel.style.inlineSize = '';
     panel.style.blockSize = '';
     panel.style.borderRadius = '';
+    panel.style.clipPath = '';
+    header.style.transform = '';
+    prefsRow.style.transform = '';
+    log.style.transform = '';
+    quick.style.transform = '';
+    form.style.transform = '';
   }
 
-  /** 松手吸附：从当前几何动画到目标形态，播完清内联样式并落定 is-fullscreen */
-  function snapToState(g: { floatRect: PanelRect; fullRect: PanelRect }, fullscreen: boolean): void {
+  /**
+   * 帧率无关的临界阻尼弹簧物理积分器：
+   * 按真实帧间隔 dt 积分（自动匹配 60/90/120/144Hz 屏幕），并无缝承接手指甩动初速度。
+   */
+  function snapToState(rects: PanelRectPair, fullscreen: boolean, initialVelocity = 0): void {
+    cancelPendingFrames();
+    const target = fullscreen ? 1 : 0;
+    if (prefersReducedMotion()) {
+      clearGestureVisuals();
+      setFullscreen(fullscreen);
+      return;
+    }
+
     root.classList.remove('is-gesturing');
     root.classList.add('is-snapping');
-    applyGestureGeometry(g, fullscreen ? 1 : 0);
-    const finish = (): void => {
-      if (snapCleanup !== finish) return;
-      snapCleanup = null;
-      window.clearTimeout(fallbackTimer);
-      panel.removeEventListener('transitionend', onEnd);
-      root.classList.remove('is-snapping');
-      panel.style.transform = '';
-      panel.style.inlineSize = '';
-      panel.style.blockSize = '';
-      panel.style.borderRadius = '';
-      setFullscreen(fullscreen);
-    };
-    function onEnd(e: TransitionEvent): void {
-      if (e.target === panel) finish();
+    if (!root.classList.contains('is-animating-panel')) {
+      enterGpuAnimationStage(rects);
     }
-    panel.addEventListener('transitionend', onEnd);
-    // 兜底：reduced-motion 下过渡时长近零，transitionend 可能不触发
-    const fallbackTimer = window.setTimeout(finish, 340);
-    snapCleanup = finish;
+
+    let pos = currentProgress;
+    let vel = Math.max(-6, Math.min(6, initialVelocity));
+    const stiffness = 380;
+    const damping = 37.5; // 近临界阻尼：干脆利落不晃动
+    let lastTs = performance.now();
+
+    const step = (now: number): void => {
+      const dt = Math.min(Math.max((now - lastTs) / 1000, 0.001), 0.05);
+      lastTs = now;
+
+      // 半隐式欧拉积分（固定小步细分保证 60Hz 与 144Hz 轨迹高度一致）
+      const subSteps = dt > 0.012 ? 2 : 1;
+      const subDt = dt / subSteps;
+      for (let i = 0; i < subSteps; i += 1) {
+        const accel = -stiffness * (pos - target) - damping * vel;
+        vel += accel * subDt;
+        pos += vel * subDt;
+      }
+
+      const clamped = Math.min(Math.max(pos, 0), 1);
+      applyGpuPanelProgress(rects, clamped);
+
+      if (Math.abs(target - pos) < 0.002 && Math.abs(vel) < 0.015) {
+        snapRafId = 0;
+        clearGestureVisuals();
+        setFullscreen(fullscreen);
+        return;
+      }
+      snapRafId = window.requestAnimationFrame(step);
+    };
+
+    snapRafId = window.requestAnimationFrame(step);
   }
 
-  /** 展开按钮也走同一套形变动画：量出两态矩形，从当前形态播到目标形态 */
+  /** 展开按钮走同一套零重排 GPU 弹簧动画 */
   function animateToFullscreen(fullscreen: boolean): void {
     if (!root.classList.contains('is-open')) {
       setFullscreen(fullscreen);
       return;
     }
-    const rects = measurePanelRects();
-    root.classList.add('is-gesturing');
-    applyGestureGeometry(rects, fullscreen ? 0 : 1);
-    void panel.offsetHeight; // 强制回流，让起点先绘制
-    snapToState(rects, fullscreen);
+    const rects = activeRects ?? measurePanelRects();
+    const startP = root.classList.contains('is-animating-panel')
+      ? currentProgress
+      : (panel.classList.contains('is-fullscreen') ? 1 : 0);
+    if (prefersReducedMotion()) {
+      clearGestureVisuals();
+      setFullscreen(fullscreen);
+      return;
+    }
+    enterGpuAnimationStage(rects);
+    applyGpuPanelProgress(rects, startP);
+    snapToState(rects, fullscreen, 0);
+  }
+
+  function flushPendingDragFrame(): void {
+    dragRafId = 0;
+    const g = panelGesture;
+    if (!g || !g.moved || pendingClientY === null) return;
+    const clientY = pendingClientY;
+    pendingClientY = null;
+    // 上滑进度增大（趋向全屏），下滑减小；行程取两态高度差
+    const travel = Math.max(g.rects.fullRect.h - g.rects.floatRect.h, 120);
+    const p = Math.min(Math.max(g.startProgress + (g.startY - clientY) / travel, 0), 1);
+    g.lastProgress = p;
+    applyGpuPanelProgress(g.rects, p);
+    g.samples.push({ t: performance.now(), p });
+    if (g.samples.length > 8) g.samples.shift();
   }
 
   header.addEventListener('pointerdown', (e) => {
@@ -732,16 +847,24 @@ export function mountGlobalAssistant(): void {
     if (!root.classList.contains('is-open')) return;
     // 头部按钮（更多/展开/收起）保持点击语义，不参与拖拽
     if (e.target instanceof HTMLElement && e.target.closest('button')) return;
-    const { floatRect, fullRect } = measurePanelRects();
-    const startProgress = panel.classList.contains('is-fullscreen') ? 1 : 0;
+
+    // 若弹簧动画正在进行，允许用户中途无缝抓住打断
+    const wasAnimating = root.classList.contains('is-animating-panel');
+    if (snapRafId) {
+      window.cancelAnimationFrame(snapRafId);
+      snapRafId = 0;
+    }
+    const rects = (wasAnimating && activeRects) ? activeRects : measurePanelRects();
+    const startProgress = wasAnimating
+      ? currentProgress
+      : (panel.classList.contains('is-fullscreen') ? 1 : 0);
     panelGesture = {
       pointerId: e.pointerId,
       startY: e.clientY,
       startProgress,
       lastProgress: startProgress,
       moved: false,
-      floatRect,
-      fullRect,
+      rects,
       samples: [{ t: performance.now(), p: startProgress }],
     };
   });
@@ -749,54 +872,65 @@ export function mountGlobalAssistant(): void {
   header.addEventListener('pointermove', (e) => {
     const g = panelGesture;
     if (!g || e.pointerId !== g.pointerId) return;
+    // 支持高刷新率屏幕（90/120Hz）的合并指针事件，始终采样最新点
+    const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+    const latestY = coalesced && coalesced.length > 0
+      ? coalesced[coalesced.length - 1]!.clientY
+      : e.clientY;
     if (!g.moved) {
-      if (Math.abs(e.clientY - g.startY) < 6) return;
+      if (Math.abs(latestY - g.startY) < 6) return;
       g.moved = true;
       try {
         header.setPointerCapture(e.pointerId);
       } catch {
         /* 个别环境拿不到指针捕获，不影响拖动本身 */
       }
+      root.classList.remove('is-snapping');
       root.classList.add('is-gesturing');
+      if (!root.classList.contains('is-animating-panel')) {
+        enterGpuAnimationStage(g.rects);
+      }
     }
-    // 上滑进度增大（趋向全屏），下滑减小；行程取两态高度差。
-    // 下限不能设太大：小屏（320×568）两态只差 130px 左右，要求拖 240px 根本拖不出来。
-    const travel = Math.max(g.fullRect.h - g.floatRect.h, 120);
-    const p = Math.min(Math.max(g.startProgress + (g.startY - e.clientY) / travel, 0), 1);
-    g.lastProgress = p;
-    applyGestureGeometry(g, p);
-    g.samples.push({ t: performance.now(), p });
-    if (g.samples.length > 8) g.samples.shift();
+    pendingClientY = latestY;
+    if (!dragRafId) {
+      dragRafId = window.requestAnimationFrame(flushPendingDragFrame);
+    }
   });
 
   const endPanelGesture = (e: PointerEvent, cancelled = false): void => {
     const g = panelGesture;
     if (!g || e.pointerId !== g.pointerId) return;
+    // 松手前先冲刷最后一次待渲染坐标
+    if (dragRafId) {
+      window.cancelAnimationFrame(dragRafId);
+      flushPendingDragFrame();
+    }
     panelGesture = null;
     if (!g.moved) return;
     if (cancelled) {
-      snapToState(g, g.startProgress === 1);
+      snapToState(g.rects, g.startProgress >= 0.5, 0);
       return;
     }
     // 最近 120ms 的采样估算速度：快甩按方向落点，慢拖过半进全屏
     const now = performance.now();
-    const window_ = g.samples.filter((s) => now - s.t <= 120);
-    const first = window_[0] ?? g.samples[0]!;
-    const velocity = window_.length >= 2 && now > first.t
+    const recent = g.samples.filter((s) => now - s.t <= 120);
+    const first = recent[0] ?? g.samples[0]!;
+    const velocity = recent.length >= 2 && now > first.t
       ? (g.lastProgress - first.p) / ((now - first.t) / 1000)
       : 0;
-    const target = Math.abs(velocity) > 0.6 ? velocity > 0 : g.lastProgress >= 0.5;
-    snapToState(g, target);
+    const target = Math.abs(velocity) > 0.55 ? velocity > 0 : g.lastProgress >= 0.5;
+    snapToState(g.rects, target, velocity);
   };
   header.addEventListener('pointerup', (e) => endPanelGesture(e));
   header.addEventListener('pointercancel', (e) => endPanelGesture(e, true));
 
-  // 手势途中窗口尺寸变了（转屏/键盘），几何基准失效，直接回弹原态
+  // 手势途中窗口尺寸变了（转屏/键盘），清缓存并回弹原态
   window.addEventListener('resize', () => {
+    cachedPanelRects = null;
     const g = panelGesture;
     if (g?.moved) {
       panelGesture = null;
-      snapToState(g, g.startProgress === 1);
+      snapToState(g.rects, g.startProgress >= 0.5, 0);
     }
   });
 
@@ -993,8 +1127,8 @@ export function mountGlobalAssistant(): void {
   closeBtn.onclick = closePanel;
   backdrop.onclick = closePanel;
   expandBtn.onclick = () => {
-    // 手势或吸附动画进行中不响应，避免状态打架
-    if (panelGesture || snapCleanup) return;
+    // 手势或弹簧吸附动画进行中不响应，避免状态打架
+    if (panelGesture || snapRafId) return;
     animateToFullscreen(!panel.classList.contains('is-fullscreen'));
   };
   document.addEventListener('keydown', (e) => {

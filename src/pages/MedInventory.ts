@@ -884,8 +884,9 @@ function openInventoryActions(
 ): void {
   let sheet: BottomSheetHandle | undefined;
 
-  // 1. 顶部药品概览摘要
-  const summary = el('div', { class: 'inventory-actions-summary' });
+  // 1. 顶部药品概览摘要（主角药名 + 规格 + 结构化双列指标条）
+  const summary = el('div', { class: 'inventory-actions-summary-card' });
+  const summaryTop = el('div', { class: 'inventory-actions-summary-top' });
   const thumb = el('div', { class: 'inventory-actions-summary-thumb' });
   thumb.append(el('img', {
     src: photoUrl || getOrCreateMed3DImage(med.id, med.name, med.amountPerDose || med.dosageText),
@@ -894,17 +895,50 @@ function openInventoryActions(
   const lowThreshold = getLowStockThreshold(med);
   const summaryStock = describeStock(med, rules);
   const summaryInfo = el('div', { class: 'inventory-actions-summary-info' });
+  const specLine = [med.dosageText, med.amountPerDose && med.amountPerDose !== med.dosageText ? `每次 ${med.amountPerDose}` : ''].filter(Boolean).join(' · ');
   summaryInfo.append(
     el('div', { class: 'inventory-actions-summary-title', text: med.name || '未命名药品' }),
-    el('div', {
-      class: 'inventory-actions-summary-sub',
-      // 与卡片用同一个 describeStock：否则会出现卡片「剩 3 天」、点开却写「库存充足」。
-      text: med.inventory
-        ? `当前剩余 ${formatQuantity(med.inventory.remaining)}${med.inventory.unit}（警戒线 ${formatQuantity(lowThreshold)}${med.inventory.unit}）· ${summaryStock.daysLeft != null ? `约 ${summaryStock.daysLeft} 天用量` : summaryStock.label}`
-        : '尚未设置库存',
-    }),
+    ...(specLine ? [el('div', { class: 'inventory-actions-summary-spec', text: specLine })] : []),
   );
-  summary.append(thumb, summaryInfo);
+  const statusPill = el('span', {
+    class: `inventory-status-pill tone-${summaryStock.tone}`,
+    text: summaryStock.label,
+  });
+  summaryTop.append(thumb, summaryInfo, statusPill);
+  summary.append(summaryTop);
+
+  if (med.inventory) {
+    const metrics = el('div', { class: 'inventory-actions-metrics' }, [
+      el('div', { class: 'inventory-actions-metric' }, [
+        el('span', { class: 'inventory-actions-metric-label', text: '当前剩余' }),
+        el('strong', {
+          class: 'inventory-actions-metric-value',
+          text: `${formatQuantity(med.inventory.remaining)}${med.inventory.unit}`,
+        }),
+        el('span', {
+          class: 'inventory-actions-metric-sub',
+          text: `警戒线 ${formatQuantity(lowThreshold)}${med.inventory.unit}`,
+        }),
+      ]),
+      el('div', { class: 'inventory-actions-metric' }, [
+        el('span', { class: 'inventory-actions-metric-label', text: '预计可用' }),
+        el('strong', {
+          class: 'inventory-actions-metric-value',
+          text: summaryStock.daysLeft != null ? `约 ${summaryStock.daysLeft} 天` : '按需服用',
+        }),
+        el('span', {
+          class: 'inventory-actions-metric-sub',
+          text: summaryStock.detail,
+        }),
+      ]),
+    ]);
+    summary.append(metrics);
+  } else {
+    summary.append(el('div', {
+      class: 'inventory-actions-summary-sub',
+      text: '尚未设置库存，点击下方按钮即可快速入库',
+    }));
+  }
 
   const editInventory = () => {
     sheet?.close();
@@ -973,7 +1007,7 @@ function openInventoryActions(
   }));
   if (med.inventory.packageQuantity) {
     coreActions.append(createButton({
-      label: `补一盒（+${formatQuantity(med.inventory.packageQuantity)}${med.inventory.unit}）`,
+      label: `补一盒 +${formatQuantity(med.inventory.packageQuantity)}`,
       variant: 'secondary',
       icon: 'box',
       onClick: () => void save(med.inventory!.packageQuantity!, 'add'),
@@ -1015,26 +1049,34 @@ function openInventoryActions(
   adjustCard.append(adjustControls);
   content.push(adjustCard);
 
-  // 4. 底部次要与危险操作
+  // 4. 底部次要与危险操作（双列并排次要动作，告别 4 按钮垂直堆砌）
   const footerActions = el('div', { class: 'inventory-sheet-actions' });
+  const secondaryRow = el('div', { class: 'inventory-actions-secondary-row' });
   if (med.inventory.packageQuantity) {
-    footerActions.append(createButton({
+    secondaryRow.append(createButton({
       label: '设为整盒',
       variant: 'secondary',
       onClick: () => void save(med.inventory!.packageQuantity!),
     }));
   }
+  secondaryRow.append(createButton({
+    label: '编辑药品',
+    variant: 'secondary',
+    icon: 'edit',
+    onClick: editInventory,
+  }));
+  footerActions.append(secondaryRow);
+
+  const tailRow = el('div', { class: 'inventory-actions-tail-row' });
   if (med.inventory.remaining > 0) {
-    footerActions.append(createButton({
+    tailRow.append(createButton({
       label: '标记用完',
       variant: 'danger',
       onClick: () => void save(0, 'mark_empty'),
     }));
   }
-  footerActions.append(
-    createButton({ label: '编辑药品详情', variant: 'text', icon: 'edit', onClick: editInventory }),
-    createButton({ label: '取消', variant: 'text', onClick: () => sheet?.close() }),
-  );
+  tailRow.append(createButton({ label: '取消', variant: 'text', onClick: () => sheet?.close() }));
+  footerActions.append(tailRow);
   content.push(footerActions);
 
   sheet = openBottomSheet({

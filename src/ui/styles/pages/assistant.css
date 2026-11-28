@@ -99,7 +99,8 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-lg);
   visibility: hidden;
-  transform: translateY(calc(100% + 32px));
+  transform: translate3d(0, calc(100% + 32px), 0);
+  will-change: transform;
   transition: transform 320ms cubic-bezier(0.32, 0.72, 0.28, 1), visibility 0s 320ms;
 }
 
@@ -111,7 +112,7 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 .ai-root.is-open .ai-panel {
   visibility: visible;
-  transform: none;
+  transform: translate3d(0, 0, 0);
   transition: transform 320ms cubic-bezier(0.32, 0.72, 0.28, 1);
 }
 
@@ -227,8 +228,10 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 }
 .ai-prefs-row[hidden] { display: none; }
 
-/* 手势态：拖拽跟手（关过渡、归位左上原点，由 JS 写 transform/宽高驱动几何） */
-.ai-root.is-gesturing .ai-panel {
+/* 高刷 GPU 合成动画态（拖拽 + 弹簧吸附）：单一全屏布局 + clip-path 裁切 + 子区 translate3d 贴边，全程零重排 */
+.ai-root.is-animating-panel .ai-panel,
+.ai-root.is-gesturing .ai-panel,
+.ai-root.is-snapping .ai-panel {
   transition: none !important;
   inset: auto;
   inset-block-start: 0;
@@ -236,22 +239,22 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   margin-inline: 0;
   max-inline-size: none;
   max-block-size: none;
-  will-change: transform, inline-size, block-size;
+  border-radius: 0;
+  contain: layout style paint;
+  will-change: clip-path, transform;
 }
 
-/* 松手吸附：几何回弹动画，播完后清内联样式落定 */
-.ai-root.is-snapping .ai-panel {
-  transition:
-    transform 260ms var(--ease-out),
-    inline-size 260ms var(--ease-out),
-    block-size 260ms var(--ease-out),
-    border-radius 260ms var(--ease-out) !important;
-  inset: auto;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  margin-inline: 0;
-  max-inline-size: none;
-  max-block-size: none;
+.ai-root.is-animating-panel .ai-panel-header,
+.ai-root.is-animating-panel .ai-prefs-row,
+.ai-root.is-animating-panel .ai-chat-log,
+.ai-root.is-animating-panel .ai-quick,
+.ai-root.is-animating-panel .ai-composer {
+  will-change: transform;
+}
+
+/* 动画期间隐藏外部固定定位抓手微偏移干扰，保持顺滑 */
+.ai-root.is-animating-panel .ai-panel::before {
+  opacity: 0;
 }
 
 /* 探针：同帧隐藏测量另一形态矩形，无可见闪烁 */
@@ -1187,8 +1190,9 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 .ai-stats-legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 6px 14px;
   font-size: var(--fs-caption);
   color: var(--color-text-muted);
 }
@@ -1369,7 +1373,7 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   cursor: default;
 }
 
-/* 事实微数据卡片（非统计卡） */
+/* 事实微数据卡片（非统计卡）：空间分组，避免卡片内再套硬边框 */
 .ai-card-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1381,8 +1385,8 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   min-inline-size: 0;
   padding: 8px 10px;
   background: var(--color-surface-muted);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  border: 0;
 }
 
 .ai-card-facts dt {
@@ -1569,7 +1573,7 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 .ai-quick::-webkit-scrollbar { display: none; }
 .ai-quick[hidden] { display: none; }
 
-/* 快捷问题：玻璃胶囊 + 主色小图标 */
+/* 快捷问题：现代实色微质感胶囊 + 主色小图标 */
 .ai-quick-chip {
   flex: 0 0 auto;
   display: inline-flex;
@@ -1579,10 +1583,10 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   min-block-size: var(--tap);
   padding-inline: var(--space-3);
   min-inline-size: max-content;
-  border: 1px solid color-mix(in srgb, #ffffff 55%, transparent);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-surface-solid) 55%, transparent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
   color: var(--color-text);
   font: inherit;
   font-size: var(--fs-footnote);
@@ -1591,7 +1595,8 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   transition: transform var(--duration-fast) var(--ease-spring);
 }
 :root[data-theme='dark'] .ai-quick-chip {
-  border-color: rgba(255, 255, 255, 0.12);
+  border-color: var(--color-border);
+  background: var(--color-surface-solid);
   box-shadow: none;
 }
 .ai-quick-chip svg {

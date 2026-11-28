@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const LAN_SYNC_PROTOCOL_VERSION = 1 as const;
-export const LAN_SYNC_MAX_PLAINTEXT_BYTES = 5 * 1024 * 1024;
+/** 支持附带药品照片/库存/时段等 extras 的加密明文上限（与原生 24 MiB 帧上限匹配） */
+export const LAN_SYNC_MAX_PLAINTEXT_BYTES = 16 * 1024 * 1024;
 export const LAN_SYNC_SECRET_BYTES = 32;
 
 export type LanSyncRole = 'host' | 'joiner';

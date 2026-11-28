@@ -1348,40 +1348,38 @@ a:active,
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.48);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  animation: overlayFadeIn 0.3s ease forwards;
+  animation: overlayFadeIn 0.24s ease forwards;
 }
 
 .take-med-overlay.closing {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.24s ease;
+  transition: opacity 0.22s ease;
 }
 
 .take-med-overlay.closing .take-med-sheet {
   animation: none;
-  transform: translateY(100%);
-  transition: transform 0.24s var(--ease-exit);
+  transform: translate3d(0, 100%, 0);
+  transition: transform 0.22s var(--ease-exit);
 }
 
 .take-med-sheet {
-  background: var(--color-surface);
+  background: var(--color-surface-solid);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   border-top: 1px solid var(--color-border);
-  padding: var(--space-4) var(--space-5) calc(var(--space-6) + var(--safe-bottom));
+  padding: var(--space-4) var(--space-4) 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  max-block-size: min(90dvh, 720px);
+  gap: var(--space-3);
+  max-block-size: min(88dvh, 680px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: sheetSlideUp 0.38s var(--ease-out) forwards;
-  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.12);
+  animation: sheetSlideUp 0.34s var(--ease-out) forwards;
+  box-shadow: var(--shadow-lg);
 }
 
 .take-med-header {
@@ -1415,19 +1413,17 @@ a:active,
   background: var(--color-surface-muted);
   border-radius: var(--radius-xl);
   border: 1px solid var(--color-border);
-  padding: var(--space-5) var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-3);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-sm);
-  /* 允许胶囊主体探出卡片下沿 */
   position: relative;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .take-med-time {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 900;
   color: var(--color-text);
   letter-spacing: -1px;
@@ -1443,57 +1439,41 @@ a:active,
 }
 
 .take-med-3d-visual {
-  inline-size: 150px;
-  block-size: 150px;
+  inline-size: 112px;
+  block-size: 112px;
   margin-top: var(--space-2);
-  /* 下沿探出卡片，主体不被裁切 */
-  margin-bottom: calc(-1 * var(--space-4));
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
 }
 
-.take-med-3d-visual::before {
-  content: '';
-  position: absolute;
-  inset: -10px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.35) 0%, rgba(42, 131, 105, 0.22) 45%, transparent 72%);
-  filter: blur(14px);
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.9;
-}
-
 .take-med-pill-img {
-  /* 788×980 竖版已裁净透明边：按高撑满并略微探出容器 */
-  block-size: 164px;
+  block-size: 108px;
   inline-size: auto;
-  max-inline-size: none;
-  max-block-size: none;
+  max-inline-size: 100%;
   object-fit: contain;
   position: relative;
   z-index: 1;
-  filter: drop-shadow(0 8px 18px rgba(16, 185, 129, 0.32));
 }
 
 .take-med-card {
-  background: var(--color-surface-muted);
+  background: var(--color-surface-solid);
   border-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-4);
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
   border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
 }
 
 .take-med-thumb {
-  inline-size: 64px;
-  block-size: 64px;
+  inline-size: 60px;
+  block-size: 60px;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--color-surface);
+  background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
   flex-shrink: 0;
 }
@@ -1507,29 +1487,37 @@ a:active,
 .take-med-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-inline-size: 0;
+  flex: 1 1 auto;
 }
 
 .take-med-name {
   font-size: var(--fs-headline);
-  font-weight: 700;
+  font-weight: 750;
   color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
 .take-med-meta {
-  font-size: var(--fs-subheadline);
+  font-size: var(--fs-footnote);
   color: var(--color-text-muted);
 }
 
+.take-med-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
 .take-med-badge {
-  align-self: flex-start;
-  margin-top: 4px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--color-primary);
   background: var(--color-primary-soft);
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1537,8 +1525,26 @@ a:active,
   min-width: max-content;
 }
 
+.take-med-badge.is-stock {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.take-med-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
 .take-med-footer {
-  margin-top: var(--space-2);
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  margin-top: var(--space-1);
+  padding: var(--space-3) 0 calc(var(--space-5) + var(--safe-bottom));
+  background: var(--color-surface-solid);
+  border-top: 1px solid var(--color-border);
 }
 
 .take-med-primary-btn {

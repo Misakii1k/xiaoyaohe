@@ -23,10 +23,18 @@ export const APK_DISTRIBUTION_PORT = 38473;
 export const DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE = 58;
 
 /**
- * 云端更新通道的部署源。换自定义域名时只改这一处。
+ * 云端更新通道的部署源。支持通过构建期 VITE_CLOUD_ORIGIN 覆盖（预发/自定义域名）。
  * 版本元数据 `version.json` 与私有仓库代理 `/api/releases`、`/api/download` 都在它下面。
  */
-export const CLOUD_ORIGIN = 'https://xiaoyaohe.pages.dev';
+const CONFIGURED_CLOUD_ORIGIN = (
+  typeof import.meta !== 'undefined'
+  && typeof import.meta.env?.VITE_CLOUD_ORIGIN === 'string'
+  && import.meta.env.VITE_CLOUD_ORIGIN.trim().startsWith('https://')
+)
+  ? import.meta.env.VITE_CLOUD_ORIGIN.trim().replace(/\/+$/, '')
+  : 'https://xiaoyaohe.pages.dev';
+
+export const CLOUD_ORIGIN = CONFIGURED_CLOUD_ORIGIN;
 
 /**
  * 允许下载 APK 的主机白名单。
@@ -114,8 +122,23 @@ interface ApkDistributionPlugin {
   stopServer(): Promise<void>;
   download(options: { host: string; port: number; destPath: string }): Promise<{ bytes: number; destPath: string }>;
   downloadHttp?(options: { url: string; destPath: string }): Promise<{ bytes: number; destPath: string }>;
-  probePeer?(options: { host: string; port?: number; timeoutMs?: number }): Promise<{ reachable: boolean; host: string; port: number }>;
-  scanSubnet?(options?: { port?: number; timeoutMs?: number }): Promise<{ peers: Array<{ host: string; port: number }> }>;
+  probePeer?(options: { host: string; port?: number; timeoutMs?: number }): Promise<{
+    reachable: boolean;
+    host: string;
+    port: number;
+    versionCode?: number;
+    versionName?: string;
+    fileSize?: number;
+  }>;
+  scanSubnet?(options?: { port?: number; timeoutMs?: number }): Promise<{
+    peers: Array<{
+      host: string;
+      port: number;
+      versionCode?: number;
+      versionName?: string;
+      fileSize?: number;
+    }>;
+  }>;
   verifyApk(options: { apkPath: string; expectedVersionCode?: number }): Promise<{
     packageName: string;
     versionCode: number;
@@ -483,12 +506,15 @@ export async function downloadAndApplyWebBundle(
   if (!target) {
     throw new Error('增量更新包下载地址不可信，已拒绝下载。');
   }
+  if (!update.bundleSha256 || !SHA256_RE.test(update.bundleSha256.toLowerCase())) {
+    throw new Error('增量更新包缺少有效校验信息，请改用完整安装包更新。');
+  }
 
   onProgress?.('正在下载轻量更新包...');
   const unpackResult = await plugin.downloadAndUnpackBundle({
     url: target,
     version: update.version,
-    sha256: update.bundleSha256,
+    sha256: update.bundleSha256.toLowerCase(),
   });
 
   if (!unpackResult || !unpackResult.success || !unpackResult.basePath) {
@@ -632,14 +658,24 @@ export async function scanLanForUpdates(timeoutMs = 3000): Promise<AvailableUpda
     /* ignore */
   }
 
-  // 2. 原生并发子网扫描
+  // 2. 原生并发子网扫描（新版原生支持轻量 INFO 握手直接回传 versionCode/versionName）
+  const scannedMeta = new Map<string, { versionCode?: number; versionName?: string; fileSize?: number }>();
   if (typeof plugin.scanSubnet === 'function') {
     try {
       const remainingMs = Math.max(500, timeoutMs - (Date.now() - startTime));
       const res = await plugin.scanSubnet({ port: APK_DISTRIBUTION_PORT, timeoutMs: Math.min(1000, remainingMs) });
       if (res && Array.isArray(res.peers)) {
         for (const p of res.peers) {
-          if (p.host) candidateHosts.add(p.host);
+          if (p.host) {
+            candidateHosts.add(p.host);
+            if (typeof p.versionCode === 'number' && p.versionCode > 0) {
+              scannedMeta.set(p.host, {
+                versionCode: p.versionCode,
+                versionName: p.versionName,
+                fileSize: p.fileSize,
+              });
+            }
+          }
         }
       }
     } catch {
@@ -651,19 +687,45 @@ export async function scanLanForUpdates(timeoutMs = 3000): Promise<AvailableUpda
     return null;
   }
 
-  // 3. 逐个候选源探测
+  // 3. 逐个候选源探测（优先读轻量 INFO 版本头，不再为探测而盲下 21MB 完整 APK）
   for (const host of candidateHosts) {
     if (Date.now() - startTime > timeoutMs) {
       break;
     }
     try {
-      if (typeof plugin.probePeer === 'function') {
+      let infoMeta = scannedMeta.get(host);
+      if (!infoMeta && typeof plugin.probePeer === 'function') {
         const remainingMs = Math.max(400, timeoutMs - (Date.now() - startTime));
         const probe = await plugin.probePeer({ host, port: APK_DISTRIBUTION_PORT, timeoutMs: Math.min(1200, remainingMs) });
         if (!probe.reachable) continue;
+        if (typeof probe.versionCode === 'number' && probe.versionCode > 0) {
+          infoMeta = {
+            versionCode: probe.versionCode,
+            versionName: probe.versionName,
+            fileSize: probe.fileSize,
+          };
+        }
       }
 
-      // 临时拉取 APK 并直接验证版本
+      if (infoMeta && typeof infoMeta.versionCode === 'number' && infoMeta.versionCode > 0) {
+        if (infoMeta.versionCode > LOCAL_APP_VERSION_CODE) {
+          const update: AvailableUpdate = {
+            version: infoMeta.versionName || `${infoMeta.versionCode}`,
+            versionCode: infoMeta.versionCode,
+            source: 'lan',
+            peerHost: host,
+            peerPort: APK_DISTRIBUTION_PORT,
+            ...(typeof infoMeta.fileSize === 'number' && infoMeta.fileSize > 0 ? { fileSize: infoMeta.fileSize } : {}),
+            discoveredAt: Date.now(),
+          };
+          saveAvailableUpdate(update);
+          dispatchUpdateChanged();
+          return update;
+        }
+        continue;
+      }
+
+      // 向下兼容旧版对端（无 INFO 握手头）：才回退到拉取并验签
       const probeDestPath = 'medbox-update-probe.apk';
       await plugin.download({
         host,
@@ -679,7 +741,6 @@ export async function scanLanForUpdates(timeoutMs = 3000): Promise<AvailableUpda
         continue;
       }
 
-      // 如果版本高于当前版本，说明找到了有效更新
       if (archive.versionCode > LOCAL_APP_VERSION_CODE) {
         await deleteApk(probeDestPath);
         const update: AvailableUpdate = {
@@ -711,7 +772,7 @@ export async function checkFastCloudVersion(): Promise<AvailableUpdate | null> {
   const metaUrl = `${CLOUD_ORIGIN}/version.json`;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
+    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(metaUrl, {
       cache: 'no-cache',
       signal: controller.signal,
@@ -863,11 +924,17 @@ export async function checkGithubRelease(): Promise<AvailableUpdate | null> {
     ? rawApkDigest.slice(7).toLowerCase()
     : undefined;
 
-  const diff = compareVersion(remoteVersion, LOCAL_APP_VERSION);
-  const estimatedCode = diff > 0 ? LOCAL_APP_VERSION_CODE + diff : LOCAL_APP_VERSION_CODE;
+  const bodyCodeMatch = typeof releaseData.body === 'string'
+    ? releaseData.body.match(/versionCode[:\s]+(\d+)/i)
+    : null;
+  const parsedBodyCode = bodyCodeMatch?.[1] ? Number.parseInt(bodyCodeMatch[1], 10) : NaN;
+  const estimatedCode = Number.isFinite(parsedBodyCode) && parsedBodyCode > 0
+    ? parsedBodyCode
+    : LOCAL_APP_VERSION_CODE + 1;
   const minNativeCode = DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE;
   const canIncremental = Boolean(
     bundleUrl
+    && bundleSha256
     && LOCAL_APP_VERSION_CODE > 0
     && LOCAL_APP_VERSION_CODE >= minNativeCode,
   );
@@ -884,39 +951,44 @@ export async function checkGithubRelease(): Promise<AvailableUpdate | null> {
     minNativeVersionCode: minNativeCode,
     fileSize: typeof apkAsset.size === 'number' && apkAsset.size > 0 ? apkAsset.size : undefined,
     sha256: apkSha256,
-    releaseNotes: typeof releaseData.body === 'string' ? releaseData.body.trim() : undefined,
+    releaseNotes: typeof releaseData.body === 'string'
+      ? releaseData.body.replace(/<!--[\s\S]*?-->/g, '').replace(/\n{3,}/g, '\n\n').trim()
+      : undefined,
     discoveredAt: Date.now(),
   };
 }
 
 /**
- * 综合线上版本探测：优先竞速 Cloudflare 边缘极速通道（~50-150ms），
- * 同步并发 GitHub Releases 镜像源校验，择优返回最新可用版本。
+ * 综合线上版本探测：
+ * 优先单请求 Cloudflare 边缘 `/version.json`（含权威 versionCode、fileSize、sha256 与 bundleSha256）；
+ * 仅当 `/version.json` 失败或缺少关键校验字段时，才回落 `/api/releases`，避免每次启动重复消耗 GitHub API 配额。
  */
 export async function checkOnlineRelease(): Promise<AvailableUpdate | null> {
-  const cloudPromise = checkFastCloudVersion().catch(() => null);
-  const ghPromise = checkGithubRelease().catch(() => null);
-
-  // 极速竞速：若 Cloudflare 边缘在 1000ms 内直接返回了可用新版本，立即返回，免除等待
-  const fastCloud = await Promise.race([
-    cloudPromise,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000)),
-  ]);
-  if (fastCloud) {
-    return fastCloud;
+  const cloud = await checkFastCloudVersion().catch(() => null);
+  const cloudMissingCriticalHash = Boolean(
+    cloud
+    && ((cloud.bundleUrl && !cloud.bundleSha256) || !cloud.fileSize),
+  );
+  if (cloud && !cloudMissingCriticalHash) {
+    return cloud;
   }
 
-  // 否则等待两者完成，择优更高版本并互补权威资产哈希
-  const [cloud, gh] = await Promise.all([cloudPromise, ghPromise]);
+  const gh = await checkGithubRelease().catch(() => null);
   if (cloud && gh) {
     if (compareVersion(cloud.version, gh.version) === 0) {
+      const mergedBundleSha256 = gh.bundleSha256 ?? cloud.bundleSha256;
       return {
         ...cloud,
-        bundleSha256: gh.bundleSha256 ?? cloud.bundleSha256,
+        bundleSha256: mergedBundleSha256,
         bundleSize: gh.bundleSize ?? cloud.bundleSize,
         sha256: gh.sha256 ?? cloud.sha256,
         fileSize: gh.fileSize ?? cloud.fileSize,
-        updateType: (cloud.updateType === 'incremental' || gh.updateType === 'incremental') ? 'incremental' : 'full',
+        updateType: (
+          mergedBundleSha256
+          && (cloud.updateType === 'incremental' || gh.updateType === 'incremental')
+        )
+          ? 'incremental'
+          : 'full',
       };
     }
     return compareVersion(cloud.version, gh.version) > 0 ? cloud : gh;

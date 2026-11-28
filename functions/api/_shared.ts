@@ -24,12 +24,27 @@ const RELEASES_API_BASE = `https://api.github.com/repos/${GITHUB_REPO}/releases`
 /** 版本 tag 白名单：1.0.0 / v1.0.0 / v1.0.0-beta.1 / v1.0.0+35 之类。 */
 const RELEASE_TAG_RE = /^v?\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][0-9A-Za-z.-]{1,32})?$/;
 
-/** 允许跨域访问代理的来源：正式站点、Capacitor 原生 WebView、本地联调。 */
+/** 允许跨域访问代理的来源：正式站点、预览部署、Capacitor 原生 WebView、本地联调。 */
 const ALLOWED_ORIGINS = new Set([
   'https://xiaoyaohe.pages.dev',
   'https://localhost',
   'capacitor://localhost',
 ]);
+
+const PREVIEW_ORIGIN_RE = /^https:\/\/[a-z0-9-]{1,63}\.xiaoyaohe\.pages\.dev$/i;
+const LOCALHOST_ORIGIN_RE = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i;
+
+function isAllowedOriginValue(origin: string): boolean {
+  return ALLOWED_ORIGINS.has(origin)
+    || PREVIEW_ORIGIN_RE.test(origin)
+    || LOCALHOST_ORIGIN_RE.test(origin);
+}
+
+/** 净化下载文件名，防止 Content-Disposition 头注入或畸形字符。 */
+export function sanitizeDownloadFilename(rawName: string, fallback = 'xiaoyaohe-download.bin'): string {
+  const cleaned = rawName.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 128);
+  return cleaned || fallback;
+}
 
 const UPSTREAM_TIMEOUT_MS = 8000;
 
@@ -132,16 +147,16 @@ function baseHeaders(): Record<string, string> {
 /** 命中白名单才回显 CORS 头，并加 Vary 以便边缘正确缓存。 */
 export function isOriginAllowed(request: Request): boolean {
   const origin = request.headers.get('Origin');
-  return !origin || ALLOWED_ORIGINS.has(origin);
+  return !origin || isAllowedOriginValue(origin);
 }
 
 export function corsHeaders(request: Request, methods = 'GET, OPTIONS'): Record<string, string> {
   const origin = request.headers.get('Origin');
-  if (!origin || !ALLOWED_ORIGINS.has(origin)) return {};
+  if (!origin || !isAllowedOriginValue(origin)) return {};
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': methods,
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Range',
     Vary: 'Origin',
   };
 }
@@ -174,19 +189,20 @@ export function errorResponse(
   return jsonResponse({ error: code, message }, status, extra);
 }
 
-export function tokenMissingResponse(): Response {
+export function tokenMissingResponse(extra: Record<string, string> = {}): Response {
   return errorResponse(
     'GITHUB_TOKEN_NOT_CONFIGURED',
     '请在 Cloudflare Pages 控制台的「设置 -> 环境变量」中添加 GITHUB_TOKEN，即可开启私有仓库无缝下载。',
     503,
+    extra,
   );
 }
 
-export function invalidTagResponse(): Response {
-  return errorResponse('INVALID_TAG', '版本号格式不合法。', 400);
+export function invalidTagResponse(extra: Record<string, string> = {}): Response {
+  return errorResponse('INVALID_TAG', '版本号格式不合法。', 400, extra);
 }
 
-export function upstreamFailureResponse(status: number): Response {
+export function upstreamFailureResponse(status: number, extra: Record<string, string> = {}): Response {
   // 不回显 GitHub 原文与异常消息，只保留「没找到 / 上游故障」两类。
-  return errorResponse('UPSTREAM_ERROR', '上游发布信息暂时不可用，请稍后再试。', status === 404 ? 404 : 502);
+  return errorResponse('UPSTREAM_ERROR', '上游发布信息暂时不可用，请稍后再试。', status === 404 ? 404 : 502, extra);
 }

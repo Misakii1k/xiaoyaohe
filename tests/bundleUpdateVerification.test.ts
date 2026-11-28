@@ -33,9 +33,11 @@ vi.mock('../src/features/notifier', () => ({ showNotification: vi.fn() }));
 const {
   checkFastCloudVersion,
   checkGithubRelease,
+  checkOnlineRelease,
   downloadAndApplyWebBundle,
   saveAvailableUpdate,
   getAvailableUpdate,
+  scanLanForUpdates,
 } = await import('../src/sync/lan/apkTransport');
 
 describe('Web 增量热更新机制与判断逻辑', () => {
@@ -219,5 +221,52 @@ describe('Web 增量热更新机制与判断逻辑', () => {
     });
 
     expect(getAvailableUpdate()?.updateType).toBe('full');
+  });
+
+  it('downloadAndApplyWebBundle 缺少合法 bundleSha256 时安全拒绝', async () => {
+    const update = {
+      version: '1.3.11',
+      versionCode: 90,
+      source: 'cloud' as const,
+      updateType: 'incremental' as const,
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.11&asset=bundle',
+      discoveredAt: Date.now(),
+    };
+    await expect(downloadAndApplyWebBundle(update)).rejects.toThrow('缺少有效校验信息');
+    expect(nativePlugin.downloadAndUnpackBundle).not.toHaveBeenCalled();
+  });
+
+  it('checkOnlineRelease 在 version.json 返回完整哈希时不再重复打 /api/releases', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        version: '1.3.11',
+        versionCode: 90,
+        downloadUrl: '/api/download?tag=v1.3.11',
+        fileSize: 20_000_000,
+        bundleUrl: '/api/download?tag=v1.3.11&asset=bundle',
+        bundleSize: 2_000_000,
+        bundleSha256: 'a'.repeat(64),
+        minNativeVersionCode: 58,
+      }),
+    });
+    globalThis.fetch = fetchMock;
+
+    const update = await checkOnlineRelease();
+    expect(update?.version).toBe('1.3.11');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('scanLanForUpdates 收到轻量 INFO 版本头时直接判定更新，不触发盲下 21MB APK', async () => {
+    nativePlugin.scanSubnet.mockResolvedValue({
+      peers: [{ host: '192.168.1.99', port: 38473, versionCode: 999, versionName: '9.9.9', fileSize: 21000000 }],
+    });
+
+    const found = await scanLanForUpdates(2000);
+    expect(found).not.toBeNull();
+    expect(found?.version).toBe('9.9.9');
+    expect(found?.versionCode).toBe(999);
+    expect(found?.fileSize).toBe(21000000);
+    expect(nativePlugin.download).not.toHaveBeenCalled();
   });
 });

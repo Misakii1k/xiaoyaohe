@@ -42,13 +42,16 @@ import {
 } from './extras';
 import {
   buildLocalLanSummary,
+  getLocalOwnerProfile,
   isLanAllowRemoteOverwrite,
   recommendLanPolicy,
   summarizeLanSnapshot,
   type LanDeviceSummary,
+  type LanOwnerProfile,
   type LanSyncPolicy,
 } from './policy';
 import {
+  getKnownPeer,
   getOrCreateLocalAutoIdentity,
   rememberPeer,
 } from './knownPeers';
@@ -80,21 +83,27 @@ export interface HostedLanSyncSession {
   close: () => Promise<void>;
 }
 
+export type LanSyncPolicyDecision =
+  | LanSyncPolicy
+  | { policy: LanSyncPolicy; shareInventory?: boolean };
+
 export interface LanSyncSessionOptions {
   signal?: AbortSignal;
   onProgress?: (progress: LanSyncProgress) => void;
   deviceName?: string;
-  /** 可选同步内容（照片、API 配置） */
+  /** 可选同步内容（照片、API 配置、共用库存、时段设置） */
   syncOptions?: LanSyncContentOptions;
   /**
-   * After both snapshots are known, choose merge vs whole-copy overwrite.
+   * After both snapshots are known, choose merge vs whole-copy overwrite
+   * (and optionally whether to share medication inventory for the same person).
    * Host resolves policy (may prompt UI). Joiner may refuse overwrite via allowOverwrite flag.
    */
   choosePolicy?: (input: {
     local: LanDeviceSummary;
     remote: LanDeviceSummary;
     recommended: LanSyncPolicy;
-  }) => Promise<LanSyncPolicy>;
+    knownShareInventory?: boolean;
+  }) => Promise<LanSyncPolicyDecision>;
   /** Joiner: allow peer to overwrite this device (default false unless settings switch). */
   allowRemoteOverwrite?: boolean;
   /** Host: bind a fixed port (auto-sync). Omit for ephemeral QR port. */
@@ -132,6 +141,12 @@ const deviceSchema = z.object({
   name: z.string().trim().min(1).max(80),
 }).strict();
 
+const ownerProfileSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  avatarId: z.string().trim().min(1).max(60),
+  isDefaultName: z.boolean().optional(),
+}).strict();
+
 /** 双方交换的自动同步身份（对方以后 join 本机用）。 */
 const autoIdentitySchema = z.object({
   host: z.string().min(7).max(45),
@@ -144,6 +159,7 @@ const joinPayloadSchema = z.object({
   kind: z.literal('medbox.lan.join'),
   version: z.literal(1),
   device: deviceSchema,
+  owner: ownerProfileSchema.optional(),
   snapshot: z.unknown(),
   extras: z.unknown().optional(),
   allowOverwrite: z.boolean().optional().default(false),
@@ -167,11 +183,13 @@ const resultPayloadSchema = z.object({
   kind: z.literal('medbox.lan.result'),
   version: z.literal(1),
   device: deviceSchema,
+  owner: ownerProfileSchema.optional(),
   snapshot: z.unknown(),
   conflictCount: z.number().int().nonnegative(),
   inventoryConflicts: z.array(z.string().max(80)).max(1_000),
   extras: z.unknown().optional(),
   policy: z.enum(['merge', 'overwrite-local', 'overwrite-remote']).optional(),
+  shareInventory: z.boolean().optional(),
   autoIdentity: autoIdentitySchema.optional(),
   /** 主机端运行的应用版本（如 "0.9.1"），用于加入端 APK 更新发现。 */
   appVersion: z.string().max(40).optional(),
@@ -200,8 +218,11 @@ export async function startLanSyncHost(
   await inbox.start();
   let connectionId = '';
   try {
+    const device = resolveDevice(options.deviceName);
     const connection = await dependencies.transport.startHost(
-      options.port != null ? { port: options.port } : undefined,
+      options.port != null
+        ? { port: options.port, deviceId: device.id }
+        : { deviceId: device.id },
     );
     connectionId = connection.connectionId;
     const invitation = createLanSyncInvitation(
@@ -227,7 +248,7 @@ export async function startLanSyncHost(
       inbox,
       connection.connectionId,
       invitation,
-      resolveDevice(options.deviceName),
+      device,
       controller.signal,
       options.onProgress,
       options.syncOptions,
@@ -286,12 +307,14 @@ export async function joinLanSyncHost(
       localHost = null;
     }
     const localAuto = localHost ? buildAutoIdentityPayload(localHost) : null;
+    const localOwner = localSummary.owner ?? getLocalOwnerProfile();
     await dependencies.transport.send({
       connectionId,
       data: await encryptLanSyncMessage(key, messageMetadata(invitation.sessionId, 'joiner', 1, 'join'), {
         kind: 'medbox.lan.join',
         version: 1,
         device,
+        owner: localOwner,
         snapshot,
         allowOverwrite,
         summary: {
@@ -333,10 +356,16 @@ export async function joinLanSyncHost(
     ));
     const mergedSnapshot = dependencies.parseSnapshot(resultPayload.snapshot);
     await dependencies.applySnapshot(mergedSnapshot, snapshot);
-    // 应用主机端发来的可选内容（照片、API 配置）
+    const knownHostPeer = getKnownPeer(resultPayload.device.id);
+    const allowInventoryFromHost = Boolean(
+      resultPayload.shareInventory ?? options.syncOptions?.inventory ?? knownHostPeer?.shareInventory,
+    );
+    // 应用主机端发来的可选内容（照片、API 配置、共用库存、时段设置）
     if (resultPayload.extras) {
       const parsed = syncExtrasSchema.safeParse(resultPayload.extras);
-      if (parsed.success) await applySyncExtras(parsed.data);
+      if (parsed.success) {
+        await applySyncExtras(parsed.data, { allowInventory: allowInventoryFromHost });
+      }
     }
     const remindersNeedAttention = await checkRemindersAfterSync(dependencies);
     await dependencies.transport.send({
@@ -357,9 +386,15 @@ export async function joinLanSyncHost(
       dependencies.now(),
     );
     rememberLastResult(result);
-    // 记住主机的自动同步身份，供之后 30 分钟轮询 join
+    // 记住主机的自动同步身份与使用人信息，供之后 30 分钟轮询 join
     if (resultPayload.autoIdentity) {
-      rememberPeerFromAutoIdentity(resultPayload.device, resultPayload.autoIdentity, dependencies.now());
+      rememberPeerFromAutoIdentity(
+        resultPayload.device,
+        resultPayload.autoIdentity,
+        dependencies.now(),
+        resultPayload.owner,
+        resultPayload.shareInventory,
+      );
     }
     // 主机端公告的应用版本更高时，记录可用更新（供 autoSync/UI 订阅）
     recordPeerVersion(invitation.host, resultPayload);
@@ -459,24 +494,42 @@ async function runHostSession(
           maxClock: joinPayload.summary.maxClock,
           dataUpdatedAt: joinPayload.summary.dataUpdatedAt,
           inventoryHint: joinPayload.summary.inventoryHint,
+          ...(joinPayload.owner ? { owner: joinPayload.owner } : {}),
         }
       : summarizeLanSnapshot(
         remoteSnapshot,
         joinPayload.device,
         0,
         '对方未提供库存摘要',
+        joinPayload.owner,
       );
     // 加入端公告的应用版本更高时，记录可用更新。优先使用加入端的实际 IP，绝不能误用主机本机 IP（invitation.host）。
     const peerHost = joinPayload.clientHost || joinPayload.autoIdentity?.host;
     if (peerHost) {
       recordPeerVersion(peerHost, joinPayload);
     }
+    const knownJoiner = getKnownPeer(joinPayload.device.id);
     const recommended = recommendLanPolicy(localSummary, remoteSummary);
     let policy: LanSyncPolicy = recommended;
+    let shareInventory: boolean | undefined = syncOptions?.inventory ?? knownJoiner?.shareInventory;
     if (choosePolicy) {
       onProgress?.({ stage: 'transferring', message: '请选择同步方式' });
-      policy = await choosePolicy({ local: localSummary, remote: remoteSummary, recommended });
+      const decision = await choosePolicy({
+        local: localSummary,
+        remote: remoteSummary,
+        recommended,
+        knownShareInventory: knownJoiner?.shareInventory,
+      });
+      if (typeof decision === 'string') {
+        policy = decision;
+      } else {
+        policy = decision.policy;
+        if (decision.shareInventory !== undefined) {
+          shareInventory = decision.shareInventory;
+        }
+      }
     }
+    const effectiveShareInventory = Boolean(shareInventory);
     if (policy === 'overwrite-local' && !joinPayload.allowOverwrite) {
       throw new Error('对方未开启「允许被覆盖」。请对方打开该开关，或改用智能合并。');
     }
@@ -495,21 +548,38 @@ async function runHostSession(
       throw new Error('两台手机里的同一条资料无法核对，本次没有写入。');
     }
     await dependencies.applySnapshot(merged.snapshot, localSnapshot);
-    // 应用加入端发来的可选内容（照片、API 配置）
+    // 应用加入端发来的可选内容（照片、API 配置、共用库存、时段设置）
     if (joinPayload.extras) {
       const parsed = syncExtrasSchema.safeParse(joinPayload.extras);
-      if (parsed.success) await applySyncExtras(parsed.data);
+      if (parsed.success) {
+        await applySyncExtras(parsed.data, { allowInventory: effectiveShareInventory });
+      }
     }
     const remindersNeedAttention = await checkRemindersAfterSync(dependencies);
-    // 收集主机端的可选内容回传给加入端
-    const hostExtras = syncOptions
-      ? await collectSyncExtras(syncOptions)
+    // 收集主机端的可选内容回传给加入端（开启共用库存时带上库存）
+    const effectiveHostSyncOptions: LanSyncContentOptions | undefined = (
+      syncOptions || effectiveShareInventory
+    )
+      ? {
+          ...syncOptions,
+          ...(effectiveShareInventory ? { inventory: true } : {}),
+        }
+      : undefined;
+    const hostExtras = effectiveHostSyncOptions
+      ? await collectSyncExtras(effectiveHostSyncOptions)
       : undefined;
     // 主机把自己的自动同步身份发给 joiner（host IP 就是 invitation.host）
     const hostAuto = buildAutoIdentityPayload(invitation.host);
-    // 同时记住 joiner 发来的自动同步身份
+    const localOwner = localSummary.owner ?? getLocalOwnerProfile();
+    // 同时记住 joiner 发来的自动同步身份与使用人信息
     if (joinPayload.autoIdentity) {
-      rememberPeerFromAutoIdentity(joinPayload.device, joinPayload.autoIdentity, dependencies.now());
+      rememberPeerFromAutoIdentity(
+        joinPayload.device,
+        joinPayload.autoIdentity,
+        dependencies.now(),
+        joinPayload.owner,
+        effectiveShareInventory,
+      );
     }
     await dependencies.transport.send({
       connectionId,
@@ -517,10 +587,12 @@ async function runHostSession(
         kind: 'medbox.lan.result',
         version: 1,
         device,
+        owner: localOwner,
         snapshot: merged.snapshot,
         conflictCount: merged.conflicts.length,
         inventoryConflicts: merged.inventoryConflicts,
         policy,
+        shareInventory: effectiveShareInventory,
         ...(hostExtras ? { extras: hostExtras } : {}),
         ...(hostAuto ? { autoIdentity: hostAuto } : {}),
         // 把本机应用版本公告给加入端，便于加入端发现可用更新。
@@ -663,6 +735,8 @@ function rememberPeerFromAutoIdentity(
   device: { id: string; name: string },
   auto: { host: string; port: number; sessionId: string; secretB64: string },
   now: number,
+  owner?: LanOwnerProfile,
+  shareInventory?: boolean,
 ): void {
   rememberPeer({
     deviceId: device.id,
@@ -672,6 +746,8 @@ function rememberPeerFromAutoIdentity(
     pairingSessionId: auto.sessionId,
     pairingSecretB64: auto.secretB64,
     lastSeenAt: now,
+    ...(owner ? { ownerName: owner.name, ownerAvatarId: owner.avatarId } : {}),
+    ...(shareInventory !== undefined ? { shareInventory } : {}),
   });
 }
 

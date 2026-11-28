@@ -646,7 +646,7 @@
 }
 .medication-batch-no-rules { color: var(--color-text-muted); font-size: 11px; }
 
-/* 批量 dock：单行紧凑高质感操作坞，杜绝大面积遮挡列表 */
+/* 批量 dock：单行紧凑实色微质感操作坞，彻底下线液态玻璃 */
 .medication-batch-dock {
   display: flex !important;
   flex-direction: row !important;
@@ -657,10 +657,8 @@
   padding: 6px 10px;
   min-block-size: 48px;
   border-radius: var(--radius-full);
-  background: var(--color-surface-glass);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-lg);
   border: 1px solid var(--color-border);
   pointer-events: auto !important;
   animation: dockSlideUp 0.42s var(--ease-spring);
@@ -692,7 +690,17 @@
 /* 修改时段底部弹层排版 */
 .medication-batch-sheet-title { margin: 0; font-size: var(--fs-title3); font-weight: 700; }
 .medication-batch-sheet-hint { margin: var(--space-1) 0 0; color: var(--color-text-muted); font-size: var(--fs-footnote); }
-.medication-batch-sheet-options { display: grid; gap: var(--space-2); margin-block-start: var(--space-3); }
+.medication-batch-sheet-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.medication-batch-sheet-options > .ui-button {
+  flex: 0 0 auto;
+  min-block-size: var(--tap);
+}
 
 .medication-actions-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));

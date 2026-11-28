@@ -30,14 +30,14 @@ export const onRequestOptions = async (context: { request: Request }) => {
 
 export const onRequestGet = async (context: { request: Request; env: Env }) => {
   const { request, env } = context;
+  const cors = corsHeaders(request);
   const url = new URL(request.url);
   const parsedTag = parseReleaseTag(url.searchParams.get('tag'));
-  if (!parsedTag.ok) return invalidTagResponse();
+  if (!parsedTag.ok) return invalidTagResponse(cors);
 
   const token = env.GITHUB_TOKEN;
-  if (!token) return tokenMissingResponse();
+  if (!token) return tokenMissingResponse(cors);
 
-  const cors = corsHeaders(request);
   const cacheHeaders = { 'Cache-Control': 'public, max-age=60, s-maxage=300', ...cors };
 
   try {
@@ -46,7 +46,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
     });
 
     if (!res.ok) {
-      return upstreamFailureResponse(res.status);
+      return upstreamFailureResponse(res.status, cors);
     }
 
     const release = (await res.json()) as GithubRelease;
@@ -66,9 +66,13 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
 
     return jsonResponse(release, 200, cacheHeaders);
   } catch {
-    return upstreamFailureResponse(500);
+    return upstreamFailureResponse(500, cors);
   }
 };
 
 /** 只允许 GET / OPTIONS。 */
-export const onRequestPost = async () => errorResponse('METHOD_NOT_ALLOWED', '只支持 GET。', 405, { Allow: 'GET, OPTIONS' });
+export const onRequestPost = async (context: { request: Request }) =>
+  errorResponse('METHOD_NOT_ALLOWED', '只支持 GET。', 405, {
+    ...corsHeaders(context.request),
+    Allow: 'GET, OPTIONS',
+  });
