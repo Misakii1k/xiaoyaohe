@@ -81,8 +81,8 @@ export const LLM_PRESETS: readonly LlmPresetTemplate[] = [
     label: '鱼鱼 API',
     baseUrl: 'https://www.anzhiyu.com/v1',
     defaultModel: 'deepseek-v4.1-flash',
-    keyPlaceholder: '平台创建的令牌',
-    hint: 'OpenAI 兼容入口；Claude / Gemini 客户端使用根地址 https://www.anzhiyu.com',
+    keyPlaceholder: 'sk-...（站点「API 密钥」页创建的令牌）',
+    hint: '国内加速 https://www.anzhiyu.com/v1；CF 加速 https://cf.anzhiyu.com/v1。该服务不允许网页直接访问，应用会自动经云端转发',
   },
   {
     name: 'DeepSeek',
@@ -236,7 +236,7 @@ export function openLlmProviderEditor(
       class: 'llm-preset-chip',
       type: 'button',
       text: preset.name,
-      title: `快速填入 ${preset.label} 配置`,
+      title: preset.hint ? preset.hint : `快速填入 ${preset.label} 配置`,
     });
     chip.onclick = () => {
       labelIn.value = preset.label;
@@ -251,6 +251,10 @@ export function openLlmProviderEditor(
         keyIn.value = 'ollama';
       }
       populateModelControl(modelSel, modelIn, modelLabel, [preset.defaultModel], preset.defaultModel);
+      // 有特别说明的预设（如需经云端转发的中转站）直接显示在状态栏，不让它只藏在悬停提示里。
+      if (preset.hint) {
+        statusBar.replaceChildren(el('span', { class: 'muted', text: preset.hint }));
+      }
       keyIn.focus();
       toast(`已填入 ${preset.name} 预设`);
     };

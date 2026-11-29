@@ -1,6 +1,8 @@
 // 拍照识药：使用用户自带的 OpenAI 兼容 LLM，与云同步解耦。
 import { normalizeMealRelsBySlot, mealRelsFromBySlot, type Slot, type MealRel, type MealRelsBySlot, type MedicationInventory } from '../db/schema';
 import { getLlmRouteCandidates, type LlmProvider } from './llmConfig';
+import { resolveLlmRequestBaseUrl } from './llmRelay';
+import { serviceErrorDetail } from './serviceError';
 import { hasAiConsent, requireAiConsent, type AiDataKind } from './consent';
 
 export type IdentifyMode = 'medicine_box' | 'prescription_sheet' | 'medication_batch' | 'inventory' | 'inventory_batch';
@@ -295,7 +297,7 @@ async function requestLocalLlm<T>(base64: string, mode: IdentifyMode, hint: stri
   let lastError: IdentifyError | undefined;
   for (;;) {
     try {
-      const resp = await fetchWithTimeout(session.baseUrl + '/chat/completions', {
+      const resp = await fetchWithTimeout(resolveLlmRequestBaseUrl(session.baseUrl) + '/chat/completions', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -318,10 +320,9 @@ async function requestLocalLlm<T>(base64: string, mode: IdentifyMode, hint: stri
         }),
       }, signal);
       if (!resp.ok) {
-        const data = await resp.json().catch(() => ({})) as { error?: { message?: string } | string };
-        const msg = typeof data.error === 'string'
-          ? data.error
-          : data.error?.message || `AI 服务出错（${resp.status}）`;
+        // 中转错误体格式各异（{error:{message}} / {code,message} / 转发层的 {code,message}），统一取可读说明。
+        const data = await resp.json().catch(() => ({}));
+        const msg = serviceErrorDetail(data, resp.status);
         if (resp.status === 401 || resp.status === 403 || resp.status === 404
           || resp.status === 429 || resp.status >= 500) {
           throw new IdentifyRetryableError(msg, resp.status);

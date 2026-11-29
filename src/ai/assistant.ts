@@ -2,6 +2,7 @@
 // 模型需要查数据或帮忙操作时走 assistantTools 的工具循环。
 import { hasAiConsent, requireAiConsent } from './consent';
 import { getLlmConfig, getLlmRouteCandidates, normalizeAndValidateBaseUrl, normalizeLlmProtocol, type LlmProvider } from './llmConfig';
+import { resolveLlmRequestBaseUrl } from './llmRelay';
 import { resolveResponsesUrl } from './responsesApi';
 import { serviceErrorDetail } from './serviceError';
 import { assistantTools, findAssistantTool } from './assistantTools';
@@ -565,7 +566,8 @@ async function requestChat(
   }
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}/chat/completions`, {
+    // 不开放跨域的中转站在这里换成同源转发地址；provider.baseUrl 与同意记录保持官方地址。
+    response = await fetch(`${resolveLlmRequestBaseUrl(baseUrl)}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${provider.apiKey}` },
       body: JSON.stringify({

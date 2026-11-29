@@ -559,3 +559,164 @@ describe('Cloudflare Functions: count-pills', () => {
     expect(lastCode).toBe('RATE_LIMITED');
   });
 });
+
+describe('Cloudflare Functions: llm-relay（鱼鱼 API 等不开放跨域的中转转发）', () => {
+  const GOOD = 'https://xiaoyaohe.pages.dev';
+  const EVIL = 'https://evil.example';
+  const WEBVIEW = 'https://localhost';
+
+  function relayReq(
+    path: string,
+    opts: { origin?: string; method?: string; body?: string; auth?: string; signal?: AbortSignal } = {},
+  ): { request: Request; params: { path: string } } {
+    const method = opts.method ?? 'GET';
+    const headers: Record<string, string> = {};
+    if (opts.origin) headers.Origin = opts.origin;
+    if (opts.auth) headers.Authorization = opts.auth;
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    headers.Cookie = 'server_session=should-not-leak';
+    headers['X-Internal-Secret'] = 'should-not-leak';
+    // 真实运行时 params.path 不含查询串，这里同样把查询串只放在请求 URL 上
+    const [routePath, search] = path.split('?');
+    const request = new Request(`https://xiaoyaohe.pages.dev/api/llm-relay/${routePath}${search ? `?${search}` : ''}`, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'OPTIONS' ? undefined : (opts.body ?? '{}'),
+      signal: opts.signal,
+    });
+    return { request, params: { path: routePath! } };
+  }
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('resolveUpstreamUrl 只认白名单线路并拦下路径穿越', async () => {
+    const { resolveUpstreamUrl } = await import('../functions/api/llm-relay/[[path]]');
+    expect(resolveUpstreamUrl('anzhiyu', 'v1/models', '')).toBe('https://www.anzhiyu.com/v1/models');
+    expect(resolveUpstreamUrl('anzhiyu-cf', 'v1/chat/completions', '?a=1')).toBe('https://cf.anzhiyu.com/v1/chat/completions?a=1');
+    expect(resolveUpstreamUrl('github', 'user', '')).toBeNull();
+    expect(resolveUpstreamUrl('anzhiyu', '', '')).toBeNull();
+    expect(resolveUpstreamUrl('anzhiyu', 'v1/../../etc', '')).toBeNull();
+    expect(resolveUpstreamUrl('anzhiyu', 'v1/%2e%2e/x', '')).toBeNull();
+    expect(resolveUpstreamUrl('anzhiyu', 'v1/mo\tdels', '')).toBeNull();
+  });
+
+  it('OPTIONS 预检只对白名单来源回显跨域头', async () => {
+    const { onRequestOptions } = await import('../functions/api/llm-relay/[[path]]');
+    const good = await onRequestOptions(relayReq('anzhiyu/v1/models', { origin: GOOD, method: 'OPTIONS' }));
+    expect(good.status).toBe(204);
+    expect(good.headers.get('access-control-allow-origin')).toBe(GOOD);
+    expect(good.headers.get('access-control-allow-headers')).toContain('Authorization');
+
+    const webView = await onRequestOptions(relayReq('anzhiyu/v1/chat/completions', { origin: WEBVIEW, method: 'OPTIONS' }));
+    expect(webView.headers.get('access-control-allow-origin')).toBe(WEBVIEW);
+
+    const evil = await onRequestOptions(relayReq('anzhiyu/v1/models', { origin: EVIL, method: 'OPTIONS' }));
+    expect(evil.status).toBe(204);
+    expect(evil.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('拒绝非法来源、未知线路、路径穿越与非 GET/POST 方法', async () => {
+    const { onRequest } = await import('../functions/api/llm-relay/[[path]]');
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const evil = await onRequest(relayReq('anzhiyu/v1/models', { origin: EVIL }));
+    expect(evil.status).toBe(403);
+    expect((await evil.json()).code).toBe('ORIGIN_NOT_ALLOWED');
+
+    const missing = await onRequest(relayReq('no-such-route/v1/models', { origin: GOOD }));
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).code).toBe('RELAY_ROUTE_NOT_FOUND');
+
+    const traversal = await onRequest(relayReq('anzhiyu/v1/..%2F..%2Fsecret', { origin: GOOD }));
+    expect(traversal.status).toBe(404);
+
+    const put = await onRequest(relayReq('anzhiyu/v1/models', { origin: GOOD, method: 'PUT', body: '{}' }));
+    expect(put.status).toBe(405);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('把鉴权头透传给上游并原样回传状态码、内容类型与正文，不转发 Cookie 与内部头', async () => {
+    const { onRequest } = await import('../functions/api/llm-relay/[[path]]');
+    const fetchMock = vi.fn(async () => new Response('{"code":"API_KEY_REQUIRED","message":"API key is required"}', {
+      status: 401,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Request-Id': 'req-123',
+        'Set-Cookie': 'server_session=leak; path=/',
+      },
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const res = await onRequest(relayReq('anzhiyu/v1/models', { origin: WEBVIEW, auth: 'Bearer sk-test' }));
+    expect(res.status).toBe(401);
+    expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(res.headers.get('x-request-id')).toBe('req-123');
+    expect(res.headers.get('access-control-allow-origin')).toBe(WEBVIEW);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await res.text()).toContain('API_KEY_REQUIRED');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit];
+    expect(url).toBe('https://www.anzhiyu.com/v1/models');
+    expect(init.method).toBe('GET');
+    expect(init.headers).toEqual({ authorization: 'Bearer sk-test' });
+    expect(init.body).toBeUndefined();
+    expect(init.redirect).toBe('manual');
+  });
+
+  it('POST 正文与查询串原样转发到对应线路，流式正文回传', async () => {
+    const { onRequest } = await import('../functions/api/llm-relay/[[path]]');
+    const calls: Array<[string, RequestInit]> = [];
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push([String(url), init ?? {}]);
+      const chunks = ['data: {"choices":[{"delta":{"content":"你"}}]}\n\n', 'data: [DONE]\n\n'];
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as unknown as typeof fetch;
+
+    const res = await onRequest(
+      relayReq('anzhiyu-cf/v1/chat/completions?stream=true', { origin: GOOD, method: 'POST', auth: 'Bearer sk-test', body: '{"model":"m"}' }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    expect(await res.text()).toBe('data: {"choices":[{"delta":{"content":"你"}}]}\n\ndata: [DONE]\n\n');
+
+    expect(calls).toHaveLength(1);
+    const [url, init] = calls[0]!;
+    expect(url).toBe('https://cf.anzhiyu.com/v1/chat/completions?stream=true');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({ authorization: 'Bearer sk-test', 'content-type': 'application/json' });
+    expect(init.body).toBeInstanceOf(ReadableStream);
+  });
+
+  it('上游连不上或超时返回 504 与可读错误码；客户端取消时返回 499', async () => {
+    const { onRequest } = await import('../functions/api/llm-relay/[[path]]');
+    globalThis.fetch = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+
+    const res = await onRequest(relayReq('anzhiyu/v1/models', { origin: GOOD }));
+    expect(res.status).toBe(504);
+    expect(res.headers.get('access-control-allow-origin')).toBe(GOOD);
+    expect(await res.json()).toMatchObject({ code: 'UPSTREAM_UNREACHABLE' });
+
+    const controller = new AbortController();
+    globalThis.fetch = vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    })) as unknown as typeof fetch;
+    const { request, params } = relayReq('anzhiyu/v1/models', { origin: GOOD, signal: controller.signal });
+    const pending = onRequest({ request, params });
+    controller.abort();
+    expect((await pending).status).toBe(499);
+  });
+});

@@ -156,6 +156,37 @@ async function checkCountPillsRoute() {
   }
 }
 
+/**
+ * AI 中转转发（鱼鱼 API 等不开放跨域，网页端靠它调通）。
+ * 不带密钥打上游 /v1/models：不计费，却能一次验证路由已挂载、来源校验生效、上游真实回包（401 API_KEY_REQUIRED）。
+ */
+async function checkLlmRelayRoute() {
+  const good = { Origin: 'https://xiaoyaohe.pages.dev' };
+  try {
+    const [optRes, getRes, evilRes, missingRes] = await Promise.all([
+      get('/api/llm-relay/anzhiyu/v1/models', { method: 'OPTIONS', headers: { ...good, 'Access-Control-Request-Method': 'GET' } }),
+      get('/api/llm-relay/anzhiyu/v1/models', { headers: good }),
+      get('/api/llm-relay/anzhiyu/v1/models', { headers: { Origin: 'https://evil.example' } }),
+      get('/api/llm-relay/no-such-route/v1/models'),
+    ]);
+    const acao = optRes.headers.get('access-control-allow-origin') || '(无)';
+    let upstreamCode = '(非 JSON)';
+    if (getRes.status === 401) {
+      try { upstreamCode = (await getRes.json()).code || '(缺 code)'; } catch { /* 保留下面的失败说明 */ }
+    } else {
+      await getRes.body?.cancel().catch(() => undefined);
+    }
+    const optOk = optRes.status === 204 && acao === 'https://xiaoyaohe.pages.dev';
+    const getOk = getRes.status === 401 && upstreamCode === 'API_KEY_REQUIRED';
+    record('/api/llm-relay 预检与来源回显', optOk, `OPTIONS=${optRes.status}, ACAO=${acao}`);
+    record('/api/llm-relay 上游回包', getOk, `无密钥 GET=${getRes.status}, code=${upstreamCode}（期望 401 API_KEY_REQUIRED）`);
+    record('/api/llm-relay 非法来源被拒', evilRes.status === 403, `HTTP ${evilRes.status}（期望 403）`);
+    record('/api/llm-relay 未知线路', missingRes.status === 404, `HTTP ${missingRes.status}（期望 404）`);
+  } catch (error) {
+    record('/api/llm-relay 路由与校验', false, error.message);
+  }
+}
+
 console.log(`发布链路冒烟检查：${ORIGIN}\n`);
 const manifest = await checkVersionJson();
 await checkReleases();
@@ -163,6 +194,7 @@ await checkInvalidTag();
 await checkDownload(manifest);
 await checkDownloadHead(manifest);
 await checkCountPillsRoute();
+await checkLlmRelayRoute();
 
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);

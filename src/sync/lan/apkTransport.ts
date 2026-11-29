@@ -8,6 +8,7 @@
 //
 // 与 LanSync 协议完全解耦：APK 走独立 TCP 端口，不受单会话锁限制。
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { CLOUD_ORIGIN } from '../../app/cloudOrigin';
 import { showNotification } from '../../features/notifier';
 import { listKnownPeers } from './knownPeers';
 
@@ -23,18 +24,10 @@ export const APK_DISTRIBUTION_PORT = 38473;
 export const DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE = 58;
 
 /**
- * 云端更新通道的部署源。支持通过构建期 VITE_CLOUD_ORIGIN 覆盖（预发/自定义域名）。
+ * 云端更新通道的部署源（定义见 app/cloudOrigin.ts，供更新通道、数药片与 AI 中转转发共用）。
  * 版本元数据 `version.json` 与私有仓库代理 `/api/releases`、`/api/download` 都在它下面。
  */
-const CONFIGURED_CLOUD_ORIGIN = (
-  typeof import.meta !== 'undefined'
-  && typeof import.meta.env?.VITE_CLOUD_ORIGIN === 'string'
-  && import.meta.env.VITE_CLOUD_ORIGIN.trim().startsWith('https://')
-)
-  ? import.meta.env.VITE_CLOUD_ORIGIN.trim().replace(/\/+$/, '')
-  : 'https://xiaoyaohe.pages.dev';
-
-export const CLOUD_ORIGIN = CONFIGURED_CLOUD_ORIGIN;
+export { CLOUD_ORIGIN } from '../../app/cloudOrigin';
 
 /**
  * 允许下载 APK 的主机白名单。

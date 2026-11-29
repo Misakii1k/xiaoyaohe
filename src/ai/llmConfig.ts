@@ -13,6 +13,7 @@ import {
   setSessionSecret,
 } from './secretStore';
 import { requestResponsesText, ResponsesHttpError } from './responsesApi';
+import { resolveLlmRequestBaseUrl } from './llmRelay';
 import { serviceErrorDetail } from './serviceError';
 
 const LEGACY_LS_KEY = 'medbox.llmConfig.v1';
@@ -201,8 +202,9 @@ export function normalizeAndValidateBaseUrl(value: string): string {
   path = path.replace(/\/(?:chat\/completions|responses|images\/(?:generations|edits)|models)$/i, '');
   // 防止把 /v1 重复粘贴成 /v1/v1
   path = path.replace(/(?:\/v1){2,}$/i, '/v1');
-  // 鱼鱼 API 的 OpenAI 兼容入口在 /v1；只填官网根地址时自动补上，Claude/Gemini 协议仍可直接用根地址。
-  if (/^(?:www\.)?anzhiyu\.com$/i.test(url.hostname) && path === '') {
+  // 鱼鱼 API 的 OpenAI 兼容入口在 /v1（国内加速与 CF 加速两条线路同理）；只填官网根地址时自动补上，
+  // Claude/Gemini 协议仍可直接用根地址。
+  if (/^(?:(?:www|cf)\.)?anzhiyu\.com$/i.test(url.hostname) && path === '') {
     path = '/v1';
   }
   url.pathname = path;
@@ -219,7 +221,8 @@ export class LlmHttpError extends Error {
 
 /** 拉模型列表（用于下拉自动检测）。失败抛错。 */
 export async function listModels(cfg: LlmConfig): Promise<string[]> {
-  const baseUrl = normalizeAndValidateBaseUrl(cfg.baseUrl);
+  // 不开放跨域的中转站（如鱼鱼 API）在这一步换成同源转发地址；保存的 baseUrl 不变。
+  const baseUrl = resolveLlmRequestBaseUrl(normalizeAndValidateBaseUrl(cfg.baseUrl));
   const r = await fetch(baseUrl + '/models', {
     method: 'GET',
     headers: { authorization: 'Bearer ' + cfg.apiKey },
@@ -277,7 +280,7 @@ export async function pingLlm(cfg?: LlmConfig): Promise<LlmHealth> {
 
 /** 最小对话请求，只花 1 个输出 token，用来确认地址、密钥和模型真的能跑。 */
 async function probeChatEndpoint(cfg: LlmConfig): Promise<{ ok: boolean; message: string }> {
-  const baseUrl = normalizeAndValidateBaseUrl(cfg.baseUrl);
+  const baseUrl = resolveLlmRequestBaseUrl(normalizeAndValidateBaseUrl(cfg.baseUrl));
   const url = baseUrl.endsWith('/chat/completions')
     ? baseUrl
     : `${baseUrl}${baseUrl.endsWith('/v1') ? '' : '/v1'}/chat/completions`;
@@ -845,7 +848,7 @@ async function probeHostReachability(
   apiKey: string,
 ): Promise<{ ok: boolean; message: string }> {
   try {
-    const resp = await fetch(baseUrl, {
+    const resp = await fetch(resolveLlmRequestBaseUrl(baseUrl), {
       method: 'GET',
       headers: { authorization: 'Bearer ' + apiKey },
       signal: AbortSignal.timeout(12_000),

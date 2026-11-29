@@ -3,6 +3,8 @@
 // 输出：{ name, dosageText, amountPerDose, slots, slotTimes, mealRelsBySlot, daysOfWeek, notes }
 
 import { getLlmRouteCandidates, normalizeAndValidateBaseUrl } from './llmConfig';
+import { resolveLlmRequestBaseUrl } from './llmRelay';
+import { serviceErrorDetail } from './serviceError';
 import { hasAiConsent, requireAiConsent } from './consent';
 import { isLlmAttemptError } from './llmRouting';
 import {
@@ -93,7 +95,7 @@ export async function parsePrescription(text: string): Promise<PrescriptionDraft
     try {
       let resp: Response;
       try {
-        resp = await fetch(provider.baseUrl + '/chat/completions', {
+        resp = await fetch(resolveLlmRequestBaseUrl(provider.baseUrl) + '/chat/completions', {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -118,10 +120,9 @@ export async function parsePrescription(text: string): Promise<PrescriptionDraft
       }
 
       if (!resp.ok) {
-        const data = (await resp.json().catch(() => ({}))) as { error?: { message?: string } | string };
-        const msg = typeof data.error === 'string'
-          ? data.error
-          : data.error?.message || `AI 服务出错（${resp.status}）`;
+        // 中转错误体格式各异（{error:{message}} / {code,message} / 转发层的 {code,message}），统一取可读说明。
+        const data = await resp.json().catch(() => ({}));
+        const msg = serviceErrorDetail(data, resp.status);
         const retryable = resp.status === 401 || resp.status === 403
           || resp.status === 404 || resp.status === 429 || resp.status >= 500;
         throw { retryable, message: msg } as const;

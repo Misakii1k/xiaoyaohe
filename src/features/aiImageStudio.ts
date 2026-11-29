@@ -25,6 +25,7 @@ import {
 import { compressBoxPhoto } from './medPhotos';
 import { reportSilentFailure } from '../app/diagnostics';
 import { requestResponsesText } from '../ai/responsesApi';
+import { resolveLlmRequestBaseUrl } from '../ai/llmRelay';
 import { serviceErrorDetail } from '../ai/serviceError';
 
 export interface MedVisualFeatures {
@@ -666,27 +667,28 @@ function mimeFromBase64Payload(payload: string): string {
   return match?.[1] || 'image/png';
 }
 
+// 三个端点拼接函数最后都过一遍 resolveLlmRequestBaseUrl：不开放跨域的中转站换成同源转发地址，其余原样。
 export function resolveImageEditUrl(baseUrl: string): string {
   const clean = baseUrl.replace(/\/+$/, '');
-  if (clean.endsWith('/images/edits')) return clean;
-  if (clean.endsWith('/images/generations')) return clean.replace('/images/generations', '/images/edits');
-  if (clean.endsWith('/v1')) return `${clean}/images/edits`;
-  return `${clean}/v1/images/edits`;
+  if (clean.endsWith('/images/edits')) return resolveLlmRequestBaseUrl(clean);
+  if (clean.endsWith('/images/generations')) return resolveLlmRequestBaseUrl(clean.replace('/images/generations', '/images/edits'));
+  if (clean.endsWith('/v1')) return resolveLlmRequestBaseUrl(`${clean}/images/edits`);
+  return resolveLlmRequestBaseUrl(`${clean}/v1/images/edits`);
 }
 
 export function resolveImageGenUrl(baseUrl: string): string {
   const clean = baseUrl.replace(/\/+$/, '');
-  if (clean.endsWith('/images/generations')) return clean;
-  if (clean.endsWith('/images/edits')) return clean.replace('/images/edits', '/images/generations');
-  if (clean.endsWith('/v1')) return `${clean}/images/generations`;
-  return `${clean}/v1/images/generations`;
+  if (clean.endsWith('/images/generations')) return resolveLlmRequestBaseUrl(clean);
+  if (clean.endsWith('/images/edits')) return resolveLlmRequestBaseUrl(clean.replace('/images/edits', '/images/generations'));
+  if (clean.endsWith('/v1')) return resolveLlmRequestBaseUrl(`${clean}/images/generations`);
+  return resolveLlmRequestBaseUrl(`${clean}/v1/images/generations`);
 }
 
 function resolveChatEndpoint(baseUrl: string): string {
   const clean = baseUrl.replace(/\/+$/, '');
-  if (clean.endsWith('/chat/completions')) return clean;
-  if (clean.endsWith('/v1')) return `${clean}/chat/completions`;
-  return `${clean}/v1/chat/completions`;
+  if (clean.endsWith('/chat/completions')) return resolveLlmRequestBaseUrl(clean);
+  if (clean.endsWith('/v1')) return resolveLlmRequestBaseUrl(`${clean}/chat/completions`);
+  return resolveLlmRequestBaseUrl(`${clean}/v1/chat/completions`);
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {

@@ -2,6 +2,7 @@
 // 部分中转只开 /responses，没有 /chat/completions；这里负责发请求并把各种返回形态统一成文本。
 // 只用于看图特征提取与连通性探测，不接管助手对话（助手仍依赖 Chat Completions 的流式与工具协议）。
 
+import { resolveLlmRequestBaseUrl } from './llmRelay';
 import { serviceErrorDetail } from './serviceError';
 
 export class ResponsesHttpError extends Error {
@@ -12,7 +13,8 @@ export class ResponsesHttpError extends Error {
 }
 
 export function resolveResponsesUrl(baseUrl: string): string {
-  const clean = baseUrl.replace(/\/+$/, '');
+  // 先把不开放跨域的中转站换成转发地址，再按原路径拼端点。
+  const clean = resolveLlmRequestBaseUrl(baseUrl);
   if (clean.endsWith('/responses')) return clean;
   if (clean.endsWith('/v1')) return `${clean}/responses`;
   return `${clean}/v1/responses`;

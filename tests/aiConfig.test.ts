@@ -56,6 +56,31 @@ describe('AI provider URL validation', () => {
     expect(normalizeAndValidateBaseUrl('https://www.anzhiyu.com/v1/v1')).toBe(
       'https://www.anzhiyu.com/v1',
     );
+    // CF 加速线路同样只填根地址时补 /v1
+    expect(normalizeAndValidateBaseUrl('https://cf.anzhiyu.com/')).toBe(
+      'https://cf.anzhiyu.com/v1',
+    );
+  });
+
+  it('routes yuyu API calls through the same-origin relay because the host sends no CORS headers', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(url).toBe('https://xiaoyaohe.pages.dev/api/llm-relay/anzhiyu/v1/models');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'deepseek-v4.1-flash' }] }),
+      } as unknown as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const health = await pingLlm({
+      baseUrl: 'https://www.anzhiyu.com/v1',
+      apiKey: 'sk-test',
+      model: 'deepseek-v4.1-flash',
+    });
+    expect(health.state).toBe('ok');
+    expect(health.models).toEqual(['deepseek-v4.1-flash']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('defaults unknown protocol values to auto', () => {

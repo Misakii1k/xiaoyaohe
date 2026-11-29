@@ -36,6 +36,14 @@ export function friendlyErrorCode(code: string): string | undefined {
       return '请求太频繁';
     case 'MODEL_NOT_FOUND':
       return '模型名不对或该服务没有这个模型';
+    // 以下来自本项目云端转发层（functions/api/llm-relay）
+    case 'UPSTREAM_UNREACHABLE':
+    case 'UPSTREAM_TIMEOUT':
+      return '中转线路暂时不可用';
+    case 'ORIGIN_NOT_ALLOWED':
+      return '当前访问来源未被允许';
+    case 'RELAY_ROUTE_NOT_FOUND':
+      return '转发线路不存在';
     default:
       return undefined;
   }
