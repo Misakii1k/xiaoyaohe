@@ -57,11 +57,11 @@ describe('Web 增量热更新机制与判断逻辑', () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        version: '1.3.15',
-        versionCode: 94,
-        downloadUrl: '/api/download?tag=v1.3.15',
+        version: '1.3.16',
+        versionCode: 95,
+        downloadUrl: '/api/download?tag=v1.3.16',
         fileSize: 18000000,
-        bundleUrl: '/api/download?tag=v1.3.15&asset=bundle',
+        bundleUrl: '/api/download?tag=v1.3.16&asset=bundle',
         bundleSize: 1800000,
         bundleSha256: 'b'.repeat(64),
         minNativeVersionCode: 40,
@@ -71,10 +71,10 @@ describe('Web 增量热更新机制与判断逻辑', () => {
 
     const update = await checkFastCloudVersion();
     expect(update).not.toBeNull();
-    expect(update?.version).toBe('1.3.15');
-    expect(update?.versionCode).toBe(94);
+    expect(update?.version).toBe('1.3.16');
+    expect(update?.versionCode).toBe(95);
     expect(update?.updateType).toBe('incremental');
-    expect(update?.bundleUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15&asset=bundle');
+    expect(update?.bundleUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16&asset=bundle');
     expect(update?.bundleSize).toBe(1800000);
     expect(update?.bundleSha256).toBe('b'.repeat(64));
     expect(update?.minNativeVersionCode).toBe(40);
@@ -84,11 +84,11 @@ describe('Web 增量热更新机制与判断逻辑', () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        version: '1.3.15',
-        versionCode: 94,
-        downloadUrl: '/api/download?tag=v1.3.15',
+        version: '1.3.16',
+        versionCode: 95,
+        downloadUrl: '/api/download?tag=v1.3.16',
         fileSize: 18000000,
-        bundleUrl: '/api/download?tag=v1.3.15&asset=bundle',
+        bundleUrl: '/api/download?tag=v1.3.16&asset=bundle',
         bundleSize: 1800000,
         bundleSha256: 'c'.repeat(64),
         minNativeVersionCode: 9999, // 极高底座要求
@@ -98,27 +98,27 @@ describe('Web 增量热更新机制与判断逻辑', () => {
 
     const update = await checkFastCloudVersion();
     expect(update).not.toBeNull();
-    expect(update?.version).toBe('1.3.15');
+    expect(update?.version).toBe('1.3.16');
     expect(update?.updateType).toBe('full');
-    expect(update?.downloadUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15');
+    expect(update?.downloadUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16');
   });
 
   it('当 GitHub Release 包含 web-bundle.zip 资产时，正确解析增量包地址与体积', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        tag_name: 'v1.3.15',
+        tag_name: 'v1.3.16',
         body: 'GitHub 增量包发布说明',
         assets: [
           {
-            name: 'xiaoyaohe-1.3.15-android-release.apk',
+            name: 'xiaoyaohe-1.3.16-android-release.apk',
             size: 18500000,
-            browser_download_url: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15',
+            browser_download_url: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16',
           },
           {
-            name: 'xiaoyaohe-1.3.15-web-bundle.zip',
+            name: 'xiaoyaohe-1.3.16-web-bundle.zip',
             size: 1950000,
-            browser_download_url: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15&asset=bundle',
+            browser_download_url: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16&asset=bundle',
           },
         ],
       }),
@@ -126,9 +126,9 @@ describe('Web 增量热更新机制与判断逻辑', () => {
 
     const update = await checkGithubRelease();
     expect(update).not.toBeNull();
-    expect(update?.version).toBe('1.3.15');
+    expect(update?.version).toBe('1.3.16');
     expect(update?.source).toBe('github');
-    expect(update?.bundleUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15&asset=bundle');
+    expect(update?.bundleUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16&asset=bundle');
     expect(update?.bundleSize).toBe(1950000);
     expect(update?.fileSize).toBe(18500000);
   });
@@ -187,12 +187,12 @@ describe('Web 增量热更新机制与判断逻辑', () => {
 
   it('getAvailableUpdate 从 localStorage 还原时保留增量包元数据与 incremental 类型（回归：此前被丢弃导致永远全量下载）', () => {
     saveAvailableUpdate({
-      version: '1.3.15',
-      versionCode: 94,
+      version: '1.3.16',
+      versionCode: 95,
       source: 'cloud',
       updateType: 'incremental',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16&asset=bundle',
       bundleSize: 8193776,
       bundleSha256: 'e'.repeat(64),
       minNativeVersionCode: 44,
@@ -202,7 +202,7 @@ describe('Web 增量热更新机制与判断逻辑', () => {
     const restored = getAvailableUpdate();
     expect(restored).not.toBeNull();
     expect(restored?.updateType).toBe('incremental');
-    expect(restored?.bundleUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15&asset=bundle');
+    expect(restored?.bundleUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16&asset=bundle');
     expect(restored?.bundleSize).toBe(8193776);
     expect(restored?.bundleSha256).toBe('e'.repeat(64));
     expect(restored?.minNativeVersionCode).toBe(44);
@@ -210,12 +210,12 @@ describe('Web 增量热更新机制与判断逻辑', () => {
 
   it('getAvailableUpdate 还原时若本机底座低于最低要求，则降级为 full', () => {
     saveAvailableUpdate({
-      version: '1.3.15',
-      versionCode: 94,
+      version: '1.3.16',
+      versionCode: 95,
       source: 'cloud',
       updateType: 'incremental',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16&asset=bundle',
       minNativeVersionCode: 9999,
       discoveredAt: Date.now(),
     });
@@ -225,11 +225,11 @@ describe('Web 增量热更新机制与判断逻辑', () => {
 
   it('downloadAndApplyWebBundle 缺少合法 bundleSha256 时安全拒绝', async () => {
     const update = {
-      version: '1.3.15',
-      versionCode: 94,
+      version: '1.3.16',
+      versionCode: 95,
       source: 'cloud' as const,
       updateType: 'incremental' as const,
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.15&asset=bundle',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.16&asset=bundle',
       discoveredAt: Date.now(),
     };
     await expect(downloadAndApplyWebBundle(update)).rejects.toThrow('缺少有效校验信息');
@@ -240,11 +240,11 @@ describe('Web 增量热更新机制与判断逻辑', () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        version: '1.3.15',
-        versionCode: 94,
-        downloadUrl: '/api/download?tag=v1.3.15',
+        version: '1.3.16',
+        versionCode: 95,
+        downloadUrl: '/api/download?tag=v1.3.16',
         fileSize: 20_000_000,
-        bundleUrl: '/api/download?tag=v1.3.15&asset=bundle',
+        bundleUrl: '/api/download?tag=v1.3.16&asset=bundle',
         bundleSize: 2_000_000,
         bundleSha256: 'a'.repeat(64),
         minNativeVersionCode: 58,
@@ -253,7 +253,7 @@ describe('Web 增量热更新机制与判断逻辑', () => {
     globalThis.fetch = fetchMock;
 
     const update = await checkOnlineRelease();
-    expect(update?.version).toBe('1.3.15');
+    expect(update?.version).toBe('1.3.16');
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

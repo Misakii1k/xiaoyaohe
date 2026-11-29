@@ -4,11 +4,20 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-11-29
 Status: active
-Latest version: `1.3.0` (Android `versionCode: 92`, 鱼鱼服务预设、小助手 Responses 对话与更直白的服务错误)
+Latest version: `1.3.2` (Android `versionCode: 94`, 鱼鱼服务云端转发可用性修复)
 
 ## Summary of Accomplished Work
 
-### 93. 鱼鱼 API 跨域修复：云端同源转发（`workspace/claude`，未提交未发版，待 bump 到 1.3.1 / 93）
+### 94. 修复 Pages 泛路由参数数组导致的转发 500（`workspace/claude`，随 v1.3.2 / 94 发布）
+
+1. **现象**：v1.3.1 发布后线上冒烟 8/10，`/api/llm-relay/anzhiyu/v1/models` 与未知线路都返回 HTTP 500，正文 `error code: 1101`（Worker 未捕获异常）；预检、非法来源 403 正常，说明函数已挂载、异常发生在进入逻辑之后。
+2. **根因**：Cloudflare Pages 对 `functions/api/llm-relay/[[path]].ts` 传入的 `context.params.path` 是**字符串数组**（catch-all 语义），v1.3.1 按字符串处理 `(context.params.path ?? '').split('/')`，运行时抛 `TypeError: ... .split is not a function`。本地单测的 `params.path` 一直写成字符串，所以没暴露。
+3. **定位**：`npx wrangler@4 pages dev dist --port 8788` 本地起 Pages 运行时复现，响应体直接给出该 TypeError。
+4. **修复**：新增 `relayPathSegments(params)`，同时接受 `string[]` 与 `string`（并过滤空段），`onRequest` 改用它拆「线路 / 上游路径」。`tests/functionsApi.test.ts` 补「params.path 为数组」回归用例（断言转发目标 URL 与未知线路 404）。
+5. **验证**：本地 Pages 运行时未知线路 404 `RELAY_ROUTE_NOT_FOUND`、无密钥 GET 透传上游 401 `API_KEY_REQUIRED`、预检 204 回显 ACAO、非法来源 403；`vitest run tests/functionsApi.test.ts tests/llmRelay.test.ts` 42 项全过，`tsc --noEmit` 0 错误。
+6. **经验**：Pages 泛路由（`[[path]]`）的 `params` 形态必须以运行时为准，单测要覆盖数组与字符串两种形态；新增/修改 `functions/api/*` 后，除了单测，必须用 `wrangler pages dev` 或线上真实载荷验证（与 AGENTS.md 的边缘函数验收守则一致）。
+
+### 93. 鱼鱼 API 跨域修复：云端同源转发（`workspace/claude`，已随 v1.3.1 / 93 发布；线上 500 见第 94 节）
 
 1. **问题与实测**：v1.3.0 的鱼鱼预设只过了单测与构建。2026-11-29 实测 `www.anzhiyu.com` / `cf.anzhiyu.com` 响应均无 `Access-Control-Allow-Origin`、OPTIONS 预检 403 空体；浏览器从 `https://xiaoyaohe.pages.dev` 与 `https://example.com` 跨域 fetch 均 `Failed to fetch`（对照 DeepSeek 可读）。网页端与 Android WebView（源 `https://localhost`）直连都会失败，项目未启用 CapacitorHttp（且其不支持流式）。
 2. **站点接口事实**：Base URL 国内加速 `https://www.anzhiyu.com/v1`、CF 加速 `https://cf.anzhiyu.com/v1`；鉴权 `Authorization: Bearer sk-...`（也接受 `x-api-key` / `x-goog-api-key`），无密钥返回 401 `{"code":"API_KEY_REQUIRED"}`；协议含 OpenAI `/chat/completions`、`/responses`、Anthropic `/messages`、Gemini；路由全部在站点按 Key 配置，请求侧只需带完整 `model` 名。
