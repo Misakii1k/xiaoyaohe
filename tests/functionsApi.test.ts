@@ -639,6 +639,29 @@ describe('Cloudflare Functions: llm-relay（鱼鱼 API 等不开放跨域的中�
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('运行时 params.path 是数组（Pages catch-all 语义）也能正确拆分', async () => {
+    const { onRequest } = await import('../functions/api/llm-relay/[[path]]');
+    const fetchMock = vi.fn(async () => new Response('{"code":"API_KEY_REQUIRED","message":"API key is required"}', {
+      status: 401,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const relayed = await onRequest({
+      request: new Request('https://xiaoyaohe.pages.dev/api/llm-relay/anzhiyu/v1/chat/completions', { headers: { Origin: GOOD } }),
+      params: { path: ['anzhiyu', 'v1', 'chat', 'completions'] },
+    });
+    expect(relayed.status).toBe(401);
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://www.anzhiyu.com/v1/chat/completions');
+
+    const missing = await onRequest({
+      request: new Request('https://xiaoyaohe.pages.dev/api/llm-relay/no-such-route/v1/models', { headers: { Origin: GOOD } }),
+      params: { path: ['no-such-route', 'v1', 'models'] },
+    });
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).code).toBe('RELAY_ROUTE_NOT_FOUND');
+  });
+
   it('把鉴权头透传给上游并原样回传状态码、内容类型与正文，不转发 Cookie 与内部头', async () => {
     const { onRequest } = await import('../functions/api/llm-relay/[[path]]');
     const fetchMock = vi.fn(async () => new Response('{"code":"API_KEY_REQUIRED","message":"API key is required"}', {

@@ -30,7 +30,18 @@ const UPSTREAM_PATH_RE = /^[A-Za-z0-9._/-]+$/;
 
 interface RelayContext {
   request: Request;
-  params: { path?: string };
+  params: { path?: string | string[] };
+}
+
+/**
+ * 泛路由参数在 Pages 运行时是字符串数组（catch-all 语义），本地单测里常写成字符串。
+ * 两种形态都要能拆成「线路 / 上游路径」的段列表。
+ */
+function relayPathSegments(params: RelayContext['params'] | undefined): string[] {
+  const raw = params?.path;
+  if (Array.isArray(raw)) return raw.filter((segment) => segment);
+  if (typeof raw === 'string') return raw.split('/').filter((segment) => segment);
+  return [];
 }
 
 function cors(request: Request): Record<string, string> {
@@ -90,7 +101,7 @@ export async function onRequest(context: RelayContext): Promise<Response> {
     return json({ code: 'METHOD_NOT_ALLOWED', message: '转发只支持 GET 与 POST。' }, 405, corsHeaders);
   }
 
-  const segments = (context.params.path ?? '').split('/');
+  const segments = relayPathSegments(context.params);
   const upstreamUrl = resolveUpstreamUrl(segments[0] ?? '', segments.slice(1).join('/'), new URL(request.url).search);
   if (!upstreamUrl) {
     return json({ code: 'RELAY_ROUTE_NOT_FOUND', message: '没有这条转发线路。' }, 404, corsHeaders);
