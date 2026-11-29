@@ -2,11 +2,22 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-11-28
+Updated: 2026-11-29
 Status: active
 Latest version: `1.3.0` (Android `versionCode: 92`, 鱼鱼服务预设、小助手 Responses 对话与更直白的服务错误)
 
 ## Summary of Accomplished Work
+
+### 93. 鱼鱼 API 跨域修复：云端同源转发（`workspace/claude`，未提交未发版，待 bump 到 1.3.1 / 93）
+
+1. **问题与实测**：v1.3.0 的鱼鱼预设只过了单测与构建。2026-11-29 实测 `www.anzhiyu.com` / `cf.anzhiyu.com` 响应均无 `Access-Control-Allow-Origin`、OPTIONS 预检 403 空体；浏览器从 `https://xiaoyaohe.pages.dev` 与 `https://example.com` 跨域 fetch 均 `Failed to fetch`（对照 DeepSeek 可读）。网页端与 Android WebView（源 `https://localhost`）直连都会失败，项目未启用 CapacitorHttp（且其不支持流式）。
+2. **站点接口事实**：Base URL 国内加速 `https://www.anzhiyu.com/v1`、CF 加速 `https://cf.anzhiyu.com/v1`；鉴权 `Authorization: Bearer sk-...`（也接受 `x-api-key` / `x-goog-api-key`），无密钥返回 401 `{"code":"API_KEY_REQUIRED"}`；协议含 OpenAI `/chat/completions`、`/responses`、Anthropic `/messages`、Gemini；路由全部在站点按 Key 配置，请求侧只需带完整 `model` 名。
+3. **云端转发**：新增 `functions/api/llm-relay/[[path]].ts`，路由 `/api/llm-relay/<线路>/<上游路径>`，线路白名单 `anzhiyu` → `https://www.anzhiyu.com`、`anzhiyu-cf` → `https://cf.anzhiyu.com`；沿用 `_shared.ts` 来源白名单（其余 403 `ORIGIN_NOT_ALLOWED`），未知线路 / 路径穿越 404 `RELAY_ROUTE_NOT_FOUND`，非 GET/POST 405；请求头只透传 `authorization` / `content-type` / `accept`，响应头只回传 `content-type` 与两个请求编号（不转发 Set-Cookie），正文流式回传；上游连不上或 60s 未回头 → 504 `UPSTREAM_UNREACHABLE` / `UPSTREAM_TIMEOUT`，客户端取消 → 499；上游 fetch 显式带 `duplex: 'half'`（当前 TS DOM 类型缺该字段，已放宽类型）。
+4. **客户端**：新增 `src/ai/llmRelay.ts`（`needsLlmRelay` / `resolveLlmRequestBaseUrl`：`*.anzhiyu.com` 的请求地址换成 `${CLOUD_ORIGIN}/api/llm-relay/<线路>` + 原路径，保存的 baseUrl、同意记录与界面展示不变）；`CLOUD_ORIGIN` 抽到 `src/app/cloudOrigin.ts`，`apkTransport.ts` 改为转出，既有引用不动。所有拼 URL 的位置统一过一遍转发映射：`assistant.ts` `requestChat`、`responsesApi.ts` `resolveResponsesUrl`、`identify.ts`、`parsePrescription.ts`、`aiImageStudio.ts` 三个端点函数、`llmConfig.ts` 的 `listModels` / `probeChatEndpoint` / `probeHostReachability`。`normalizeAndValidateBaseUrl` 根地址补 `/v1` 扩展到 `cf.anzhiyu.com`。
+5. **错误文案**：`serviceError.ts` 新增转发层四个 code 的中文说明；`identify.ts` 与 `parsePrescription.ts` 的错误体解析改用 `serviceErrorDetail`（此前只认 `{error}`，站点与转发层的 `{code,message}` 会退化成「AI 服务出错（状态码）」）。
+6. **界面**：服务商编辑器鱼鱼预设的密钥占位改 `sk-...（站点「API 密钥」页创建的令牌）`；`hint` 此前从未展示，现点击预设后显示在状态栏并同时作为悬停提示。
+7. **验证**：`npm run typecheck` 0 错误；Vitest **107 文件 / 764 项**全过（新增 `tests/llmRelay.test.ts` 4 项、`functionsApi.test.ts` 转发 6 项、`aiConfig.test.ts` 2 项）；`npm run build:web` 通过（Web Bundle 8,392,123 字节，较 1.3.0 +1,091）。转发函数用 esbuild 打包后在本地 Node 直连真实上游（不带密钥，不计费）：两条线路 `/v1/models` 与 `/v1/chat/completions` 均透传 401 `API_KEY_REQUIRED` 与上游 `X-Request-Id`，预检 / 非法来源 / 未知线路 / 路径穿越符合预期。**未做**：带密钥的真实对话、Pages 线上部署后的真实载荷实测、Android 真机。
+8. **发版前必做**：按仓库规则 bump 版本（`package.json` / `package-lock.json` / `android/app/build.gradle` / `docs/releases/1.3.1.md`，`tests/apkUpdateVerification.test.ts` 候选 mock 同步）→ 推送 → 等 Cloudflare Pages 部署 → `node scripts/check-release-endpoints.mjs`（已新增 `/api/llm-relay` 四项：预检回显、上游 401 回包、非法来源 403、未知线路 404）→ 应用内用真实 Key 验证对话 / 识药 / 处方解析，并到站点「使用记录」核对。注意工作区里 `AGENTS.md` 的改动与 `design/brand/raw/…分药小管家.png` 的删除早于本次，提交时不要混入。
 
 ### 90. 局域网同步与原生层增强、后端路由修复、AI 助手高刷动画与展开卡片排版优化（正随 `v1.2.13` / `versionCode 90` 发布）
 

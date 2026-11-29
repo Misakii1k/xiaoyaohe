@@ -1,9 +1,16 @@
 # Current Integration State
 
-Updated: 2026-11-28
+Updated: 2026-11-29
 Integration branch: `main` (同步自 `workspace/claude`)
-Product version: `1.3.0` (versionCode 92)
-Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 鱼鱼服务接入、小助手 Responses 对话与统一错误提示 — v1.3.0 (versionCode 92)
+Product version: `1.3.1` (versionCode 93)
+Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 鱼鱼服务跨域修复（云端同源转发）— v1.3.1 (versionCode 93)
+
+## Release v1.3.1 (versionCode 93, workspace/claude)
+
+- **核心改动**：鱼鱼服务跨域修复。新增云端同源转发 `functions/api/llm-relay/[[path]].ts`（线路白名单 `anzhiyu` / `anzhiyu-cf`，沿用 `_shared.ts` 来源校验，只透传必要请求头、正文流式回传、上游超时 504 / 客户端取消 499）；新增 `src/ai/llmRelay.ts`（`needsLlmRelay` / `resolveLlmRequestBaseUrl`）与 `src/app/cloudOrigin.ts`，对话、Responses、识药、处方解析、生图三端点、模型列表与连通性探测全部改为经转发映射，保存的地址与界面展示不变；`serviceError.ts` 补齐转发层错误中文说明，识药与处方解析改用 `serviceErrorDetail` 解析中转错误体；鱼鱼预设密钥占位改为「站点『API 密钥』页创建的令牌」，提示文案可在状态栏与悬停时看到。
+- **质量门禁与产物**：`npm run release:build` 通过（typecheck 0 错误、Vitest 与 Playwright `--workers=2` 全过、119 个内嵌资源校验通过、双遍 Web 构建、Capacitor 同步与签名打包）；APK **21,023,152** 字节（sha256 `57ed6d67ecc1c47d5a732a88e69925c6807875a180f214f3dff8361385c6a21a`，较 v1.3.0 的 21,022,294 字节 +858），Web Bundle **8,391,898** 字节（sha256 `3143f6c6bbf397ff6c3ad1db47be19ebf7f9da8ce092a20d479d986420f66f02`，较 v1.3.0 +866）。
+- **发布说明**：`docs/releases/1.3.1.md`，2 条大白话，已通过 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts`。
+- **状态**：构建与产物已就绪，正在执行 `release:publish`（提交 / tag / 推送 / 快进 main / GitHub Release / 线上冒烟）。
 
 ## Release v1.3.0 (versionCode 92, workspace/claude)
 
