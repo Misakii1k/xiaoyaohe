@@ -18,6 +18,8 @@ export interface BottomSheetOptions {
    * wire their own Escape semantics through the sheet's content.
    */
   dismissOnEscape?: boolean;
+  /** Supply a back action for a guided or in-progress flow. */
+  onBack?: () => void;
 }
 
 export interface BottomSheetHandle {
@@ -65,7 +67,8 @@ export function openBottomSheet(options: BottomSheetOptions): BottomSheetHandle 
     options.onClose?.();
   };
 
-  removeTrap = trapFocusIn(sheet, options.dismissOnEscape === false ? null : close);
+  const onEscape = options.dismissOnEscape === false ? null : close;
+  removeTrap = trapFocusIn(sheet, onEscape, options.onBack ?? onEscape);
 
   overlay.addEventListener('click', (event) => {
     if (options.dismissOnOverlay === false) return;

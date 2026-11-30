@@ -30,14 +30,29 @@
   height: 48px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #dcfce7;
+  background: var(--tone-ok-bg);
   display: grid;
   place-items: center;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2);
 }
 
-[data-theme='dark'] .inventory-shield-badge {
-  background: rgba(16, 185, 129, 0.2);
+[data-health='warn'] .inventory-shield-badge {
+  background: var(--tone-warn-bg);
+  color: var(--tone-warn-fg);
+}
+
+[data-health='danger'] .inventory-shield-badge {
+  background: var(--tone-danger-bg);
+  color: var(--tone-danger-fg);
+}
+
+[data-health='muted'] .inventory-shield-badge {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.inventory-shield-badge svg {
+  inline-size: 24px;
+  block-size: 24px;
 }
 
 .inventory-shield-img {

@@ -203,6 +203,7 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
   const lowCount = meds.filter((m) => isInventoryNeedingRestock(m, rulesByMedId.get(m.id) ?? [])).length;
   // 未录入库存不算「需补充」，但也不能让概览因此宣称「整体充足」。
   const unsetCount = meds.filter((m) => !m.inventory).length;
+  const emptyCount = meds.filter((m) => m.inventory && m.inventory.remaining <= 0).length;
   const today = toLocalDate();
   const expiringCutoff = addLocalDays(today, 30);
   let expiringCount = 0;
@@ -217,36 +218,32 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
     }
   }
 
-  const overviewCard = el('div', { class: 'inventory-overview-card' });
+  const health = expiredCount > 0 ? { tone: 'danger', label: '有药品已过期' }
+    : emptyCount > 0 ? { tone: 'danger', label: '有药品缺货' }
+    : lowCount > 0 ? { tone: 'warn', label: '库存待补充' }
+    : expiringCount > 0 ? { tone: 'warn', label: '有药品临期' }
+    : unsetCount > 0 ? { tone: 'muted', label: '库存待录入' }
+    : { tone: 'ok', label: '库存充足' };
+  const overviewCard = el('div', { class: 'inventory-overview-card', 'data-health': health.tone });
 
   const header = el('div', { class: 'inventory-overview-header' });
-  const shieldWrap = el('div', { class: 'inventory-shield-badge' });
-  const shieldImg = el('img', {
-    class: 'inventory-shield-img',
-    src: inventoryHealthShieldImg,
-    alt: '库存健康',
-  });
-  shieldWrap.append(shieldImg);
+  const shieldWrap = el('div', { class: 'inventory-shield-badge', 'aria-hidden': 'true' });
+  shieldWrap.append(health.tone === 'ok'
+    ? el('img', { class: 'inventory-shield-img', src: inventoryHealthShieldImg, alt: '' })
+    : icon(health.tone === 'muted' ? 'box' : 'warn'));
 
   const headerText = el('div', { class: 'inventory-overview-header-text' });
-  // 临期同样算风险：只有「需补充 / 临期 / 已过期」全为 0 才敢说整体充足。
   const riskParts = [
-    lowCount > 0 ? `${lowCount} 种需补充` : '',
-    expiringCount > 0 ? `${expiringCount} 种临期` : '',
     expiredCount > 0 ? `${expiredCount} 种已过期` : '',
+    expiringCount > 0 ? `${expiringCount} 种临期` : '',
+    emptyCount > 0 ? `${emptyCount} 种缺货` : '',
+    lowCount > emptyCount ? `${lowCount - emptyCount} 种需补充` : '',
+    unsetCount > 0 ? `${unsetCount} 种未录入库存` : '',
   ].filter(Boolean);
-  const summaryText = riskParts.length > 0
-    ? `当前有 ${riskParts.join(' · ')}`
-    : unsetCount > 0
-      ? `还有 ${unsetCount} 种未录入库存`
-      : '整体充足，暂无风险';
-  headerText.append(
-    el('div', { class: 'inventory-overview-title', text: '库存健康' }),
-    el('div', {
-      class: 'inventory-overview-subtitle',
-      text: summaryText,
-    }),
-  );
+  headerText.append(el('div', { class: 'inventory-overview-title', text: health.label }));
+  if (riskParts.length > 0) {
+    headerText.append(el('div', { class: 'inventory-overview-subtitle', text: riskParts.join(' · ') }));
+  }
 
   const chevronWrap = el('div', { class: 'inventory-overview-chevron' });
   chevronWrap.append(icon('chevron-right'));

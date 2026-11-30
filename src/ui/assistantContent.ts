@@ -167,27 +167,14 @@ export function renderAssistantBlock(
   const targetPath = variant === 'medication' ? '/today' : variant === 'inventory' ? '/meds/inventory' : variant === 'stats' ? '/history' : null;
 
   const titleGroup = el('div', { class: 'ai-card-title-group' }, [
-    ...(block.eyebrow ? [el('span', { class: 'ai-card-eyebrow', text: block.eyebrow })] : []),
+    ...(block.eyebrow && block.eyebrow !== block.title ? [el('span', { class: 'ai-card-eyebrow', text: block.eyebrow })] : []),
     el('h3', { text: block.title }),
+    ...(block.badge && variant !== 'stats' ? [el('span', { class: 'ai-card-badge', text: block.badge })] : []),
   ]);
   const headingElements = [
     el('span', { class: 'ai-card-icon' }, [icon(headingIcon)]),
     titleGroup,
-    ...(block.badge ? [el('span', { class: 'ai-card-badge', text: block.badge })] : []),
   ];
-  if (targetPath) {
-    const headJump = el('button', {
-      class: 'ai-card-head-jump',
-      type: 'button',
-      'aria-label': `${block.title} 快捷跳转`,
-      title: '前往对应页面',
-    }, [icon('chevron-right')]);
-    headJump.onclick = (e) => {
-      e.stopPropagation();
-      onNavigate(targetPath);
-    };
-    headingElements.push(headJump);
-  }
   const heading = el('div', { class: 'ai-card-heading' }, headingElements);
   const card = el('article', { class: `ai-content-card is-${tone} is-${variant}` }, [heading]);
   if (block.body) card.append(renderAssistantMarkdown(block.body));
@@ -199,16 +186,16 @@ export function renderAssistantBlock(
     const missedNum = parseInt(factMap.get('漏服') ?? '0', 10) || 0;
     const skippedNum = parseInt(factMap.get('跳过') ?? '0', 10) || 0;
     const dueNum = parseInt(factMap.get('应服') ?? '0', 10) || (takenNum + missedNum + skippedNum);
-    const rateText = block.badge || (dueNum > 0 ? `${Math.round((takenNum / dueNum) * 100)}%` : '暂无数据');
-
-    const badgeMatch = (block.badge ?? '').match(/(\d+)%/);
-    const badgePercent = (badgeMatch && badgeMatch[1]) ? parseInt(badgeMatch[1], 10) : parseInt(block.badge ?? '', 10);
-    const percentage = !Number.isNaN(badgePercent) && badgePercent > 0
-      ? badgePercent
-      : (dueNum > 0 ? Math.round((takenNum / dueNum) * 100) : 0);
+    const reportedRate = [block.badge, factMap.get('按时率')]
+      .map((value) => value?.match(/(\d+)%/)?.[1])
+      .find((value) => value !== undefined);
+    const percentage = reportedRate !== undefined
+      ? Number(reportedRate)
+      : dueNum > 0 ? Math.round((takenNum / dueNum) * 100) : null;
+    const rateText = percentage === null ? block.badge || '暂无数据' : `${percentage}%`;
 
     let adherenceAssessment = '按时服药达成率';
-    if (percentage > 0 || dueNum > 0) {
+    if (percentage !== null) {
       adherenceAssessment = percentage >= 90
         ? '极佳 · 服药达成率'
         : percentage >= 75
@@ -264,14 +251,13 @@ export function renderAssistantBlock(
     for (const item of block.items) {
       const status = item.status ?? 'muted';
       const statusLabel = item.statusLabel ?? defaultItemStatusLabel(status);
-      const itemMeta = el('div', { class: 'ai-card-item-meta' }, [
-        ...(item.meta ? [el('span', { class: 'ai-card-item-value', text: item.meta })] : []),
-      ]);
+      const itemMeta = el('div', { class: 'ai-card-item-meta' });
       const row = el('div', { class: `ai-card-item is-${status}` }, [
         el('span', { class: 'ai-card-item-icon' }, [icon(item.icon ?? defaultItemIcon(variant, status))]),
         el('div', { class: 'ai-card-item-copy' }, [
           el('strong', { text: item.title }),
           ...(item.subtitle ? [el('span', { text: item.subtitle })] : []),
+          ...(item.meta ? [el('span', { class: 'ai-card-item-value', text: item.meta })] : []),
         ]),
         itemMeta,
       ]);

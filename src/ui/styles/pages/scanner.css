@@ -336,113 +336,78 @@
   color: var(--color-text-muted);
 }
 
-/* 今日分药记录 */
-.scan-records-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  /* 区块间距由 .scan-home 的 gap 统一给出 */
-}
-
-.scan-record-card {
-  background: var(--color-surface);
-  border-radius: var(--radius-lg);
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
-}
-
-.scan-record-left {
-  display: flex;
-  align-items: center;
+.scan-records-section,
+.scan-record-list {
+  display: grid;
   gap: var(--space-3);
 }
 
-.scan-record-icon {
-  inline-size: 38px;
-  block-size: 38px;
-  border-radius: var(--radius-md);
-  background: var(--tint-green-bg);
-  color: var(--tint-green-fg);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
+.scan-record-date {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-footnote);
+  font-weight: 650;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.scan-record-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.scan-record-entries,
+.scan-record-empty {
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-solid);
+}
+
+.scan-record-entries {
+  list-style: none;
+  padding: 0 var(--space-3);
+}
+
+.scan-record-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'title quantity' 'time quantity';
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.scan-record-row + .scan-record-row {
+  border-block-start: 1px solid var(--color-border);
 }
 
 .scan-record-title {
+  grid-area: title;
   font-size: var(--fs-subheadline);
   font-weight: 700;
   color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
-.scan-record-meta {
-  font-size: 11px;
+.scan-record-time {
+  grid-area: time;
   color: var(--color-text-muted);
+  font-size: var(--fs-footnote);
+  font-variant-numeric: tabular-nums;
 }
 
-.scan-record-badge {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--tone-ok-fg);
-  background: var(--tone-ok-bg);
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--tone-ok-border);
+.scan-record-quantity {
+  grid-area: quantity;
+  color: var(--color-text);
+  font-size: var(--fs-footnote);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .scan-record-empty {
-  background: var(--color-surface);
-  border: 1.5px dashed var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-3);
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-}
-
-.scan-record-empty-icon {
-  inline-size: 38px;
-  block-size: 38px;
-  border-radius: var(--radius-full);
-  background: var(--color-surface-muted, #f1f5f9);
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3);
   color: var(--color-text-muted);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.scan-record-empty-icon svg {
-  inline-size: 20px;
-  block-size: 20px;
-}
-
-.scan-record-empty-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.scan-record-empty-title {
   font-size: var(--fs-subheadline);
-  font-weight: 700;
-  color: var(--color-text);
 }
-
-.scan-record-empty-desc {
-  font-size: 11px;
-  color: var(--color-text-muted);
-  line-height: 1.4;
-}
-
 
 /* 深色主题适配与无障碍动效支持 */
 [data-theme='dark'] .scan-workbench {
@@ -450,8 +415,7 @@
 }
 
 [data-theme='dark'] .scan-banner-card,
-[data-theme='dark'] .scan-quick-card,
-[data-theme='dark'] .scan-record-card {
+[data-theme='dark'] .scan-quick-card {
   background: var(--color-surface);
   border-color: var(--color-border);
 }

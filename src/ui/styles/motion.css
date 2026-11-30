@@ -1,6 +1,4 @@
-/* ============ 页面级连续动效 ============
-   主 Tab 与子页共用同一套“纸张翻页”：旧页退场与新页入场同时发生，
-   背景和页面外的弹层不重置，避免白屏硬切。 */
+/* 进入子页与返回沿相反方向移动，前后两页保持不透明。 */
 
 /* 页面在转场时会完整滑出根容器之外，根容器负责裁掉多出来的部分，避免横向滚动。 */
 #app {
@@ -15,6 +13,7 @@
   block-size: 100%;
   min-block-size: 100dvh;
   overflow: hidden;
+  background: var(--color-bg);
   transform-origin: 50% 0;
   backface-visibility: hidden;
 }
@@ -23,12 +22,6 @@
 .tab-keepalive-subpage[data-motion-layer='under'] {
   z-index: 1;
   pointer-events: none;
-}
-
-/* 旧页退场时它的底栏不再和新页底栏重叠，避免两套 Tab 同时在屏幕上可点。 */
-.tab-keepalive-container[data-motion-layer='under'] .tabbar,
-.tab-keepalive-subpage[data-motion-layer='under'] .tabbar {
-  visibility: hidden;
 }
 
 .tab-keepalive-container[data-motion-layer='over'],
@@ -42,6 +35,11 @@
   inset-block: 0;
   inset-inline: 0;
   z-index: 3;
+}
+
+.tab-keepalive-subpage[data-route-staged] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -108,6 +108,7 @@ export function openMedOnboardWizard(
     // 误点遮罩/误按系统返回不应丢弃已拍照片；收尾走"跳过拍照/认完了"。
     dismissOnOverlay: false,
     dismissOnEscape: false,
+    onBack: () => { if (!busy) finish(); },
     initialFocus: sheet,
     onClose: () => {
       activeWizards.delete(dispose);

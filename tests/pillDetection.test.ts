@@ -228,6 +228,26 @@ describe('pill detection 3.0 — background & contrast', () => {
     expectCenters(result.points, centers, 5);
   });
 
+  it('recovers pale pills in a mixed scene without counting broad glare or frame edges', () => {
+    const width = 280;
+    const height = 200;
+    const buffer = createImage(width, height, [226, 226, 226]);
+    const pale = [{ x: 70, y: 55 }, { x: 155, y: 70 }];
+    const colored = [{ x: 70, y: 125 }, { x: 130, y: 125 }];
+    drawEllipse(buffer, width, height, 238, 141, 34, 24, [255, 255, 255], { softness: 28 });
+    drawRect(buffer, width, height, 275, 0, 5, 200, [26, 26, 26]);
+    for (const center of pale) {
+      drawEllipse(buffer, width, height, center.x, center.y, 10, 10, [245, 245, 245], { softness: 2 });
+    }
+    for (const center of colored) {
+      drawEllipse(buffer, width, height, center.x, center.y, 10, 10, [85, 115, 160]);
+    }
+
+    const result = detect(buffer, width, height);
+    expect(result.points).toHaveLength(pale.length + colored.length);
+    expectCenters(result.points, [...pale, ...colored]);
+  });
+
   it('fills specular holes inside white pills', () => {
     const width = 200;
     const height = 150;

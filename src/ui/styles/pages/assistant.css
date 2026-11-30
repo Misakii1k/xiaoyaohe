@@ -37,20 +37,20 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   position: fixed;
   z-index: 129;
   inset: 0;
-  /* 轻遮罩：只压暗一点点，让玻璃面板有内容可透 */
+  /* 淡化底下的页面，保留打开助手前的位置提示。 */
   background: color-mix(in srgb, var(--scrim) 55%, transparent);
   opacity: 0;
   visibility: hidden;
   /* 关闭态彻底退出命中测试，避免全屏遮罩静默拦截点击 */
   pointer-events: none;
-  transition: opacity 160ms var(--ease-exit), visibility 0s 160ms;
+  transition: opacity var(--ai-panel-out) var(--ai-panel-exit), visibility 0s var(--ai-panel-out);
 }
 
 .ai-root.is-open .ai-panel-backdrop {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: opacity 220ms var(--ease-out);
+  transition: opacity 220ms var(--ai-panel-ease);
 }
 
 /* 助手 Markdown 渲染面：沿用墨绿主色体系，覆盖 tokens.css 里残留的蓝紫色值。
@@ -66,8 +66,21 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   --color-table-header-bg: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface-solid));
   --color-table-border: var(--color-border);
   --color-table-row-alt: color-mix(in srgb, var(--color-surface-muted) 50%, var(--color-surface-solid));
-  /* 键盘遮挡量：由 AiAssistant.ts 依据 visualViewport 写入；Android adjustResize 下恒为 0 */
   --ai-kb: 0px;
+  --ai-bottom-safe: var(--safe-bottom);
+  --ai-panel-in: 355ms;
+  --ai-panel-out: 205ms;
+  --ai-panel-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ai-panel-exit: cubic-bezier(0.55, 0, 1, 0.45);
+}
+.ai-root.is-keyboard {
+  --ai-bottom-safe: 0px;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .ai-root {
+    --ai-panel-ease: linear(0, 0.0457, 0.1475, 0.2693, 0.3914, 0.5036, 0.6015, 0.684, 0.752, 0.807, 0.8508, 0.8854, 0.9124, 0.9333, 0.9495, 0.9618, 0.9713, 0.9784, 0.9838, 0.9879, 0.991, 0.9933, 1);
+  }
 }
 
 :root[data-theme='dark'] .ai-root {
@@ -87,10 +100,10 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   position: fixed;
   z-index: 130;
   inset-inline: max(10px, var(--safe-left)) max(10px, var(--safe-right));
-  inset-block-end: calc(10px + var(--safe-bottom) + var(--ai-kb));
+  inset-block-end: calc(10px + var(--ai-bottom-safe) + var(--ai-kb));
   display: flex;
   flex-direction: column;
-  max-block-size: min(calc(86dvh - var(--ai-kb)), 720px);
+  max-block-size: min(86dvh, calc(100dvh - var(--ai-kb) - var(--safe-top) - var(--ai-bottom-safe) - 20px), 720px);
   overflow: hidden;
   margin-inline: auto;
   max-inline-size: 560px;
@@ -99,9 +112,11 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-lg);
   visibility: hidden;
-  transform: translate3d(0, calc(100% + 32px), 0);
-  will-change: transform;
-  transition: transform 210ms var(--ease-exit), visibility 0s 210ms;
+  transform: translateY(calc(100% + var(--ai-kb) + 32px));
+  pointer-events: none;
+  transition:
+    transform var(--ai-panel-out) var(--ai-panel-exit),
+    visibility 0s var(--ai-panel-out);
 }
 
 :root[data-theme='dark'] .ai-panel {
@@ -112,13 +127,14 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 .ai-root.is-open .ai-panel {
   visibility: visible;
-  transform: translate3d(0, 0, 0);
-  transition: transform 320ms var(--spring-glide);
+  transform: translateY(0);
+  pointer-events: auto;
+  transition: transform var(--ai-panel-in) var(--ai-panel-ease);
 }
 
 /* 全屏形态：铺满整个视口，常用于长对话或看卡片 */
 .ai-panel.is-fullscreen {
-  inset: 0;
+  inset: 0 0 var(--ai-kb);
   inline-size: 100%;
   max-inline-size: 100%;
   max-block-size: none;
@@ -204,14 +220,6 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   font-size: var(--fs-headline);
   font-weight: 700;
   line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ai-panel-subtitle {
-  margin: 2px 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-caption-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -421,14 +429,11 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   flex-direction: column;
   gap: var(--space-4);
   flex: 1 1 auto;
-  min-block-size: 220px;
+  min-block-size: 0;
   overflow-y: auto;
   padding: var(--space-4) var(--space-4) var(--space-5);
   overscroll-behavior: contain;
-  /* 环境光晕：两团静态青绿光，呼应 hero 渐变；不做动画，遵守性能铁律 */
-  background:
-    radial-gradient(at 12% 0%, color-mix(in srgb, var(--color-primary) 13%, transparent) 0px, transparent 46%),
-    radial-gradient(at 92% 18%, color-mix(in srgb, var(--color-accent-mint) 11%, transparent) 0px, transparent 42%);
+  background: var(--color-surface-muted);
   /* 不用 smooth：流式输出时频繁追底会被平滑滚动拖成追不上的抖动 */
   scroll-behavior: auto;
 }
@@ -501,24 +506,16 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 .ai-msg-avatar.is-fallback { color: var(--color-primary); }
 .ai-msg-avatar.is-fallback svg { inline-size: 14px; block-size: 14px; }
 
-.ai-msg-body {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  display: flex;
+.ai-msg.is-bot.has-cards {
   flex-direction: column;
-  gap: var(--space-2);
+  align-items: stretch;
+  gap: var(--space-3);
 }
 
-/* 结构化卡片全宽内嵌在助手气泡内部下方，实色微质感与气泡形成清晰层级，杜绝左右并排挤压 */
 .ai-cards {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--space-3);
-  inline-size: 100%;
-  max-inline-size: 100%;
-  align-self: stretch;
-  margin-block-start: var(--space-3);
-  box-sizing: border-box;
+  min-inline-size: 0;
 }
 
 .ai-card-slot {
@@ -962,7 +959,6 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   position: relative;
   overflow: hidden;
   padding: 14px 16px;
-  border-inline-start-width: 1px;
 }
 
 .ai-card-heading {
@@ -982,33 +978,6 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   font-size: var(--fs-subheadline);
   font-weight: 700;
   line-height: 1.3;
-}
-
-.ai-card-head-jump {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  inline-size: 28px;
-  block-size: 28px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-  cursor: pointer;
-  transition: transform var(--duration-fast) ease, color var(--duration-fast) ease;
-}
-
-.ai-card-head-jump:hover {
-  color: var(--color-primary);
-}
-
-.ai-card-head-jump:active {
-  transform: scale(0.92);
-}
-
-.ai-card-head-jump svg {
-  inline-size: 14px;
-  block-size: 14px;
 }
 
 .ai-card-icon,
@@ -1047,6 +1016,8 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 /* 标签徽章防折行守则 */
 .ai-card-badge {
+  display: inline-block;
+  margin-block-start: var(--space-1);
   flex: 0 0 auto;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
@@ -1256,40 +1227,32 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 .ai-card-item-copy strong {
   display: block;
-  overflow: hidden;
-  font-size: var(--fs-footnote);
+  font-size: var(--fs-subheadline);
   font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .ai-card-item-copy span {
   display: block;
   margin-block-start: 2px;
-  overflow: hidden;
   color: var(--color-text-muted);
-  font-size: var(--fs-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--fs-footnote);
+  line-height: 1.4;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.ai-card-item-copy .ai-card-item-value {
+  font-variant-numeric: tabular-nums;
 }
 
 .ai-card-item-meta {
   display: flex;
-  min-inline-size: 0;
-  flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
 }
 
 .ai-card-item-meta:empty { display: none; }
-
-.ai-card-item-value {
-  white-space: nowrap !important;
-  flex-shrink: 0 !important;
-  min-width: max-content !important;
-  color: var(--color-text-muted);
-  font-size: var(--fs-caption);
-}
 
 /* 状态胶囊严格防折行守则 */
 .ai-card-item-status {
@@ -1342,11 +1305,11 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 /* 用药安排卡：针对「待服」药物条目直接提供原位微型「已服」打卡操作 */
 .ai-item-take-btn {
   flex: 0 0 auto;
-  min-block-size: 28px;
+  min-block-size: var(--tap);
   padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+  border: 1px solid var(--color-primary);
   border-radius: var(--radius-full);
-  background: var(--color-primary-soft);
+  background: var(--color-surface-solid);
   color: var(--color-primary);
   font-size: 12px;
   font-weight: 600;
@@ -1603,8 +1566,9 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 .ai-quick-chip:active { transform: scale(0.96); }
 
-/* 输入区：悬浮玻璃胶囊，脱离面板底边（第二处也是最后一处 backdrop-filter） */
+/* 输入区保持可见，聊天记录负责吸收面板高度变化。 */
 .ai-composer {
+  flex: 0 0 auto;
   display: grid;
   gap: var(--space-2);
   padding:
@@ -1613,9 +1577,6 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
     var(--space-2)
     max(var(--space-3), var(--safe-left));
 }
-
-/* 键盘弹起时系统手势条被键盘盖住，不再重复垫底部安全区 */
-.ai-root.is-keyboard .ai-composer { padding-block-end: var(--space-2); }
 
 .ai-attach-preview:not([hidden]) {
   display: flex;
@@ -1680,7 +1641,7 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 .ai-attach-sheet-actions .ui-button { inline-size: 100%; }
 
 /* 全屏形态贴回屏幕底边，输入区重新垫安全区 */
-.ai-panel.is-fullscreen .ai-composer { padding-block-end: calc(var(--space-2) + var(--safe-bottom)); }
+.ai-panel.is-fullscreen .ai-composer { padding-block-end: calc(var(--space-2) + var(--ai-bottom-safe)); }
 
 /* 实色胶囊输入条：现代实色微质感 */
 .ai-input-row {
@@ -1692,11 +1653,10 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   background: var(--color-surface-solid);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-md);
+  transition: border-color 160ms var(--ease-out);
 }
-:root[data-theme='dark'] .ai-input-row {
-  background: var(--color-surface-solid);
-  border-color: var(--color-border);
-  box-shadow: var(--shadow-md);
+.ai-input-row:focus-within {
+  border-color: color-mix(in srgb, var(--color-primary) 60%, var(--color-border));
 }
 
 .ai-tool-btn {
@@ -1887,23 +1847,23 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
   .ai-panel {
     inset-inline: auto max(var(--space-6), var(--safe-right));
-    inset-block-end: calc(var(--space-6) + var(--safe-bottom));
-    inline-size: 420px;
-    max-block-size: min(72dvh, 680px);
+    inset-block-end: calc(var(--space-6) + var(--ai-bottom-safe) + var(--ai-kb));
+    inline-size: 480px;
+    max-block-size: min(72dvh, calc(100dvh - var(--ai-kb) - var(--safe-top) - var(--ai-bottom-safe) - var(--space-6)), 680px);
     border-radius: var(--radius-xl);
     transform: translate3d(0, 16px, 0) scale(0.97);
     opacity: 0;
-    transition: transform 180ms var(--ease-exit), opacity 180ms var(--ease-exit), visibility 0s 180ms;
+    transition: transform var(--ai-panel-out) var(--ai-panel-exit), opacity var(--ai-panel-out) var(--ai-panel-exit), visibility 0s var(--ai-panel-out);
   }
 
   .ai-root.is-open .ai-panel {
     transform: translate3d(0, 0, 0) scale(1);
     opacity: 1;
-    transition: transform 280ms var(--spring-glide), opacity 220ms var(--ease-out);
+    transition: transform 280ms var(--ai-panel-ease), opacity 220ms var(--ease-out);
   }
 
   .ai-panel.is-fullscreen {
-    inset: 0;
+    inset: 0 0 var(--ai-kb);
     inline-size: 100%;
     max-inline-size: 100%;
     max-block-size: 100dvh;
@@ -1913,10 +1873,10 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ai-launcher, .ai-panel, .ai-panel-backdrop { transition-duration: 0.01ms; }
+  .ai-launcher, .ai-panel-backdrop, .ai-root.is-open .ai-panel-backdrop { transition: none; }
   .ai-dots i { animation: none; opacity: 0.7; }
   .ai-caret { animation: none; opacity: 0.5; }
-  .ai-hero-img img { animation: none; }
+  .ai-panel, .ai-root.is-open .ai-panel { transform: none; transition: none; }
 }
 
 /* 减弱透明度 / 低端机降级：玻璃退化为近实色，摘掉模糊 */

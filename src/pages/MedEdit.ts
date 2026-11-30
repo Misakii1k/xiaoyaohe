@@ -38,7 +38,8 @@ import {
   type LocalDate,
 } from '../db/schema';
 import { el, renderPage, toast, confirmDialog, icon, field, type IconName } from '../ui/components';
-import { navigate } from '../router';
+import { registerBackDismiss } from '../ui/backDismiss';
+import { goBack, navigate } from '../router';
 import {
   identifyByBlob,
   identifyInventoryByBlob,
@@ -799,7 +800,7 @@ export async function renderMedEditPage(
     } as any);
     backBtn.append(icon('arrow-left'));
     backBtn.onclick = () => {
-      navigate('/meds');
+      if (!backToPreviousStep()) goBack('/meds');
     };
 
     renderPage({
@@ -814,7 +815,14 @@ export async function renderMedEditPage(
 
   if (!isActive()) return cleanup;
   renderCurrentView();
+  cleanups.push(registerBackDismiss(backToPreviousStep));
   return cleanup;
+
+  function backToPreviousStep(): boolean {
+    if (!isActive() || currentStep === 1) return false;
+    goToStep(currentStep === 3 ? 2 : 1, 'prev');
+    return true;
+  }
 
   function buildBoxPhotoBlock(): HTMLElement {
     photoStudio = buildBoxPhotoStudio({

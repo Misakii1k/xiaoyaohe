@@ -7,6 +7,10 @@ import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.medbox.app.lansync.ApkDistributionPlugin;
 import com.medbox.app.lansync.LanSyncPlugin;
@@ -33,11 +37,38 @@ public class MainActivity extends BridgeActivity {
             // 适度限制缓存，避免旧缓存资源把磁盘和内存撑爆
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
             installInsetsBridge(webView);
+            installBackNavigation(webView);
             ApkDistributionPlugin.autoPruneStorageOnStartup(this, webView);
         } catch (Throwable ignored) {
             /* 原生桥未就绪时不要崩 */
         }
         startKeepAlive();
+    }
+
+    private void installBackNavigation(WebView webView) {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            private boolean waitingForWebView;
+
+            @Override
+            public void handleOnBackPressed() {
+                WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(webView);
+                if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
+                    WindowCompat.getInsetsController(getWindow(), webView).hide(WindowInsetsCompat.Type.ime());
+                    return;
+                }
+                if (waitingForWebView) return;
+                waitingForWebView = true;
+                webView.evaluateJavascript(
+                    "!window.dispatchEvent(new Event('medbox:system-back',{cancelable:true}))",
+                    handled -> {
+                        waitingForWebView = false;
+                        if (!"true".equals(handled) && !isFinishing() && !isDestroyed()) {
+                            moveTaskToBack(true);
+                        }
+                    }
+                );
+            }
+        });
     }
 
     /**

@@ -154,10 +154,9 @@ describe('assistant structured content', () => {
     expect(card.className).toContain('ai-content-card');
     expect(card.className).toContain('is-medication');
 
-    // Header jump button
-    const headJump = card.querySelector<HTMLButtonElement>('.ai-card-head-jump');
-    expect(headJump).toBeDefined();
-    headJump?.click();
+    const detailAction = card.querySelector<HTMLButtonElement>('.ai-card-action-btn');
+    expect(detailAction?.textContent).toContain('查看今日用药');
+    detailAction?.click();
     expect(onNavigate).toHaveBeenCalledWith('/today');
 
     // Pending item has in-place take button
