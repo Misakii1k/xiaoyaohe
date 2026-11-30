@@ -1,6 +1,35 @@
 # GPT/Codex Handoff
 
 Tool: GPT/Codex
+Branch: `workspace/gpt`
+Updated: 2026-11-30
+Status: 本地改动已提交，浏览器回归通过
+Latest implementation commit: `c378d02`
+
+## 本轮改动
+
+- Android 系统返回按键盘、弹层、向导步骤和页面栈处理。首页再返回时退到后台。旧链接会跳到当前地址。
+- 次级页面准备好后再接替上一页，返回时反向滑动。底部一级导航维持即时切换，支持减少动态效果。
+- 历史分药覆盖全部本机记录，按日期倒序，每次展开五天。用药日历保留日期切换时的位置，分开展示历史计划与实际打卡。
+- 数药片增加低对比度候选复核，按大小、轮廓和阴影筛选。本机两张既有手机实拍从 8/8、7/9 变为 8/8、9/9，逐个检查标点。
+- AI 卡片单独占满对话宽度，药名和剂量可换行，保留原地打卡与撤销。点入口时同步请求键盘，输入区跟随可见区域。
+- 库存概览根据缺货、待补充、临期、过期和未录入显示标题和图标。补库存后从数据库重新读取。
+
+## 验证
+
+- TypeScript 检查、Vite 生产构建、Android Debug Java 编译通过。全量 Vitest 766 项通过，随后对路由与助手重新跑了 32 项单测。
+- 四种视口验收了 AI 助手、系统返回、分药与用药历史、库存、药片清点、子页转场和全屏布局。各专项修正后通过。
+- 图像证据保存在忽略目录 output、test-results/pill-accuracy、test-results/page-motion。oil-motion-effect 已安装到用户的 Codex skills 目录。
+
+## 待验证
+
+- 当时无 Android 设备或模拟器可用。已用浏览器模拟键盘遮挡，真机输入法和返回手势时序待验证。
+- 基线为 origin/main 的 d7ada59，版本为 1.3.2。当前交付在 workspace/gpt。本轮未推送或发布。
+
+---
+## 之前的工作记录
+
+Tool: GPT/Codex
 Branch: `feature/ui-plan-b`
 Updated: 2026-09-18
 Status: Plan B「清爽秩序」收尾与验收完成 —— 门禁全绿、工作区干净、验收结论 PASS
