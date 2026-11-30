@@ -3,8 +3,15 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-11-30
-Status: 本地改动已提交，浏览器回归通过
+Status: v1.3.3 正式包及发布门禁通过
 Latest implementation commit: `c378d02`
+
+## Release v1.3.3 (versionCode 95, workspace/gpt)
+
+- 系统返回按键盘、弹层、向导步骤和页面历史处理。子页面双向滑动，AI 助手卡片使用完整对话宽度，输入区跟随键盘。
+- 分药历史按日期归组，用药日历保留历史计划和实际打卡时间。库存概览展示缺货、待补充、临期、过期和未录入状态。数药片增加低对比度复核。
+- TypeScript、766 项 Vitest、212 项 Playwright 用例和两轮 Android 正式包构建通过。核对 121 个内嵌资源，正式包签名证书与 v1.3.2 相同。
+- APK 为 21,023,660 字节，较上一版增加 532 字节。网页更新包为 8,392,414 字节。使用新的系统返回行为需要下载安装完整包。
 
 ## 本轮改动
 
@@ -24,7 +31,7 @@ Latest implementation commit: `c378d02`
 ## 待验证
 
 - 当时无 Android 设备或模拟器可用。已用浏览器模拟键盘遮挡，真机输入法和返回手势时序待验证。
-- 基线为 origin/main 的 d7ada59，版本为 1.3.2。当前交付在 workspace/gpt。本轮未推送或发布。
+- 发布由 workspace/gpt 提交，经 main 部署，正式版本 v1.3.3。
 
 ---
 ## 之前的工作记录

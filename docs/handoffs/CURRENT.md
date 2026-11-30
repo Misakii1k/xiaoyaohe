@@ -1,9 +1,16 @@
 # Current Integration State
 
-Updated: 2026-11-29
-Integration branch: `main` (同步自 `workspace/claude`)
-Product version: `1.3.2` (versionCode 94)
-Latest integration commit: 待 `release:publish` 生成 — `workspace/claude` 修复 Pages 泛路由参数数组导致的转发 500 — v1.3.2 (versionCode 94)
+Updated: 2026-11-30
+Integration branch: main (同步自 workspace/gpt)
+Product version: 1.3.3 (versionCode 95)
+Latest integration tag: v1.3.3
+
+## Release v1.3.3 (versionCode 95, workspace/gpt)
+
+- 系统返回按键盘、弹层、向导步骤和页面历史处理。子页面双向滑动，AI 助手卡片使用完整对话宽度，输入区跟随键盘。
+- 分药历史按日期归组，用药日历保留历史计划和实际打卡时间。库存概览展示缺货、待补充、临期、过期和未录入状态。数药片增加低对比度复核。
+- TypeScript、766 项 Vitest、212 项 Playwright 用例和两轮 Android 正式包构建通过。核对 121 个内嵌资源，正式包签名证书与 v1.3.2 相同。
+- APK 为 21,023,660 字节，较上一版增加 532 字节。网页更新包为 8,392,414 字节。使用新的系统返回行为需要下载安装完整包。
 
 ## Release v1.3.2 (versionCode 94, workspace/claude)
 
