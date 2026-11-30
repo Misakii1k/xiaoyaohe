@@ -1,14 +1,12 @@
-/* 图 1 微拟物 + 图 2 水凝玻璃高透卡片 */
+/* 实色微质感卡片（已下线液态玻璃模糊，适配安卓 WebView 高帧率） */
 .card,
 .slot-card {
   position: relative;
   border: 1px solid var(--color-border-glass);
   border-radius: var(--radius-xl);
-  background: var(--color-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--color-surface-solid);
   box-shadow: var(--shadow-sm);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform var(--spring-snap-duration) var(--spring-snap), box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .card::before { display: none; }
@@ -48,7 +46,7 @@
   box-shadow: 0 6px 16px rgba(35, 106, 85, 0.22);
   font-size: var(--fs-body);
   font-weight: 600;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform var(--duration-press) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .btn::before { display: none; }
@@ -169,7 +167,7 @@
   border-radius: var(--radius-full);
   background: var(--color-surface);
   color: var(--color-text-muted);
-  transition: transform 180ms ease;
+  transition: transform var(--spring-snap-duration) var(--spring-snap), color var(--duration-fast) var(--ease-out);
 }
 .ui-accordion-chevron svg { inline-size: 16px; block-size: 16px; }
 .ui-accordion[open] .ui-accordion-chevron { transform: rotate(90deg); color: var(--color-primary); }
@@ -204,8 +202,9 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
-.ui-picker-trigger:active { background: var(--color-surface-muted); }
+.ui-picker-trigger:active { background: var(--color-surface-muted); transform: scale(0.985); }
 .ui-picker-value-text {
   min-inline-size: 0;
   flex: 1 1 auto;
@@ -302,7 +301,9 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
+.ui-picker-option:active { transform: scale(0.985); }
 .ui-picker-option.is-selected {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
@@ -334,10 +335,10 @@
   max-block-size: min(80dvh, 720px);
   overflow: auto;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background: var(--color-surface);
+  background: var(--color-surface-solid);
   padding: var(--space-5);
   box-shadow: var(--shadow-lg);
-  animation: sheetSlideUp 0.38s var(--ease-out) forwards;
+  animation: sheetSlideUp 340ms var(--spring-glide) forwards;
   transform-origin: bottom center;
 }
 .bottom-sheet::before {
@@ -361,7 +362,7 @@
     inline-size: 100%;
     max-inline-size: 560px;
     border-radius: var(--radius-xl);
-    animation: dialogSpringIn 0.36s var(--ease-spring) forwards;
+    animation: dialogSpringIn 280ms var(--spring-glide) forwards;
     transform-origin: center center;
   }
 }
@@ -377,10 +378,10 @@
   opacity: 0;
   pointer-events: none;
   transition:
-    transform var(--duration-normal) var(--ease-smooth),
-    inline-size var(--duration-normal) var(--ease-smooth),
-    block-size var(--duration-normal) var(--ease-smooth),
-    opacity var(--duration-fast) linear;
+    transform var(--spring-snap-duration) var(--spring-snap),
+    inline-size var(--spring-snap-duration) var(--spring-snap),
+    block-size var(--spring-snap-duration) var(--spring-snap),
+    opacity var(--duration-fast) var(--ease-out);
 }
 .ui-segmented-indicator.is-instant { transition: none; }
 .ui-segmented-control button {
@@ -878,7 +879,12 @@ a:active,
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.18s ease;
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .ui-filter-chip:active {
@@ -993,13 +999,13 @@ a:active,
    `.bottom-sheet-overlay:has(.med-wizard-host)` 的特异性更高，所以这里用 !important 兜底。 */
 .bottom-sheet-overlay.is-leaving,
 .overlay.is-leaving {
-  animation: overlayFadeOut 0.28s ease forwards !important;
+  animation: overlayFadeOut 160ms var(--ease-exit) forwards !important;
 }
 .bottom-sheet-overlay.is-leaving .bottom-sheet {
-  animation: sheetSlideDown 0.3s var(--ease-exit) forwards !important;
+  animation: sheetSlideDown 210ms var(--ease-exit) forwards !important;
 }
 .overlay.is-leaving > * {
-  animation: dialogFadeOut 0.2s ease forwards !important;
+  animation: dialogFadeOut 170ms var(--ease-exit) forwards !important;
 }
 .bottom-sheet-overlay.is-leaving .bottom-sheet *,
 .overlay.is-leaving > * * {
@@ -1008,7 +1014,7 @@ a:active,
 }
 @media (min-width: 768px) {
   .bottom-sheet-overlay.is-leaving .bottom-sheet {
-    animation: dialogFadeOut 0.2s ease forwards !important;
+    animation: dialogFadeOut 170ms var(--ease-exit) forwards !important;
   }
 }
 
@@ -1017,25 +1023,23 @@ a:active,
 }
 
 @keyframes sheetSlideDown {
-  to { transform: translateY(100%); }
+  to { transform: translate3d(0, 100%, 0); }
 }
 
 @keyframes dialogFadeOut {
   to {
     opacity: 0;
-    transform: scale(0.97);
+    transform: translate3d(0, 6px, 0) scale(0.96);
   }
 }
 
-/* 全局居中弹窗 Dialog */
+/* 全局居中弹窗 Dialog（实色暗遮罩，移除高开销背景模糊） */
 .overlay {
-  animation: overlayFadeIn var(--duration-fast) var(--ease-smooth) forwards;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  animation: overlayFadeIn 180ms var(--ease-out) forwards;
 }
 
 .overlay > * {
-  animation: dialogSpringIn 0.36s var(--ease-spring) forwards;
+  animation: dialogSpringIn 280ms var(--spring-glide) forwards;
   transform-origin: center center;
 }
 
@@ -1063,21 +1067,21 @@ a:active,
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.18);
   pointer-events: none;
   opacity: 0;
-  transform: translateY(12px) scale(0.98);
-  transition: opacity 240ms ease, transform 320ms var(--ease-spring);
+  transform: translate3d(0, 10px, 0) scale(0.97);
+  transition: opacity 200ms var(--ease-out), transform var(--spring-snap-duration) var(--spring-snap);
   box-sizing: border-box;
   overflow: hidden;
 }
 
 .toast.show {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 .toast.hide {
   opacity: 0;
-  transform: translateY(4px) scale(0.98);
-  transition: opacity 200ms ease, transform 240ms var(--ease-exit);
+  transform: translate3d(0, 4px, 0) scale(0.97);
+  transition: opacity 150ms var(--ease-exit), transform 170ms var(--ease-exit);
 }
 
 .toast:has(.toast-action-btn) {
@@ -1131,7 +1135,7 @@ a:active,
 .medication-list-row,
 .inventory-row,
 .today-medication-row {
-  transition: transform 0.36s var(--ease-spring), box-shadow var(--duration-fast) ease, background var(--duration-fast) ease;
+  transition: transform var(--duration-press) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
 
 .medication-list-row:active,
@@ -1352,19 +1356,19 @@ a:active,
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  animation: overlayFadeIn 0.24s ease forwards;
+  animation: overlayFadeIn 200ms var(--ease-out) forwards;
 }
 
 .take-med-overlay.closing {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.22s ease;
+  transition: opacity 170ms var(--ease-exit);
 }
 
 .take-med-overlay.closing .take-med-sheet {
   animation: none;
   transform: translate3d(0, 100%, 0);
-  transition: transform 0.22s var(--ease-exit);
+  transition: transform 200ms var(--ease-exit);
 }
 
 .take-med-sheet {
@@ -1378,7 +1382,7 @@ a:active,
   max-block-size: min(88dvh, 680px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: sheetSlideUp 0.34s var(--ease-out) forwards;
+  animation: sheetSlideUp 320ms var(--spring-glide) forwards;
   box-shadow: var(--shadow-lg);
 }
 

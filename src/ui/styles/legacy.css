@@ -180,8 +180,6 @@ body {
   height: calc(56px + var(--safe-top));
   padding: var(--safe-top) 8px 0;
   background: var(--glass-thin);
-  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
   border-bottom: 0.5px solid var(--separator);
   animation: none;
 }
@@ -215,8 +213,6 @@ h1[tabindex='-1']:focus,
   align-items: center;
   justify-content: center;
   background: var(--glass-thin);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   border: 0.5px solid var(--glass-border);
   color: var(--label-primary);
   cursor: pointer;
@@ -304,8 +300,6 @@ h1[tabindex='-1']:focus,
 .card {
   position: relative;
   background: var(--glass-regular);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   border-radius: var(--radius-lg);
   border: 0.5px solid var(--glass-border);
   padding: 20px;
@@ -451,8 +445,6 @@ h1[tabindex='-1']:focus,
 /* Tonal 玻璃按钮（次级动作） */
 .btn.tonal {
   background: var(--glass-regular);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   color: var(--brand-deep);
   border: 0.5px solid var(--glass-border);
   box-shadow: var(--shadow-sm), var(--glass-highlight);
@@ -516,8 +508,6 @@ h1[tabindex='-1']:focus,
 /* Elevated 玻璃按钮 */
 .btn.elevated {
   background: var(--glass-thick);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   color: var(--brand-deep);
   box-shadow: var(--shadow-md), var(--glass-highlight);
   border: 0.5px solid var(--glass-border);
@@ -635,8 +625,6 @@ select {
   border: 0.5px solid var(--glass-border);
   border-radius: var(--radius-md);
   background: var(--glass-thin);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   color: var(--label-primary);
   transition: border-color var(--dur-fast) var(--ease-out),
     background var(--dur-fast) var(--ease-out),
@@ -758,8 +746,6 @@ textarea {
   border-radius: var(--radius-full);
   border: 0.5px solid var(--glass-border);
   background: var(--glass-thin);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   color: var(--label-secondary);
   cursor: pointer;
   overflow: hidden;
@@ -818,10 +804,8 @@ textarea {
   flex-shrink: 0;
   min-width: max-content;
   border: 0.5px solid rgba(255, 255, 255, 0.45);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
   box-shadow: var(--glass-highlight);
-  animation: slot-tag-pop 360ms ease backwards;
+  animation: slot-tag-pop 280ms var(--spring-pop) backwards;
 }
 @keyframes slot-tag-pop {
   from { opacity: 0; }
@@ -847,8 +831,6 @@ textarea {
   font-weight: 700;
   font-size: var(--fs-footnote);
   border: 0.5px solid var(--tone-warn-border);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 /* ---- 已服胶囊 ---- */
@@ -1075,8 +1057,6 @@ textarea {
   max-width: min(calc(100% - 32px), 480px);
   bottom: calc(76px + var(--safe-bottom));
   background: rgba(22, 23, 28, 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   color: #ffffff !important;
   padding: 10px 20px;
   border-radius: var(--radius-full);
@@ -1138,8 +1118,6 @@ textarea {
   height: 84px;
   border-radius: 50%;
   background: var(--glass-regular);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   border: 0.5px solid var(--glass-border);
   display: inline-flex;
   align-items: center;
@@ -1221,8 +1199,6 @@ textarea {
   font-size: var(--fs-subheadline);
   line-height: 1.45;
   border: 0.5px solid var(--glass-border);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
   box-shadow: var(--glass-highlight);
 }
 .banner svg {
@@ -1257,8 +1233,6 @@ textarea {
   position: fixed;
   inset: 0;
   background: var(--scrim);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1274,8 +1248,6 @@ textarea {
   padding: 28px;
   box-shadow: var(--shadow-xl), var(--glass-highlight-strong);
   background: var(--glass-thick);
-  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
   border: 0.5px solid var(--glass-border-strong);
   animation: dialog-in 360ms var(--ease-spring);
 }
@@ -1336,8 +1308,6 @@ textarea {
 .slot-card {
   position: relative;
   background: var(--glass-regular);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   border: 0.5px solid var(--glass-border);
   border-radius: var(--radius-lg);
   padding: 20px;
@@ -1631,8 +1601,6 @@ textarea {
   border-radius: var(--radius-lg);
   background: var(--glass-thin);
   border: 0.5px solid var(--glass-border);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   box-shadow: var(--shadow-sm), var(--glass-highlight);
 }
 .scan-mode-btn {
@@ -1994,16 +1962,10 @@ textarea {
   filter: blur(40px);
   opacity: 0.65;
   z-index: 0;
-  animation: nlu-aurora 12s linear infinite;
-  animation-play-state: running;
   pointer-events: none;
 }
 .nlu-box.nlu-paused::before {
-  animation-play-state: paused;
-}
-@keyframes nlu-aurora {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  opacity: 0.6;
 }
 .nlu-label,
 .nlu-input,
@@ -2026,8 +1988,6 @@ textarea {
 .nlu-input {
   width: 100%;
   background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border: 0.5px solid var(--glass-border);
   border-radius: var(--radius-md);
   padding: 12px 14px;
@@ -2068,8 +2028,6 @@ textarea {
 /* ============ Settings iOS 折叠面板 ============ */
 .panel {
   background: var(--glass-thick);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   border: 0.5px solid var(--glass-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm), var(--glass-highlight);
@@ -2548,8 +2506,6 @@ textarea {
   background: var(--glass-thin);
   border: 0.5px solid var(--glass-border);
   border-radius: var(--radius-md);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   box-shadow: var(--glass-highlight);
 }
 .med-search-input {
@@ -2765,8 +2721,6 @@ textarea {
   gap: 8px;
   padding: 14px;
   background: var(--glass-thick);
-  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
   border: 0.5px solid var(--glass-border-strong);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl), var(--glass-highlight-strong);

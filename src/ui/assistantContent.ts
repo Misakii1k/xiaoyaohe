@@ -3,6 +3,11 @@ import { marked, type RendererObject, type Tokens } from 'marked';
 import type { AssistantCardBlock, AssistantCardItem, AssistantCardVariant, AssistantContentBlock } from '../ai/assistant';
 import { setOccurrenceAction } from '../db/local';
 import { closeNotificationsByTag } from '../features/notifier';
+import {
+  ASSISTANT_UNDO_CHANGE_EVENT,
+  executeAssistantUndo,
+  getAssistantUndoEntry,
+} from '../ai/assistantUndo';
 import { el, icon, toast, type IconName } from './components';
 import { highlightCode } from './assistantHighlight';
 
@@ -444,6 +449,63 @@ export function renderAssistantBlock(
 
     previewWrap.append(actionBtn);
     card.append(previewWrap);
+  }
+
+  // 3.5. 统一撤销操作（仅本次会话有效；已撤销或过期时不展示失效按钮）
+  if (block.undoId) {
+    const undoId = block.undoId;
+    const entry = getAssistantUndoEntry(undoId);
+    if (entry) {
+      const labelText = block.undoLabel || '撤销本次修改';
+      const undoBtn = el('button', {
+        class: `ai-card-undo-btn${entry.undone ? ' is-undone' : ''}`,
+        type: 'button',
+      }, [
+        icon('retry'),
+        el('span', { text: entry.undone ? '已撤销' : labelText }),
+      ]) as HTMLButtonElement;
+      undoBtn.disabled = entry.undone;
+
+      const markUndone = () => {
+        undoBtn.disabled = true;
+        undoBtn.classList.add('is-undone');
+        const span = undoBtn.querySelector('span');
+        if (span) span.textContent = '已撤销';
+      };
+
+      undoBtn.onclick = async () => {
+        if (undoBtn.disabled) return;
+        undoBtn.disabled = true;
+        const result = await executeAssistantUndo(undoId);
+        if (result.ok) {
+          markUndone();
+          toast(result.message);
+        } else {
+          if (getAssistantUndoEntry(undoId)?.undone) {
+            markUndone();
+          } else {
+            undoBtn.disabled = false;
+          }
+          toast(result.message);
+        }
+      };
+
+      if (typeof window !== 'undefined') {
+        const onUndoEvent = (event: Event) => {
+          if (!undoBtn.isConnected) {
+            window.removeEventListener(ASSISTANT_UNDO_CHANGE_EVENT, onUndoEvent);
+            return;
+          }
+          const detail = (event as CustomEvent<{ id?: string; undone?: boolean }>).detail;
+          if (detail?.id === undoId && detail.undone) {
+            markUndone();
+          }
+        };
+        window.addEventListener(ASSISTANT_UNDO_CHANGE_EVENT, onUndoEvent);
+      }
+
+      card.append(undoBtn);
+    }
   }
 
   // 4. 卡片底部跳转操作

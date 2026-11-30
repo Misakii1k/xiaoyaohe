@@ -55,11 +55,11 @@
   border: none;
   background: transparent;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background-color var(--duration-fast) var(--ease-out), transform var(--duration-press) var(--ease-out);
 }
 
-.settings-page .panel-head:hover,
-.settings-page .panel-head:active { background: #f8fafc; }
+.settings-page .panel-head:hover { background: #f8fafc; }
+.settings-page .panel-head:active { background: var(--color-surface-muted); transform: scale(0.99); }
 [data-theme='dark'] .settings-page .panel-head:hover,
 [data-theme='dark'] .settings-page .panel-head:active { background: var(--color-surface-muted); }
 
@@ -86,7 +86,7 @@
   background: #eff6ff;
   color: #2563eb;
   flex-shrink: 0;
-  transition: transform 0.15s ease;
+  transition: transform var(--duration-press) var(--ease-out);
 }
 
 .settings-page .panel-icon svg {
@@ -151,7 +151,7 @@
 
 .settings-page .panel-chevron {
   color: var(--color-text-muted);
-  transition: transform 0.36s var(--ease-spring), color 0.2s ease;
+  transition: transform var(--spring-snap-duration) var(--spring-snap), color var(--duration-fast) var(--ease-out);
 }
 
 .settings-page .panel.open .panel-chevron {
@@ -162,9 +162,9 @@
 .settings-page .panel-body {
   padding-inline: var(--space-3);
   transition:
-    max-height 0.32s var(--ease-out),
-    opacity 0.32s var(--ease-smooth),
-    padding 0.32s var(--ease-out);
+    max-height 210ms var(--ease-exit),
+    opacity 180ms var(--ease-exit),
+    padding 210ms var(--ease-exit);
 }
 
 .settings-page .panel.open .panel-body {
@@ -172,7 +172,11 @@
   padding: 12px;
   background: color-mix(in srgb, var(--color-surface-muted) 68%, transparent);
   border-block-start: 1px solid var(--color-border);
-  animation: microFadeUp 0.22s var(--ease-smooth);
+  transition:
+    max-height 300ms var(--spring-glide),
+    opacity 220ms var(--ease-out),
+    padding 260ms var(--ease-out);
+  animation: microFadeUp 220ms var(--ease-out);
 }
 
 [data-theme='dark'] .settings-page .panel.open .panel-body {
@@ -435,7 +439,7 @@
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 
 .settings-ringtone-item:hover {
@@ -910,7 +914,7 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
-  transition: all 0.2s ease;
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 .llm-provider-row.is-active {
   border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border));
@@ -1072,7 +1076,7 @@
   font-size: var(--fs-footnote);
   font-weight: 500;
   cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-spring);
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .llm-preset-chip:hover {
   border-color: var(--color-primary);
@@ -1192,7 +1196,7 @@ fieldset.lan-sync-extras legend {
   font-size: var(--fs-footnote);
   font-weight: 500;
   cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-spring);
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .lan-sync-extras-item:hover {
   border-color: var(--color-primary);
@@ -1778,7 +1782,7 @@ body.lan-sync-panel-active .ai-launcher {
   color: var(--color-text);
   cursor: pointer;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
 
 .profile-gear-btn:active {
@@ -2006,7 +2010,7 @@ body.lan-sync-panel-active .ai-launcher {
   gap: 6px;
   cursor: pointer;
   font: inherit;
-  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  transition: transform var(--duration-press) var(--ease-out), border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
 
 .avatar-picker-card:active {
@@ -2191,7 +2195,7 @@ body.lan-sync-panel-active .ai-launcher {
   flex-direction: column;
   gap: 4px;
   text-align: left;
-  transition: transform 0.15s ease;
+  transition: transform var(--duration-press) var(--ease-out);
 }
 
 [data-theme='dark'] .settings-about-tile {
@@ -2314,7 +2318,7 @@ body.lan-sync-panel-active .ai-launcher {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 
 .keepalive-oem-tab.is-active {

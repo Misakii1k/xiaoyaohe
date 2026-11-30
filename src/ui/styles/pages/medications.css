@@ -82,7 +82,10 @@
   background: none;
   border: 0;
   cursor: pointer;
-  transition: color 0.18s ease;
+  transition: color var(--duration-fast) var(--ease-out), transform var(--duration-press) var(--ease-out);
+}
+.med-category-pill:active {
+  transform: scale(0.95);
 }
 .med-category-pill:hover {
   color: var(--color-primary);
@@ -498,7 +501,7 @@
   overflow-wrap: anywhere;
   cursor: pointer;
   position: relative;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), transform var(--duration-press) var(--ease-out);
 }
 
 .medication-batch-page .medication-batch-row:active {
@@ -570,7 +573,7 @@
   max-inline-size: 100%;
   max-block-size: 100%;
   object-fit: cover;
-  transition: transform 0.2s ease;
+  transition: transform var(--spring-snap-duration) var(--spring-snap);
 }
 
 [data-theme='dark'] .medication-batch-thumb {

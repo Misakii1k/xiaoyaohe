@@ -105,27 +105,35 @@
   --shadow-md: 0 4px 16px rgba(35, 106, 85, 0.07), 0 2px 6px rgba(32, 46, 43, 0.04);
   --shadow-lg: 0 12px 32px rgba(35, 106, 85, 0.10), 0 4px 12px rgba(32, 46, 43, 0.06);
 
-  /* 动效系统 Tokens —— 对齐 iOS：弹簧只做“收尾时的一点顺滑”，不做来回回弹。
-     旧的 cubic-bezier(0.34, 1.56, …) 会冲过终点 56%，看起来像 PPT 弹跳，已废除。 */
-  --ease-standard: cubic-bezier(0.22, 0.8, 0.25, 1);
-  /* UIKit 抽屉/弹层曲线：起步快、收尾极长，无过冲 */
-  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
-  /* 退场：先慢后快，干脆离开 */
-  --ease-exit: cubic-bezier(0.4, 0, 0.7, 0.2);
-  /* 不支持 linear() 的旧 WebView 回退到无过冲曲线 */
-  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-spring-gentle: cubic-bezier(0.25, 1, 0.5, 1);
-  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  /* 动效系统 Tokens —— Oil Motion Effect 四手感（由 spring.mjs 生成）+ 安卓原生触控节奏。
+     大面积面板/页面零过冲，仅徽章/勾选等小物件允许轻弹（pop）。 */
+  --ease-standard: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* 旧 WebView 不支持 linear() 时回退为无过冲减速曲线 */
+  --spring-snap: cubic-bezier(0.23, 1, 0.32, 1);
+  --spring-snap-duration: 229ms;
+  --spring-glide: cubic-bezier(0.23, 1, 0.32, 1);
+  --spring-glide-duration: 360ms;
+  --spring-flow: cubic-bezier(0.23, 1, 0.32, 1);
+  --spring-flow-duration: 460ms;
+  --spring-pop: cubic-bezier(0.23, 1, 0.32, 1);
+  --spring-pop-duration: 351ms;
+  --ease-spring: var(--spring-snap);
+  --ease-spring-gentle: var(--spring-glide);
+  --ease-smooth: var(--ease-out);
+  --duration-press: 90ms;
   --duration-instant: 100ms;
   --duration-fast: 180ms;
-  --duration-normal: 260ms;
-  --duration-slow: 400ms;
-  /* 页面级连续翻页：进入慢、退出快，方向一致；只动 transform / opacity。 */
-  --motion-page-in: 420ms;
-  --motion-page-out: 280ms;
-  --motion-page-ease: cubic-bezier(0.22, 0.8, 0.25, 1);
-  --motion-page-exit: cubic-bezier(0.4, 0, 0.7, 0.2);
+  --duration-normal: 240ms;
+  --duration-slow: 360ms;
+  --duration-exit: 190ms;
+  /* 页面级连续翻页：进入利落、退场更快（约为入场的 64%），只动 transform / opacity。 */
+  --motion-page-in: 360ms;
+  --motion-page-out: 230ms;
+  --motion-page-ease: var(--ease-out);
+  --motion-page-exit: var(--ease-exit);
 
   /* Legacy aliases keep existing page markup readable during the staged migration. */
   --brand: var(--color-primary);
@@ -275,11 +283,19 @@
   --tone-muted-border: var(--color-border);
 }
 
-/* 真实弹簧（临界阻尼 ζ≈0.82，过冲约 1%）：与 SwiftUI .smooth 同感，
-   只在末端“落定”时有极轻的余韵，肉眼不会看到来回弹。 */
+/* 真实物理弹簧曲线（由 Oil Motion Effect spring.mjs --tokens --format css 生成） */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
-    --ease-spring: linear(0, 0.036, 0.121, 0.233, 0.352, 0.47, 0.578, 0.673, 0.754, 0.82, 0.874, 0.915, 0.947, 0.97, 0.986, 0.997, 1.004, 1.009, 1.011, 1.011, 1.011, 1.01, 1.009, 1.007, 1.006, 1.005, 1.004, 1.003, 1);
+    /* snap：开关、选中滑块、勾选、小控件换位；过冲 0% */
+    --spring-snap: linear(0, 0.0543, 0.1756, 0.3201, 0.4626, 0.59, 0.697, 0.7828, 0.8491, 0.8987, 0.9346, 0.9598, 0.977, 0.9883, 1);
+    /* glide：面板、抽屉、气泡、展开收起；过冲 0% */
+    --spring-glide: linear(0, 0.0246, 0.0841, 0.1626, 0.2493, 0.3371, 0.4216, 0.5002, 0.5716, 0.6352, 0.6912, 0.7399, 0.7819, 0.8178, 0.8483, 0.8741, 0.8958, 0.9139, 0.9291, 0.9417, 0.9521, 0.9608, 0.9679, 0.9738, 0.9786, 0.9826, 0.9858, 0.9885, 0.9906, 0.9924, 0.9939, 1);
+    /* flow：视图切换、大面积位移、首屏主角；过冲 0% */
+    --spring-flow: linear(0, 0.0177, 0.0621, 0.123, 0.1927, 0.2662, 0.3397, 0.4107, 0.4778, 0.54, 0.5969, 0.6483, 0.6943, 0.7353, 0.7714, 0.8032, 0.831, 0.8552, 0.8762, 0.8943, 0.91, 0.9234, 0.935, 0.9448, 0.9533, 0.9605, 0.9666, 0.9718, 0.9762, 0.9799, 0.9831, 0.9858, 0.9881, 0.99, 0.9916, 0.9929, 0.9941, 1);
+    /* pop：只给小物件：徽章、点赞、成功标记；过冲 5.4% */
+    --spring-pop: linear(0, 0.0424, 0.1461, 0.2814, 0.4268, 0.5671, 0.6931, 0.7997, 0.8852, 0.9501, 0.9965, 1.027, 1.0449, 1.0529, 1.054, 1.0504, 1.0441, 1.0365, 1.0286, 1.0212, 1.0147, 1.0092, 1);
+    --ease-spring: var(--spring-snap);
+    --ease-spring-gentle: var(--spring-glide);
   }
 }
 

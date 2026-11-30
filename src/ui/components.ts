@@ -211,7 +211,16 @@ export function playOverlayExit(overlay: HTMLElement): void {
   ghost.classList.add('is-leaving');
   ghost.style.pointerEvents = 'none';
   overlay.after(ghost);
-  window.setTimeout(() => ghost.remove(), 400);
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    ghost.remove();
+  };
+  ghost.addEventListener('animationend', (event) => {
+    if (event.target === ghost) cleanup();
+  });
+  window.setTimeout(cleanup, 280);
 }
 
 export interface OpenDialogOptions {

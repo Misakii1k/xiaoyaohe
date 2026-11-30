@@ -181,9 +181,15 @@ describe('Phase F assistant tools registration', () => {
   ] as const;
 
   it('registers period-reminder management alongside existing assistant tools', () => {
-    expect(assistantTools).toHaveLength(23);
+    expect(assistantTools).toHaveLength(29);
     expect(findAssistantTool('set_reminder_period_settings')).toBeDefined();
     expect(findAssistantTool('count_pills')).toBeDefined();
+    expect(findAssistantTool('get_day_plan')).toBeDefined();
+    expect(findAssistantTool('list_deleted_medications')).toBeDefined();
+    expect(findAssistantTool('restore_medication')).toBeDefined();
+    expect(findAssistantTool('batch_update_medications')).toBeDefined();
+    expect(findAssistantTool('get_app_settings')).toBeDefined();
+    expect(findAssistantTool('undo_last_assistant_action')).toBeDefined();
     for (const name of NEW_TOOL_NAMES) {
       const tool = findAssistantTool(name);
       expect(tool, `expected ${name} to be registered`).toBeDefined();
@@ -273,8 +279,8 @@ describe('update_app_settings', () => {
     });
     expect(message).toContain('应用内用药提醒');
     expect(message).toContain('局域网自动同步');
-    expect(message).toContain('false');
-    expect(message).toContain('true');
+    expect(message).toContain('开启 → 关闭');
+    expect(message).toContain('关闭 → 开启');
   });
 
   it('rejects settings outside the whitelist', async () => {

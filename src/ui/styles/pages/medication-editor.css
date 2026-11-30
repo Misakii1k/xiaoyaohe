@@ -153,7 +153,7 @@
   font-size: var(--fs-caption, 11px);
   font-weight: 600;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity var(--duration-fast) var(--ease-out), transform var(--spring-snap-duration) var(--spring-snap);
   z-index: 2;
 }
 
@@ -328,7 +328,7 @@
   background: var(--color-surface);
   box-shadow: 0 4px 16px rgba(32, 46, 43, 0.04);
   padding: var(--space-4);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform var(--duration-press) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .medication-draft-card:hover {
@@ -359,7 +359,11 @@
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-weight: 600;
-  transition: all 0.2s ease;
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
 }
 
 .medication-slot-buttons button.is-selected {
@@ -446,7 +450,10 @@
   border-radius: var(--radius-full);
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    background-color var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out),
+    transform var(--spring-snap-duration) var(--spring-snap);
 }
 
 .med-wizard-step-item.is-done .med-wizard-step-segment {
@@ -605,7 +612,7 @@
   color: var(--color-text);
   padding: 10px 12px;
   font-size: var(--fs-body);
-  transition: all 0.2s ease;
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
 
 .med-section-card input[type='text']:focus,
@@ -646,7 +653,11 @@
   font-size: var(--fs-caption);
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
 }
 
 .quick-unit-chip:hover,

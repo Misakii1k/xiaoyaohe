@@ -2,11 +2,11 @@
 // 业务状态先更新，动画只负责把前后两个状态接起来；不支持 WAAPI 或用户要求减弱动态时直接到位。
 export type PageMotionDirection = 'initial' | 'tab' | 'forward' | 'back';
 
-const IN_DURATION = 420;
-const OUT_DURATION = 280;
-const IN_EASE = 'cubic-bezier(0.22, 0.8, 0.25, 1)';
-const OUT_EASE = 'cubic-bezier(0.4, 0, 0.7, 0.2)';
-const SETTLE_TIMEOUT = 560;
+const IN_DURATION = 360;
+const OUT_DURATION = 230;
+const IN_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+const OUT_EASE = 'cubic-bezier(0.55, 0, 1, 0.45)';
+const SETTLE_TIMEOUT = 480;
 
 interface SavedStyle {
   opacity: string;

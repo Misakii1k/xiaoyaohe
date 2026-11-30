@@ -80,12 +80,14 @@
   z-index: 0;
   pointer-events: none;
   opacity: 0.9;
-  transition: opacity 0.3s ease, transform 0.3s ease;
+  transition: opacity 260ms var(--ease-out), transform 260ms var(--spring-glide);
 }
 
-.scan-banner-card:hover .scan-banner-visual::before {
-  opacity: 1;
-  transform: scale(1.15);
+@media (hover: hover) {
+  .scan-banner-card:hover .scan-banner-visual::before {
+    opacity: 1;
+    transform: scale(1.03);
+  }
 }
 
 .scan-banner-img {
@@ -102,8 +104,10 @@
   transition: transform 0.4s var(--ease-spring);
 }
 
-.scan-banner-card:hover .scan-banner-img {
-  transform: scale(1.05) translateY(-2px);
+@media (hover: hover) {
+  .scan-banner-card:hover .scan-banner-img {
+    transform: scale(1.02) translateY(-2px);
+  }
 }
 
 @media (max-width: 380px) {

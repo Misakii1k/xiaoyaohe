@@ -2,8 +2,8 @@
 // 只能触碰在此处声明的可调项；敏感项（AI 授权、API 密钥、原生权限）不在白名单内。
 //
 // 设计原则：
-// - 每个可调项都有明确的 key / label / 类型 / 取值范围。
-// - set() 内部调用对应业务模块的 setter，保证状态同步（开关、提醒重排等）。
+// - 每个可调项都有明确的 key / label / 类型 / 取值范围 / 风险等级。
+// - set() 内部调用对应业务模块的 setter，保证本机与 Android 原生层状态同步（铃声、关怀大字、提醒重排等）。
 // - 不暴露任何会改写密钥、原生权限或用户授权记录的项。
 import {
   isAppNotificationsEnabled,
@@ -22,6 +22,20 @@ import {
   type SortTtsRate,
 } from './sortTts';
 import {
+  getAlarmRingtonePreference,
+  setAlarmRingtonePreference,
+  type AlarmRingtoneId,
+} from './alarmRingtone';
+import {
+  isAlarmSlideUnlockEnabled,
+  setAlarmSlideUnlockEnabled,
+} from './alarmSlideUnlock';
+import {
+  disableAlarmScanVerify,
+  enableAlarmScanVerify,
+  isAlarmScanVerifyEnabled,
+} from './alarmScanVerify';
+import {
   isAutoSyncEnabled,
   setAutoSyncEnabled,
   isLanAutoSyncSilent,
@@ -32,15 +46,31 @@ import {
   setLanAllowRemoteOverwrite,
 } from '../sync/lan/policy';
 import { rescheduleMedicationReminders } from './reminderScheduler';
+import {
+  getThemePreference,
+  setThemePreference,
+  type ThemePreference,
+} from '../ui/theme';
+import {
+  getActiveAvatarId,
+  getAvatarList,
+  getUserProfileName,
+  setActiveAvatarId,
+  setUserProfileName,
+} from '../ui/avatars';
 
 export type AppSettingType = 'boolean' | 'number' | 'string';
+export type AppSettingRisk = 'low' | 'high';
 
 export interface AppSettingDescriptor {
   key: string;
   label: string;
+  description?: string;
   type: AppSettingType;
   /** 对 boolean：[false, true]；对 string/number：允许的取值列表（不传则不限制） */
   allowedValues?: readonly unknown[];
+  /** 高风险判定：默认 low；返回 high 时即使在平衡模式也必须弹窗确认。 */
+  risk?: AppSettingRisk | ((nextValue: unknown) => AppSettingRisk);
   get(): unknown;
   set(value: unknown): Promise<void>;
 }
@@ -61,11 +91,15 @@ export function dispatchAppSettingsChange(key: string): void {
 
 export const APP_SETTINGS_CHANGE_EVENT_NAME = APP_SETTINGS_CHANGE_EVENT;
 
+const AVATAR_IDS = getAvatarList().map((item) => item.id);
+
 const adjustableSettings: readonly AppSettingDescriptor[] = [
   {
     key: 'appNotificationsEnabled',
     label: '应用内用药提醒',
+    description: '总开关（boolean）',
     type: 'boolean',
+    risk: 'low',
     get: () => isAppNotificationsEnabled(),
     async set(value) {
       const enabled = coerceBoolean(value);
@@ -74,45 +108,74 @@ const adjustableSettings: readonly AppSettingDescriptor[] = [
     },
   },
   {
-    key: 'lanAutoSyncEnabled',
-    label: '局域网自动同步',
-    type: 'boolean',
-    get: () => isAutoSyncEnabled(),
+    key: 'themePreference',
+    label: '界面配色主题',
+    description: 'system=跟随系统 / light=浅色 / dark=深色',
+    type: 'string',
+    allowedValues: ['system', 'light', 'dark'],
+    risk: 'low',
+    get: () => getThemePreference(),
     async set(value) {
-      setAutoSyncEnabled(coerceBoolean(value));
-    },
-  },
-  {
-    key: 'lanAutoSyncSilent',
-    label: '自动同步冲突静默处理',
-    type: 'boolean',
-    get: () => isLanAutoSyncSilent(),
-    async set(value) {
-      setLanAutoSyncSilent(coerceBoolean(value));
-    },
-  },
-  {
-    key: 'lanAllowRemoteOverwrite',
-    label: '允许同局域网设备覆盖本机数据',
-    type: 'boolean',
-    get: () => isLanAllowRemoteOverwrite(),
-    async set(value) {
-      setLanAllowRemoteOverwrite(coerceBoolean(value));
+      setThemePreference(value as ThemePreference);
     },
   },
   {
     key: 'careModeEnabled',
     label: '关怀大字模式',
+    description: '放大字号并同步原生全屏闹钟（boolean）',
     type: 'boolean',
+    risk: 'low',
     get: () => isCareModeEnabled(),
     async set(value) {
       await setCareModeEnabled(coerceBoolean(value));
     },
   },
   {
+    key: 'alarmRingtone',
+    label: '用药提醒铃声',
+    description: 'morning_energy=晨间活力 / system=系统默认（同步安卓原生）',
+    type: 'string',
+    allowedValues: ['morning_energy', 'system'],
+    risk: 'low',
+    get: () => getAlarmRingtonePreference(),
+    async set(value) {
+      await setAlarmRingtonePreference(value as AlarmRingtoneId);
+    },
+  },
+  {
+    key: 'alarmSlideUnlockEnabled',
+    label: '闹钟滑动解锁防误触',
+    description: '全屏提醒向右滑动解锁（boolean）',
+    type: 'boolean',
+    risk: 'low',
+    get: () => isAlarmSlideUnlockEnabled(),
+    async set(value) {
+      setAlarmSlideUnlockEnabled(coerceBoolean(value));
+      try { await rescheduleMedicationReminders(); } catch { /* 重排失败由下次启动兜底 */ }
+    },
+  },
+  {
+    key: 'alarmScanVerifyEnabled',
+    label: '闹钟扫码核验防误关',
+    description: '全屏提醒必须扫码才可关闭（关闭属高风险）',
+    type: 'boolean',
+    risk: (nextValue) => (nextValue === false ? 'high' : 'low'),
+    get: () => isAlarmScanVerifyEnabled(),
+    async set(value) {
+      if (coerceBoolean(value)) {
+        enableAlarmScanVerify('generated');
+      } else {
+        disableAlarmScanVerify();
+      }
+      try { await rescheduleMedicationReminders(); } catch { /* 重排失败由下次启动兜底 */ }
+    },
+  },
+  {
     key: 'sortTtsEnabled',
     label: '分药语音播报',
+    description: '分药时自动朗读药名与用量（boolean）',
     type: 'boolean',
+    risk: 'low',
     get: () => isSortTtsEnabled(),
     async set(value) {
       setSortTtsEnabled(coerceBoolean(value));
@@ -121,11 +184,69 @@ const adjustableSettings: readonly AppSettingDescriptor[] = [
   {
     key: 'sortTtsRate',
     label: '分药语音语速',
+    description: 'normal=标准 / slow=稍慢清晰',
     type: 'string',
     allowedValues: ['normal', 'slow'],
+    risk: 'low',
     get: () => getSortTtsRate(),
     async set(value) {
       setSortTtsRate(value as SortTtsRate);
+    },
+  },
+  {
+    key: 'lanAutoSyncEnabled',
+    label: '局域网自动同步',
+    description: '同 Wi-Fi 下自动同步家庭设备（boolean）',
+    type: 'boolean',
+    risk: 'low',
+    get: () => isAutoSyncEnabled(),
+    async set(value) {
+      setAutoSyncEnabled(coerceBoolean(value));
+    },
+  },
+  {
+    key: 'lanAutoSyncSilent',
+    label: '自动同步冲突静默处理',
+    description: '冲突时静默按最新时间合并（boolean）',
+    type: 'boolean',
+    risk: 'low',
+    get: () => isLanAutoSyncSilent(),
+    async set(value) {
+      setLanAutoSyncSilent(coerceBoolean(value));
+    },
+  },
+  {
+    key: 'lanAllowRemoteOverwrite',
+    label: '允许同局域网设备覆盖本机数据',
+    description: '允许其他已配对设备覆盖本机数据（高风险）',
+    type: 'boolean',
+    risk: 'high',
+    get: () => isLanAllowRemoteOverwrite(),
+    async set(value) {
+      setLanAllowRemoteOverwrite(coerceBoolean(value));
+    },
+  },
+  {
+    key: 'userProfileName',
+    label: '个人昵称',
+    description: '显示在「我的」与家庭同步中的称呼（最多 24 字）',
+    type: 'string',
+    risk: 'low',
+    get: () => getUserProfileName(),
+    async set(value) {
+      setUserProfileName(String(value ?? ''));
+    },
+  },
+  {
+    key: 'userAvatarId',
+    label: '预设头像',
+    description: '切换预设角色头像 ID',
+    type: 'string',
+    allowedValues: AVATAR_IDS,
+    risk: 'low',
+    get: () => getActiveAvatarId(),
+    async set(value) {
+      setActiveAvatarId(String(value));
     },
   },
 ];
@@ -136,6 +257,22 @@ export function listAdjustableSettings(): readonly AppSettingDescriptor[] {
 
 export function getSettingDescriptor(key: string): AppSettingDescriptor | undefined {
   return adjustableSettings.find((s) => s.key === key);
+}
+
+export function getSettingRisk(descriptor: AppSettingDescriptor, nextValue: unknown): AppSettingRisk {
+  if (typeof descriptor.risk === 'function') return descriptor.risk(nextValue);
+  return descriptor.risk ?? 'low';
+}
+
+export function formatAdjustableSettingsPromptSummary(): string {
+  return adjustableSettings
+    .map((item) => {
+      const vals = item.allowedValues?.length && item.allowedValues.length <= 6
+        ? `（可选 ${item.allowedValues.join('/')}）`
+        : '';
+      return `${item.key}（${item.label}${vals}）`;
+    })
+    .join('、');
 }
 
 export function getSetting(key: string): unknown {

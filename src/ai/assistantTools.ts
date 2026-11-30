@@ -1,24 +1,28 @@
 // 全局小助手可以调用的应用内功能（查询 + 操作）。
-// 会改动数据的工具带 confirm 文案，执行前必须经用户点头。
+// 按风险分级（read / low / high）结合用户选择的权限档位（平衡 / 谨慎 / 仅查不改）执行。
 //
 // 架构说明：本模块现作为公开 Barrel 门面，底层实现已按功能领域拆分至 src/ai/tools/：
-// - toolTypes.ts: 共享类型、常量与快照/查找公共方法
-// - medicationTools.ts: 药品增删改查、批量导入与相互作用排查
-// - scheduleTools.ts: 吃药计划、按时率统计、打卡与提醒设置
+// - toolTypes.ts: 共享类型、风险解析、模糊匹配防误改、历史日期快照
+// - medicationTools.ts: 药品增删改查、回收站恢复、批量修改/导入与相互作用排查
+// - scheduleTools.ts: 今日/历史吃药计划、按时率统计、补录/撤销打卡与时段整体提醒
 // - inventoryTools.ts: 库存编辑、流水日志、撤销操作与批量扣减
-// - systemTools.ts: 页面导航卡片、联网搜索、局域网同步、应用更新与系统设置
+// - systemTools.ts: 页面导航卡片、联网搜索、局域网同步、应用更新、全量常规设置与统一撤销
 
 import type { AssistantTool } from './tools/toolTypes';
 import {
   listMyMedications,
+  listDeletedMedications,
+  restoreMedication,
   addMedication,
   updateMedication,
+  batchUpdateMedications,
   deleteMedication,
   checkDrugInteractionsTool,
   batchImportMedicationsTool,
 } from './tools/medicationTools';
 import {
   getTodayPlan,
+  getDayPlan,
   getAdherenceReport,
   markMedication,
   setReminderTime,
@@ -37,7 +41,9 @@ import {
   triggerLanSync,
   checkAppUpdate,
   downloadAndInstallUpdate,
+  getAppSettings,
   updateAppSettings,
+  undoLastAssistantActionTool,
   OPEN_PAGE_TOOL_NAME,
 } from './tools/systemTools';
 import { countPillsTool } from './tools/pillTools';
@@ -53,7 +59,10 @@ export * from './tools/pillTools';
 
 export const assistantTools: readonly AssistantTool[] = [
   getTodayPlan,
+  getDayPlan,
   listMyMedications,
+  listDeletedMedications,
+  restoreMedication,
   getAdherenceReport,
   markMedication,
   setReminderTime,
@@ -64,11 +73,14 @@ export const assistantTools: readonly AssistantTool[] = [
   editInventory,
   addMedication,
   updateMedication,
+  batchUpdateMedications,
   deleteMedication,
   triggerLanSync,
   checkAppUpdate,
   downloadAndInstallUpdate,
+  getAppSettings,
   updateAppSettings,
+  undoLastAssistantActionTool,
   getInventoryLogs,
   undoInventoryOperationTool,
   batchDeductInventoryTool,

@@ -349,3 +349,40 @@ export async function softDeleteMed(id: string): Promise<void> {
   await tx.done;
   notifyDataChanged('meds');
 }
+
+/** 恢复软删除的药品及其关联提醒规则，并重新写入当前生效排程快照。 */
+export async function restoreMed(id: string): Promise<Medication | undefined> {
+  const d = await db();
+  const tx = d.transaction(['meds', 'rules', 'scheduleRevisions'], 'readwrite');
+  try {
+    const raw = await tx.objectStore('meds').get(id);
+    if (!raw) {
+      tx.abort();
+      void tx.done.catch(() => undefined);
+      return undefined;
+    }
+    const now = Date.now();
+    const med = normalizeMedication({ ...raw, deleted: false, updatedAt: now });
+    delete (med as { deleted?: boolean }).deleted;
+    await tx.objectStore('meds').put(med);
+
+    const rules = await tx.objectStore('rules').index('byMed').getAll(id);
+    const effectiveDate = toLocalDate(now);
+    for (const rule of rules) {
+      if (!med.slots.includes(rule.slot)) continue;
+      const restoredRule: ReminderRule = { ...rule, deleted: false, updatedAt: now };
+      delete restoredRule.deleted;
+      await tx.objectStore('rules').put(restoredRule);
+      await tx.objectStore('scheduleRevisions').put(
+        createScheduleRevision(med, restoredRule, { effectiveDate, createdAt: now }),
+      );
+    }
+    await tx.done;
+    notifyDataChanged('meds');
+    return med;
+  } catch (error) {
+    try { tx.abort(); } catch { /* Transaction may already be closed. */ }
+    await tx.done.catch(() => undefined);
+    throw error;
+  }
+}

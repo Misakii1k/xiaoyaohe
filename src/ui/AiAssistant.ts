@@ -19,6 +19,13 @@ import {
   setAssistantReasoningEffort,
   type AssistantReasoningEffort,
 } from '../ai/assistantPrefs';
+import {
+  ASSISTANT_PERMISSION_MODES,
+  getAssistantPermissionMode,
+  getPermissionModeOption,
+  setAssistantPermissionMode,
+  type AssistantPermissionMode,
+} from '../ai/assistantPermissions';
 import { appendAssistantMessage, clearAssistantMessages, listRecentAssistantMessages, uid } from '../db/local';
 import { createButton } from './primitives/Button';
 import { openBottomSheet, type BottomSheetHandle } from './primitives/BottomSheet';
@@ -271,7 +278,23 @@ export function mountGlobalAssistant(): void {
     prefsRow.hidden = !prefsRow.hidden;
   }
 
-  /** 「更多」菜单：模型偏好 + 清空记录，与应用内其它底部弹层同语言 */
+  function openPermissionPicker(): void {
+    const currentMode = getAssistantPermissionMode();
+    openPrefPicker(
+      '小助手操作权限',
+      ASSISTANT_PERMISSION_MODES.map((m) => ({
+        value: m.value,
+        label: `${m.shortLabel} — ${m.description}`,
+      })),
+      currentMode,
+      (value) => {
+        const next = setAssistantPermissionMode(value as AssistantPermissionMode);
+        toast(`已切换为「${getPermissionModeOption(next).shortLabel}」`);
+      },
+    );
+  }
+
+  /** 「更多」菜单：操作权限 + 模型偏好 + 清空记录，与应用内其它底部弹层同语言 */
   function openMoreMenu(): void {
     let sheet: BottomSheetHandle | undefined;
     const list = el('div', { class: 'ai-pref-sheet-options' });
@@ -284,7 +307,9 @@ export function mountGlobalAssistant(): void {
       };
       return row;
     };
+    const permLabel = getPermissionModeOption(getAssistantPermissionMode()).shortLabel;
     list.append(
+      mkRow(`操作权限 · ${permLabel}`, 'shield', openPermissionPicker),
       mkRow(prefsRow.hidden ? '模型与推理偏好' : '收起模型与推理偏好', 'gear', togglePrefs),
       mkRow('清空对话记录', 'trash', () => void clearHistory()),
     );
@@ -955,8 +980,13 @@ export function mountGlobalAssistant(): void {
 
   // 历史回填完成前不种问候语，避免覆盖将要恢复的记录
   let historyLoaded = false;
+  let lastOpener: HTMLElement | null = null;
 
   function openPanel(): void {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !root.contains(active)) {
+      lastOpener = active;
+    }
     root.classList.add('is-open');
     refreshPrefControls();
     if (log.childElementCount === 0 && historyLoaded) seedGreeting();
@@ -1001,7 +1031,9 @@ export function mountGlobalAssistant(): void {
     clearGestureVisuals();
     setFullscreen(false);
     root.classList.remove('is-open');
-    launcher.focus({ preventScroll: true });
+    const restoreTarget = lastOpener && lastOpener.isConnected ? lastOpener : launcher;
+    lastOpener = null;
+    restoreTarget.focus({ preventScroll: true });
   }
 
   function clearAttachment(): void {

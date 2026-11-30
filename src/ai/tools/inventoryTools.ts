@@ -1,6 +1,7 @@
 import {
   listMeds,
   listRules,
+  putMed,
   updateMedicationInventory,
   listRecentInventoryOperations,
   undoInventoryOperation,
@@ -11,7 +12,8 @@ import { INVENTORY_SOURCE_LABEL } from '../../db/schema';
 import { describeStock, roundStock, calculateBatchDeductionPreview } from '../../features/inventory';
 import { rescheduleMedicationReminders } from '../../features/reminderScheduler';
 import type { AssistantCardBlock, AssistantCardItem } from '../assistant';
-import { type AssistantTool, str, findMedByName } from './toolTypes';
+import { registerAssistantUndo } from '../assistantUndo';
+import { type AssistantTool, str, findMedByName, ambiguousMedMessage } from './toolTypes';
 
 const INVENTORY_ACTION_VALUES = ['set', 'add', 'mark_empty'] as const;
 type InventoryAction = (typeof INVENTORY_ACTION_VALUES)[number];
@@ -19,14 +21,17 @@ type InventoryAction = (typeof INVENTORY_ACTION_VALUES)[number];
 export const editInventory: AssistantTool = {
   name: 'edit_inventory',
   label: '帮忙改一下库存',
-  description: '修改某种药的库存数量。支持三种操作：set=直接设为剩余多少；add=在现有基础上加多少（补货）；mark_empty=直接标记用完。需要传药名，可用部分匹配。',
+  risk: 'low',
+  description: '修改某种药的库存数量。支持三种操作：set=直接设为剩余多少；add=在现有基础上加多少（补货）；mark_empty=直接标记用完。若该药尚未设置库存，支持直接建立初始库存与单位，也可顺便设置单盒数量和低库存预警线。',
   parameters: {
     type: 'object',
     properties: {
       medName: { type: 'string', description: '药名，可以是部分名字' },
       action: { type: 'string', enum: INVENTORY_ACTION_VALUES, description: 'set=设为剩余多少，add=补货加上多少，mark_empty=标记用完' },
       quantity: { type: 'number', description: 'set/add 时要传的数量；mark_empty 可不传', minimum: 0 },
-      unit: { type: 'string', description: '单位（片/粒/袋/mL 等）。必须与当前库存单位一致（片/粒/颗/丸 视为同类），不一致会被拒绝；不要自己把盒换算成片', maxLength: 12 },
+      unit: { type: 'string', description: '单位（片/粒/袋/mL 等）。已有库存时必须与当前单位同类；首次建库存不传则自动沿用剂量单位或默认「片」', maxLength: 12 },
+      packageQuantity: { type: 'number', description: '可选，单盒/单瓶数量', minimum: 0 },
+      lowThreshold: { type: 'number', description: '可选，低库存预警数量', minimum: 0 },
       note: { type: 'string', description: '可选的来源说明，例如「补了一盒」', maxLength: 80 },
     },
     required: ['medName', 'action'],
@@ -58,27 +63,38 @@ export const editInventory: AssistantTool = {
       requestedQty = qty;
     }
 
-    const { med } = await findMedByName(name);
+    const { med, matches, ambiguous } = await findMedByName(name);
+    if (ambiguous) return ambiguousMedMessage(name, matches);
     if (!med) return { ok: false, 提示: `没找到叫「${name}」的药，先用 list_my_medications 看看都登记了什么药` };
 
-    const unit = str(args.unit) || med.inventory?.unit || '';
+    const prevInventory = med.inventory ? structuredClone(med.inventory) : undefined;
+    const unit = str(args.unit) || med.inventory?.unit || med.doseUnit || '片';
     const note = str(args.note);
-    if (!unit) {
-      return { ok: false, 提示: '该药还没有库存单位，请通过 update_medication 或库存页设置初始单位' };
-    }
     const { remaining: expectedRemaining, unit: expectedUnit, ...currentDetails } = med.inventory ?? {
       remaining: undefined,
       unit: undefined,
     };
-    const metadata = note
+    const nextDetails: Record<string, unknown> = { ...currentDetails };
+    let metadataChanged = false;
+    if (note) {
+      nextDetails.sourceNote = note.slice(0, 80);
+      metadataChanged = true;
+    }
+    if (typeof args.packageQuantity === 'number' && Number.isFinite(args.packageQuantity) && args.packageQuantity >= 0) {
+      nextDetails.packageQuantity = args.packageQuantity > 0 ? roundStock(args.packageQuantity) : undefined;
+      metadataChanged = true;
+    }
+    if (typeof args.lowThreshold === 'number' && Number.isFinite(args.lowThreshold) && args.lowThreshold >= 0) {
+      nextDetails.lowThreshold = args.lowThreshold > 0 ? roundStock(args.lowThreshold) : undefined;
+      metadataChanged = true;
+    }
+    const metadata = metadataChanged
       ? {
           expected: currentDetails,
-          value: {
-            ...currentDetails,
-            sourceNote: note.slice(0, 80),
-          },
+          value: nextDetails,
         }
       : undefined;
+
     const committed = await updateMedicationInventory(
       med.id,
       action === 'add'
@@ -97,11 +113,29 @@ export const editInventory: AssistantTool = {
     );
     const committedInventory = committed.med.inventory!;
     const unitDisplay = committedInventory.unit || unit || '片';
-    try { await rescheduleMedicationReminders(); } catch { /* 重排失败下次启动兜底 */ }
-    // 和库存页同一把尺子：补完货仍只够吃几天时，卡片不能显示「成功」。
+    try { await rescheduleMedicationReminders(); } catch { /* 兜底 */ }
     const medRules = await listRulesByMed(committed.med.id).catch(() => []);
     const stock = describeStock(committed.med, medRules);
     const stockTone: AssistantCardBlock['tone'] = stock.tone === 'ok' ? 'success' : stock.tone === 'muted' ? 'neutral' : 'warning';
+
+    const prevText = prevInventory ? `${prevInventory.remaining}${prevInventory.unit || unitDisplay}` : '未设置';
+    const nextText = `${committedInventory.remaining}${unitDisplay}`;
+    const logId = committed.log?.id;
+    const undoId = registerAssistantUndo({
+      label: `修改「${committed.med.name}」库存`,
+      summary: `${prevText} → ${nextText}`,
+      async undo() {
+        if (logId) {
+          const res = await undoInventoryOperation(logId);
+          if (res.ok) return res.message;
+        }
+        const restoredMed = structuredClone(committed.med);
+        restoredMed.inventory = prevInventory ? structuredClone(prevInventory) : undefined;
+        await putMed(restoredMed);
+        try { await rescheduleMedicationReminders(); } catch { /* 兜底 */ }
+        return `已将「${committed.med.name}」库存恢复为 ${prevText}`;
+      },
+    });
 
     const ui: AssistantCardBlock = {
       type: 'card',
@@ -109,21 +143,24 @@ export const editInventory: AssistantTool = {
       icon: 'box',
       eyebrow: '库存已更新',
       title: committed.med.name,
-      badge: `${committedInventory.remaining}${unitDisplay}`,
+      badge: nextText,
       tone: stockTone,
-      body: note ? `备注：${note}` : undefined,
+      body: `剩余：${prevText} → ${nextText}${note ? `\n备注：${note}` : ''}`,
       facts: [
-        { label: '当前剩余', value: `${committedInventory.remaining}${unitDisplay}` },
+        { label: '当前剩余', value: nextText },
         { label: '可用天数', value: stock.daysLeft != null ? `约 ${stock.daysLeft} 天` : '未设置排程' },
         { label: '操作', value: action === 'set' ? '设为' : action === 'add' ? '补货' : '标记用完' },
       ],
+      undoId,
+      undoLabel: '撤销修改',
     };
     return {
       ok: true,
-      已更新: `「${committed.med.name}」库存 → ${committedInventory.remaining}${unitDisplay}`,
+      已更新: `「${committed.med.name}」库存：${prevText} → ${nextText}`,
       药名: committed.med.name,
       剩余: committedInventory.remaining,
       单位: unitDisplay,
+      undoId,
       ui,
     };
   },
@@ -132,6 +169,7 @@ export const editInventory: AssistantTool = {
 export const getInventoryLogs: AssistantTool = {
   name: 'get_inventory_logs',
   label: '查看库存修改记录',
+  risk: 'read',
   description: '查询药物库存修改历史与近 3 天的所有历史操作记录，带明确的操作来源标记（AI小助手、手动修改、服药扣减、分药向导、批量扣减、撤回操作）。',
   parameters: {
     type: 'object',
@@ -200,6 +238,7 @@ export const getInventoryLogs: AssistantTool = {
 export const undoInventoryOperationTool: AssistantTool = {
   name: 'undo_inventory_operation',
   label: '撤回库存修改操作',
+  risk: 'low',
   description: '撤回某种药品最近一次或指定的库存修改操作，把库存还原为修改前的数量。',
   parameters: {
     type: 'object',
@@ -244,7 +283,8 @@ export const undoInventoryOperationTool: AssistantTool = {
 export const batchDeductInventoryTool: AssistantTool = {
   name: 'batch_deduct_inventory',
   label: '一次性预扣/批量扣减库存',
-  description: '批量/一次性扣除指定天数（如 7 天/一周）的药物库存。在确认与执行前，会展示当前的剩余库存、本次需要扣除的量、扣除后的预计剩余及对比区别。',
+  risk: 'high',
+  description: '批量/一次性扣除指定天数（如 7 天/一周）的药物库存。属于高风险操作，执行前必弹窗确认，执行后展示完整变动对比。',
   parameters: {
     type: 'object',
     properties: {

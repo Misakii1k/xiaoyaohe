@@ -21,6 +21,7 @@ import { renderAppUpdatePanel } from './panels/AppUpdatePanel';
 import { renderBackupCard, importBackupFileForRoute, type BackupImportRouteOperations } from './panels/BackupPanel';
 import { renderCacheStoragePanel } from './panels/StorageCachePanel';
 import { renderLlmPanel, renderAiConsentPanel } from './panels/LlmConfigPanel';
+import { renderAssistantPermissionPanel } from './panels/AssistantPermissionPanel';
 import { renderDiagnosticsPanel, type DiagnosticsPanelOperations } from './panels/DiagnosticsPanel';
 
 const settingsPageCleanupByRoot = new WeakMap<HTMLElement, () => void>();
@@ -93,6 +94,7 @@ export async function renderSettingsPage(
   const imageGenPanel = renderImageGenSettingsPanel();
   const aiDiagnosticsGroup = createSettingsGroup('助手与诊断', 'sparkles', [
     llmPanel.element,
+    renderAssistantPermissionPanel(),
     imageGenPanel.element,
     renderAiConsentPanel(),
     renderDiagnosticsPanel(),

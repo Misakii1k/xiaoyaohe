@@ -265,7 +265,7 @@
   line-height: 1.1;
   letter-spacing: -0.1px;
   text-decoration: none;
-  transition: color 0.15s ease, transform 0.15s ease;
+  transition: color var(--duration-fast) var(--ease-out), transform var(--duration-press) var(--ease-out);
 }
 
 .tabbar.app-navigation a.active {
