@@ -1,9 +1,15 @@
 # Current Integration State
 
-Updated: 2026-11-30
-Integration branch: main (同步自 workspace/gpt)
-Product version: 1.3.3 (versionCode 95)
-Latest integration tag: v1.3.3
+Updated: 2026-12-01
+Integration branch: main (同步自 workspace/claude)
+Product version: 1.3.4 (versionCode 96)
+Latest integration tag: v1.3.4
+
+## Release v1.3.4 (versionCode 96, workspace/claude)
+
+- **AI 助手权限全面增强与三档开关**：新增 `assistantPermissions.ts`（平衡模式 / 谨慎确认 / 仅查不改，小助手「更多」菜单与「我的 → 助手权限」两处实时同步）、`assistantUndo.ts`（统一会话撤销注册表 + 卡片原位撤销按钮 + `undo_last_assistant_action` 口头撤销）；工具扩展至 29 项，补齐药品全字段编辑、批量改药、回收站查看与恢复、历史日期打卡与撤销、指定日期计划查询、单药/时段智能联动、自定义时段增删与开关，以及 13 项原生优先本机设置与个人资料白名单；修复模糊匹配多药静默误改与首次建库存单位死循环。
+- **全站操作页面动效优化（Oil Motion Effect × 安卓原生触感）**：在 `tokens.css` 注入 `spring.mjs` 四手感弹簧变量，清除全站 13 处 `transition: all`、位移/缩放默认 `ease`、残余 `backdrop-filter: blur` 与装饰无限循环动画；补齐药品分类标签与设置折叠头按压反馈，收敛悬停幅度并修好弹层关闭焦点返回；`motion_check.mjs` 全量操作页体检 `✗ = 0`。
+- **发布说明**：`docs/releases/1.3.4.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验通过。
 
 ## Release v1.3.3 (versionCode 95, workspace/gpt)
 

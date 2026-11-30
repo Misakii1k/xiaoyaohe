@@ -2,11 +2,17 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-11-29
+Updated: 2026-12-01
 Status: active
-Latest version: `1.3.2` (Android `versionCode: 94`, 鱼鱼服务云端转发可用性修复)
+Latest version: `1.3.4` (Android `versionCode: 96`, AI 助手权限全面增强与全站安卓原生动效优化)
 
 ## Summary of Accomplished Work
+
+### 96. AI 助手权限增强、统一撤销闭环与全站 Oil Motion Effect 动效升级（`workspace/claude`，随 v1.3.4 / 96 发布）
+
+1. **AI 助手权限与撤销闭环**：新增 `src/ai/assistantPermissions.ts`（`balanced` / `strict` / `readonly` 三档）与 `src/ai/assistantUndo.ts`（覆盖药品、打卡、时段、库存与设置的会话撤销栈）；小助手「更多」菜单与「我的 → 助手权限」（`src/pages/settings/panels/AssistantPermissionPanel.ts`）双向同步；卡片内嵌原位撤销按钮并支持口头撤销（`undo_last_assistant_action`）。
+2. **工具能力全量补齐（23 → 29 项）**：补齐 `update_medication` / `add_medication` 全部计划与库存属性，新增 `batch_update_medications`、`list_deleted_medications`、`restore_medication`、`get_day_plan`、`get_app_settings`、`undo_last_assistant_action`；修复 `mark_medication` 忽略 `date` 参数并新增 `action: 'undo'`；`set_reminder_time` 实现独药/多药时段智能联动；`set_reminder_period_settings` 支持开关、改名、额外时间点与自定义时段管理；`appSettings.ts` 白名单扩至 13 项（同步原生铃声、关怀大字与提醒重排）；修复 `findMedByName` 多药模糊命中静默误改与 `edit_inventory` 无单位死循环。
+3. **全站动效升级（Oil Motion Effect）**：引入 `spring.mjs` 生成的四手感令牌，清除 13 处 `transition: all`、位移/缩放默认 `ease`、残余 `backdrop-filter: blur` 与装饰循环动画，优化弹层进退场节奏与焦点回归，补齐按压反馈；`motion_check.mjs` 手机与桌面端体检 `✗ = 0`。
 
 ### 94. 修复 Pages 泛路由参数数组导致的转发 500（`workspace/claude`，随 v1.3.2 / 94 发布）
 
