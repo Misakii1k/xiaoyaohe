@@ -1,4 +1,5 @@
 import '../ui/styles/pages/today.css';
+import { openAssistantPanel } from '../ui/assistantEntry';
 import {
   listMeds,
   listLogsByDay,
@@ -151,7 +152,7 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
     title: '打开 AI 助手',
   } as any);
   aiBtn.append(icon('sparkles'), el('span', { text: 'AI 助手' }));
-  aiBtn.onclick = () => void import('../ui/AiAssistant').then((m) => m.openAssistantPanel());
+  aiBtn.onclick = () => openAssistantPanel(aiBtn);
   headerRight.append(aiBtn);
 
   todayHeader.append(headerLeft, headerRight);

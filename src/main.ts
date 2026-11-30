@@ -31,7 +31,6 @@ async function bootstrapApplication(appRoot: HTMLElement): Promise<void> {
   const [
     router,
     { appModuleRoutes },
-    { compatibilityRedirects },
     { startReminderScheduler },
     { initializeNotifier },
     webReminderTransport,
@@ -51,7 +50,6 @@ async function bootstrapApplication(appRoot: HTMLElement): Promise<void> {
   ] = await Promise.all([
     import('./router'),
     import('./app/moduleRegistry'),
-    import('./app/routeCompatibility'),
     import('./features/reminderScheduler'),
     import('./features/notifier'),
     import('./features/webReminderTransport'),
@@ -150,12 +148,9 @@ async function bootstrapApplication(appRoot: HTMLElement): Promise<void> {
     }, 4000);
   }
 
-  for (const [legacyPath, currentPath] of Object.entries(compatibilityRedirects)) {
-    route(legacyPath, () => navigate(currentPath));
-  }
   for (const moduleRoute of appModuleRoutes) route(moduleRoute.path, moduleRoute.handler);
 
-  setNotFound(() => navigate('/today'));
+  setNotFound(() => navigate('/today', { replace: true }));
 
   try {
     startRouter(appRoot, '/today');

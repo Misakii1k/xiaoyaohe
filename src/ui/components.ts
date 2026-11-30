@@ -1,10 +1,12 @@
 // 通用 UI 组件 / 工具函数（M3，无框架，纯 DOM）
 import { SLOT_LABEL, type Slot } from '../db/schema';
 import { navigate, registerRouteTransitionCleanup } from '../router';
+import { registerBackDismiss } from './backDismiss';
 import { renderAppShell } from '../app/AppShell';
 import { primaryNavigation } from '../app/navigation';
 import { Icon as renderIcon } from './icons/Icon';
 import type { AppIconName } from './icons/iconRegistry';
+import { openAssistantPanel } from './assistantEntry';
 
 // One-time CSS injection for spinner & skeleton animations
 if (typeof document !== 'undefined' && !document.getElementById('medbox-spinner-styles')) {
@@ -104,7 +106,7 @@ export function topbarAiPill(onClick?: () => void): HTMLButtonElement {
   btn.append(icon('sparkles'), el('span', { text: 'AI 助手' }));
   btn.onclick = () => {
     if (onClick) onClick();
-    else void import('./AiAssistant').then((m) => m.openAssistantPanel());
+    else openAssistantPanel(btn);
   };
   return btn;
 }
@@ -164,9 +166,14 @@ const FOCUSABLE_SELECTOR = 'button, [href], input, select, textarea, [tabindex]:
 
 /**
  * 在容器内建立焦点陷阱：Tab 首尾循环 + Escape 触发 onEscape。
+ * 系统返回默认走同一个关闭动作。传 null 可保留弹层，并拦住底层页面的返回。
  * 返回清理函数；容器内没有可聚焦元素时 Tab 不拦截（与 openDialog 行为一致）。
  */
-export function trapFocusIn(container: HTMLElement, onEscape?: (() => void) | null): () => void {
+export function trapFocusIn(
+  container: HTMLElement,
+  onEscape?: (() => void) | null,
+  onBack = onEscape,
+): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -186,8 +193,12 @@ export function trapFocusIn(container: HTMLElement, onEscape?: (() => void) | nu
       first.focus();
     }
   };
+  const removeBackDismiss = registerBackDismiss(() => onBack?.());
   document.addEventListener('keydown', onKeyDown);
-  return () => document.removeEventListener('keydown', onKeyDown);
+  return () => {
+    removeBackDismiss();
+    document.removeEventListener('keydown', onKeyDown);
+  };
 }
 
 /**

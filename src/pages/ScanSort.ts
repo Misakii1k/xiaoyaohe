@@ -21,7 +21,7 @@ import {
   putRule,
   recordPreDeduction,
   uid,
-  listRecentInventoryOperations,
+  listInventoryLogs,
 } from '../db/local';
 import { getMedPhotoUrls, saveMedPhoto } from '../features/medPhotos';
 import { sendLowStockReminderIfDue } from '../features/inventoryReminder';
@@ -38,8 +38,10 @@ import {
   type ReminderRule,
   type Slot,
   type InventoryOperationLog,
+  type LocalDate,
 } from '../db/schema';
 import { el, renderPage, toast, slotTag, icon, banner, confirmDialog, field, topbarAiPill } from '../ui/components';
+import { registerBackDismiss } from '../ui/backDismiss';
 import { navigate } from '../router';
 import {
   identifyByBlob,
@@ -53,16 +55,20 @@ import { setPendingPrefill } from '../ai/pendingPrefill';
 import { setPendingMedicationBatch } from '../ai/pendingMedicationBatch';
 import { openMedOnboardWizard } from '../ui/MedOnboardWizard';
 import { openSortWizard, type SortWizardEntry, type SortWizardItem } from '../ui/SortWizard';
-import { isMedicationExpiredOn, projectScheduleDate, toLocalDate, localDayBounds } from '../domain/medicationSchedule';
+import { addLocalDays, isMedicationExpiredOn, projectScheduleDate, toLocalDate } from '../domain/medicationSchedule';
 import { rescheduleMedicationReminders } from '../features/reminderScheduler';
 import { applyExplicitDose, createMedicationDraft } from '../domain/medicationDraft';
 import { suggestStructuredDose } from '../features/inventory';
 import { openPillCounterSheet } from '../features/pillCounter';
 import { openPillCountFollowupSheet } from '../features/pillCounterFollowup';
 import type { PillDetectionMode } from '../features/pillEngine';
+import { createButton } from '../ui/primitives/Button';
 import { createSegmentedControl } from '../ui/primitives/SegmentedControl';
 
 type ScanMode = 'code' | 'sheet' | 'pill';
+
+const SORT_HISTORY_PAGE_SIZE = 5;
+const sortRecordTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 const MODE_LABEL: Record<ScanMode, string> = {
   code: '扫码认药',
@@ -122,6 +128,8 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
   let switchSequence = 0;
   let operationSequence = 0;
   let homeSequence = 0;
+  let sortHistory: InventoryOperationLog[] | undefined;
+  let visibleSortDays = SORT_HISTORY_PAGE_SIZE;
   let sortLaunching = false;
   let handlingLiveResult = false;
   const cameraCapture = new CameraCaptureController();
@@ -192,16 +200,16 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
 
   renderPage({ root, title: '分药', activeTab: 'scan', topRight: topbarAiPill(), content });
   renderHome();
+  const removeBackDismiss = registerBackDismiss(() => {
+    if (home.hidden) renderHome();
+    else return false;
+  });
 
   function isOperationCurrent(operation: number, expectedMode: ScanMode): boolean {
     return !disposed && mode === expectedMode && operation === operationSequence;
   }
 
-  function buildHome(
-    _hasMeds: boolean,
-    allMeds: Medication[] = [],
-    recentLogs: InventoryOperationLog[] = [],
-  ): void {
+  function buildHome(): void {
     home.replaceChildren();
 
     // 1. 顶部 3D 横幅
@@ -288,81 +296,84 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     quickSection.append(quickGrid);
     home.append(quickSection);
 
-    // 4. 今日分药记录 (对接真实数据库记录)
-    const recordsSection = el('div', { class: 'scan-records-section' });
-    recordsSection.append(el('h3', { class: 'scan-section-title', text: '今日分药记录' }));
+    const recordsSection = el('section', { class: 'scan-records-section', 'aria-labelledby': 'scan-records-heading' });
+    recordsSection.append(el('h3', { id: 'scan-records-heading', class: 'scan-section-title', text: '历史分药记录' }));
 
-    const todayDate = toLocalDate(new Date());
-    const { start, end } = localDayBounds(todayDate);
-    const todayLogs = recentLogs.filter(
-      (log) => log.source === 'wizard' && log.timestamp >= start && log.timestamp <= end,
-    );
-
-    if (todayLogs.length > 0) {
-      const medById = new Map(allMeds.map((m) => [m.id, m]));
-      for (const log of todayLogs) {
-        const med = medById.get(log.medId);
-        const medName = log.medName || med?.name || '药品';
-        const unit = med?.inventory?.unit || '份';
-        const count = Math.abs(log.delta);
-        const timeStr = new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        recordsSection.append(
-          createRecordCard(
-            `${medName} (分装 ${count} ${unit})`,
-            `${todayDate} ${timeStr} · ${log.sourceNote || '分药向导完成'}`,
-          ),
-        );
+    if (!sortHistory?.length) {
+      const empty = el('div', {
+        class: 'scan-record-empty',
+        text: sortHistory ? '暂无分药记录' : '分药记录读取失败',
+      });
+      if (!sortHistory) {
+        empty.append(createButton({ label: '重试', variant: 'text', onClick: () => void refreshHome() }));
       }
-    } else {
-      const emptyCard = el('div', { class: 'scan-record-empty' });
-      const emptyIcon = el('div', { class: 'scan-record-empty-icon' });
-      emptyIcon.append(icon('pillbox'));
-      const emptyInfo = el('div', { class: 'scan-record-empty-info' });
-      emptyInfo.append(
-        el('div', { class: 'scan-record-empty-title', text: '今日暂无分药记录' }),
-        el('div', { class: 'scan-record-empty-desc', text: '点击上方「开始分药」即可按时段将药品分装入盒' }),
-      );
-      emptyCard.append(emptyIcon, emptyInfo);
-      recordsSection.append(emptyCard);
+      recordsSection.append(empty);
+      home.append(recordsSection);
+      return;
     }
 
+    const byDate = new Map<LocalDate, InventoryOperationLog[]>();
+    for (const log of sortHistory) {
+      const date = toLocalDate(new Date(log.timestamp));
+      const group = byDate.get(date) ?? [];
+      group.push(log);
+      byDate.set(date, group);
+    }
+    const groups = [...byDate];
+    const today = toLocalDate(new Date());
+    const yesterday = addLocalDays(today, -1);
+    const list = el('div', { class: 'scan-record-list' });
+    const moreButton = createButton({
+      label: '查看更多分药记录',
+      variant: 'text',
+      onClick: () => {
+        const shown = visibleSortDays;
+        visibleSortDays += SORT_HISTORY_PAGE_SIZE;
+        appendDays(shown);
+      },
+    });
+
+    function appendDays(start: number): void {
+      for (const [date, logs] of groups.slice(start, visibleSortDays)) {
+        const relative = date === today ? '今天' : date === yesterday ? '昨天' : '';
+        const heading = el('h4', { class: 'scan-record-date', text: relative ? `${relative} · ${date}` : date });
+        const entries = el('ul', { class: 'scan-record-entries' });
+        for (const log of logs) {
+          const time = new Date(log.timestamp);
+          const row = el('li', { class: 'scan-record-row' });
+          const timestamp = el('time', { class: 'scan-record-time', text: sortRecordTime.format(time) });
+          timestamp.dateTime = time.toISOString();
+          row.append(
+            timestamp,
+            el('span', { class: 'scan-record-title', text: log.medName || '药品' }),
+            el('span', { class: 'scan-record-quantity', text: `${Math.abs(log.delta)}${log.unit || '份'}` }),
+          );
+          entries.append(row);
+        }
+        list.append(el('section', { class: 'scan-record-day' }, [heading, entries]));
+      }
+      moreButton.hidden = visibleSortDays >= groups.length;
+    }
+
+    appendDays(0);
+    recordsSection.append(list, moreButton);
     home.append(recordsSection);
   }
 
-  function createRecordCard(title: string, meta: string): HTMLElement {
-    const card = el('div', { class: 'scan-record-card' });
-    const left = el('div', { class: 'scan-record-left' });
-    const iconWrap = el('div', { class: 'scan-record-icon' });
-    iconWrap.append(icon('pillbox'));
-    const info = el('div', { class: 'scan-record-info' });
-    info.append(
-      el('div', { class: 'scan-record-title', text: title }),
-      el('div', { class: 'scan-record-meta', text: meta })
-    );
-    left.append(iconWrap, info);
-
-    const badge = el('span', { class: 'scan-record-badge', text: '已完成' });
-    card.append(left, badge);
-    return card;
-  }
-
-  /** 首屏形态跟着数据走：录过药和第一次用看到的不一样 */
   async function refreshHome(): Promise<void> {
     const current = ++homeSequence;
-    let hasMeds = false;
-    let meds: Medication[] = [];
-    let recentLogs: InventoryOperationLog[] = [];
     try {
-      [meds, recentLogs] = await Promise.all([
-        listMeds(),
-        listRecentInventoryOperations(50),
-      ]);
-      hasMeds = meds.length > 0;
+      const logs = await listInventoryLogs(undefined, Infinity);
+      if (disposed || current !== homeSequence) return;
+      sortHistory = logs.filter((log) => log.source === 'wizard');
     } catch {
-      /* 读不到就按第一次用展示 */
+      if (disposed || current !== homeSequence) return;
+      if (sortHistory) {
+        toast('分药记录读取失败');
+        return;
+      }
     }
-    if (disposed || current !== homeSequence) return;
-    buildHome(hasMeds, meds, recentLogs);
+    buildHome();
   }
 
   /** 按顺序分药：把今天的服药安排按药分组，弹卡一盒一盒带着放 */
@@ -508,7 +519,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     backRow.hidden = false;
     panel.hidden = false;
     await switchMode(next);
-    if (!disposed && mode === next) after?.();
+    if (!disposed && home.hidden && mode === next) after?.();
   }
 
   async function switchMode(next: ScanMode): Promise<void> {
@@ -750,6 +761,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
+    removeBackDismiss();
     switchSequence += 1;
     operationSequence += 1;
     codeFile.onchange = null;
@@ -1625,9 +1637,11 @@ async function openCameraCapture(opts: {
   card.append(actions);
 
   const stopWithoutRestore = () => close(false);
+  let removeBackDismiss: (() => void) | undefined;
   const close = (restore: boolean) => {
     if (closed) return;
     closed = true;
+    removeBackDismiss?.();
     document.body.classList.remove('camera-capture-active');
     opts.controller.detach(stopWithoutRestore);
     if (torchOn && activeTrack && typeof activeTrack.applyConstraints === 'function') {
@@ -1643,6 +1657,7 @@ async function openCameraCapture(opts: {
     }
   };
   if (!opts.controller.attach(sessionId, stopWithoutRestore)) return;
+  removeBackDismiss = registerBackDismiss(() => close(true));
   document.body.classList.add('camera-capture-active');
 
   closeButton.onclick = () => close(true);

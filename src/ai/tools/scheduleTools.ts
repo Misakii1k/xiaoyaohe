@@ -69,7 +69,8 @@ export const getTodayPlan: AssistantTool = {
     });
     const active = items.filter((i) => i.状态 !== '停药期');
     const pending = active.filter((i) => i.状态 === '还没吃');
-    const medicationItems: AssistantCardItem[] = active.slice(0, 8).map((item) => {
+    const visibleItems = active.slice(0, 8);
+    const medicationItems: AssistantCardItem[] = visibleItems.map((item) => {
       const status: AssistantCardItemStatus = item.状态 === '已吃'
         ? 'success'
         : item.状态 === '已跳过'
@@ -90,22 +91,19 @@ export const getTodayPlan: AssistantTool = {
     });
     const next = pending[0];
     const hiddenCount = Math.max(0, active.length - medicationItems.length);
+    const summary = [
+      next && !visibleItems.includes(next) ? `下一次是 **${next.时间} ${next.药名}**。` : '',
+      hiddenCount > 0 ? `另有 ${hiddenCount} 项安排，可在今日用药查看。` : '',
+    ].filter(Boolean).join(' ');
     const ui: AssistantCardBlock = {
       type: 'card',
       variant: 'medication',
       icon: 'pill',
       eyebrow: `${today} · ${active.length} 项安排`,
-      title: pending.length > 0 ? '今天的用药安排' : '今天的用药已处理',
-      badge: pending.length > 0 ? `${pending.length} 待处理` : '全部完成',
+      title: '今天的用药安排',
+      badge: pending.length > 0 ? `${pending.length} 项待处理` : active.length > 0 ? '已处理' : '无安排',
       tone: pending.length > 0 ? 'warning' : 'success',
-      body: next
-        ? `下一次是 **${next.时间} ${next.药名}**。${hiddenCount > 0 ? ` 还有 ${hiddenCount} 项安排未展开。` : ''}`
-        : active.length > 0 ? '今天的用药安排都已经处理。' : '今天没有需要处理的用药安排。',
-      facts: [
-        { label: '下一次', value: next ? `${next.时间} ${next.药名}` : '无' },
-        { label: '已服', value: `${active.filter((i) => i.状态 === '已吃').length} 项` },
-        { label: '待服', value: `${pending.length} 项` },
-      ],
+      body: summary || undefined,
       items: medicationItems,
     };
     return {

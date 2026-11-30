@@ -352,9 +352,17 @@ export function detectPillsFromImageData(
   pruneShadowsEdgesAndGlare(mask, score, shadowDark, edgeGrad, w, h);
 
   const extracted = extractPillPointsFromMask(mask, w, h, { minSpacing: options.minSpacing });
-  const points = (cropped.offsetX !== 0 || cropped.offsetY !== 0)
-    ? extracted.points.map((pt) => ({ ...pt, x: pt.x + cropped.offsetX, y: pt.y + cropped.offsetY }))
-    : extracted.points;
+  const recovered = recoverLowContrastPills(
+    score, shadowDark, edgeGrad, w, h, threshold, extracted.pillRadius, extracted.points, options.minSpacing,
+  );
+  const points = [...extracted.points, ...recovered]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((point, index) => ({
+      x: Math.round(point.x) + cropped.offsetX,
+      y: Math.round(point.y) + cropped.offsetY,
+      id: index + 1,
+      isManual: false,
+    }));
 
   return {
     points,
@@ -753,6 +761,60 @@ function pruneShadowsEdgesAndGlare(
       mask[i] = 0;
     }
   }
+}
+
+function recoverLowContrastPills(
+  score: Float32Array,
+  shadowDark: Uint8Array,
+  edgeGrad: Float32Array,
+  width: number,
+  height: number,
+  threshold: number,
+  pillRadius: number,
+  detected: readonly PillPoint[],
+  minSpacing?: number,
+): Array<{ x: number; y: number }> {
+  if (detected.length === 0 || threshold <= 14) return [];
+
+  // 只有已有药片提供尺寸参照时，才用较低的阈值复核浅色药片。
+  const mask = buildMask(score, width, height, Math.max(12, threshold * 0.58));
+  const { labels, components } = labelComponents(mask, width, height);
+  const pillArea = Math.PI * pillRadius ** 2;
+  const spacing = minSpacing && minSpacing > 0 ? Math.max(2, minSpacing) : Math.max(3, pillRadius * 1.28);
+  const recovered: Array<{ x: number; y: number }> = [];
+
+  for (const component of components) {
+    const { minX, maxX, minY, maxY, area, sumX, sumY, id } = component;
+    if (area < Math.max(12, pillArea * 0.2) || area > pillArea * 1.7) continue;
+    if (minX <= 1 || minY <= 1 || maxX >= width - 2 || maxY >= height - 2) continue;
+    const boxWidth = maxX - minX + 1;
+    const boxHeight = maxY - minY + 1;
+    if (Math.max(boxWidth, boxHeight) > Math.min(boxWidth, boxHeight) * 1.75) continue;
+    if (area < boxWidth * boxHeight * 0.55) continue;
+    if (detected.some(({ x, y }) => x >= minX && x <= maxX && y >= minY && y <= maxY)) continue;
+
+    let shadowCount = 0;
+    let boundaryGradient = 0;
+    let boundaryLength = 0;
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        const index = y * width + x;
+        if (labels[index] !== id) continue;
+        if (shadowDark[index]) shadowCount += 1;
+        if (!mask[index - 1] || !mask[index + 1] || !mask[index - width] || !mask[index + width]) {
+          boundaryGradient += edgeGrad[index]!;
+          boundaryLength += 1;
+        }
+      }
+    }
+    if (shadowCount > area * 0.25 || boundaryGradient < 7.2 * boundaryLength) continue;
+
+    const x = sumX / area;
+    const y = sumY / area;
+    const isNearby = (point: { x: number; y: number }) => Math.hypot(point.x - x, point.y - y) < spacing;
+    if (!detected.some(isNearby) && !recovered.some(isNearby)) recovered.push({ x, y });
+  }
+  return recovered;
 }
 
 function otsuThreshold(histogram: Int32Array, total: number): number {

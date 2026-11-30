@@ -193,6 +193,10 @@ export function openSortWizard(
     // 逐盒引导中误点遮罩不应整盒放弃；退出走明确的「先不分了」。
     dismissOnOverlay: false,
     initialFocus: sheet,
+    onBack: () => {
+      if (step > 0) showStep(step - 1, -1);
+      else dispose();
+    },
     onClose: () => {
       disposed = true;
       stopSortSpeech();

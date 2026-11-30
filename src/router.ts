@@ -1,8 +1,9 @@
 import { reportSilentFailure } from './app/diagnostics';
 import { primaryNavigation } from './app/navigation';
+import { resolveCompatibilityRoute } from './app/routeCompatibility';
+import { dismissTopBackLayer } from './ui/backDismiss';
 import {
   animatePageIn,
-  animatePageSwap,
   motionEnabled,
   preparePage,
   resetPageMotion,
@@ -15,7 +16,6 @@ import {
   getCachedTabEntry,
   getCachedTabKeys,
   getExistingSubpageContainer,
-  getOrCreateSubpageContainer,
   getOrCreateTabContainer,
   getScrollContainer,
   hideElement,
@@ -76,7 +76,11 @@ let activeCleanup: RouteCleanup | null = null;
 let activeSubpageCleanup: RouteCleanup | null = null;
 let navigationSeq = 0;
 let hashChangeListener: (() => void) | null = null;
-let pendingNavigationSource: 'primary-navigation' | null = null;
+type NavigationSource = 'primary-navigation' | 'back';
+let pendingNavigationSource: NavigationSource | null = null;
+let historySession = '';
+let historyDepth = 0;
+let waitingForBack = false;
 
 const PRIMARY_NAV_PATHS = new Set(primaryNavigation.map((item) => normalizeRoutePath(item.href)));
 
@@ -129,14 +133,69 @@ function runRouteTransitionCleanups(): void {
   for (const cleanup of routeTransitionCleanups) runCleanupSafely(cleanup);
 }
 
-export function navigate(to: string, options?: { source?: 'primary-navigation' }): void {
+function requestedPath(): string {
+  return normalizeRoutePath(location.hash || defaultPath);
+}
+
+function markHistoryEntry(url?: string): void {
+  const history = window.history;
+  if (!history) return;
+  history.replaceState({
+    ...history.state,
+    medboxRoute: { session: historySession, depth: historyDepth },
+  }, '', url);
+}
+
+export function navigate(to: string, options?: { source?: NavigationSource; replace?: boolean }): void {
   if (options?.source) pendingNavigationSource = options.source;
   const normalized = normalizeRoutePath(to);
-  if (location.hash !== `#${normalized}`) {
-    location.hash = normalized;
-  } else {
+  const hash = `#${normalized}`;
+  if (location.hash === hash) {
     void dispatch();
+  } else if (options?.replace && historySession && window.history) {
+    const oldURL = location.href;
+    markHistoryEntry(hash);
+    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
+  } else {
+    location.hash = hash;
+    if (historySession && window.history) {
+      historyDepth += 1;
+      markHistoryEntry();
+    }
   }
+}
+
+/** Return to a page visited in this app session, or use the route's local fallback. */
+export function goBack(fallback = defaultPath): boolean {
+  if (waitingForBack) return true;
+  if (historyDepth > 0 && window.history) {
+    waitingForBack = true;
+    window.history.back();
+    return true;
+  }
+  if (requestedPath() === fallback) return false;
+  navigate(fallback, { replace: true, source: 'back' });
+  return true;
+}
+
+function handleSystemBack(event: Event): void {
+  if (dismissTopBackLayer()) {
+    event.preventDefault();
+    return;
+  }
+  const path = requestedPath();
+  if (path === defaultPath) return;
+  if (PRIMARY_NAV_PATHS.has(path)) {
+    navigate(defaultPath, { replace: true, source: 'back' });
+    event.preventDefault();
+    return;
+  }
+  const fallback = path === '/history' ? '/settings' : path.startsWith('/meds/') ? '/meds' : defaultPath;
+  if (goBack(fallback)) event.preventDefault();
+}
+
+function settleHistoryTraversal(): void {
+  waitingForBack = false;
 }
 
 export function getActiveTab(): PrimaryTabRoute | null {
@@ -183,8 +242,9 @@ async function dispatch(): Promise<void> {
   const previousSurfacePath = getActiveSurfacePath();
   const navigationId = ++navigationSeq;
   resetPageMotion();
-  const rawPath = location.hash.replace(/^#/, '') || defaultPath;
-  const path = normalizeRoutePath(rawPath);
+  const requested = requestedPath();
+  const path = resolveCompatibilityRoute(requested) ?? (requested === '/' ? defaultPath : requested);
+  if (path !== requested) markHistoryEntry(`#${path}`);
   const targetTabKey = resolveKeepAliveTabKey(path);
 
   // 1. Destination is a primary keep-alive tab
@@ -311,7 +371,6 @@ async function dispatch(): Promise<void> {
       });
       if (keepSubpageForExit && subpageEl) {
         transitionPages(subpageEl, entry.container, 'back', {
-          oldOver: true,
           after: settleSubpageExit,
         });
       }
@@ -323,7 +382,7 @@ async function dispatch(): Promise<void> {
     setActiveTabKey(targetTabKey);
     showElement(entry.container);
     const stagedInstantRender = Boolean(
-      heldTabForInstantRender && preparePage(entry.container, 'tab'),
+      heldTabForInstantRender && preparePage(entry.container),
     );
     if (heldTabForInstantRender && !stagedInstantRender) {
       hideSurface(heldTabForInstantRender);
@@ -375,7 +434,6 @@ async function dispatch(): Promise<void> {
       });
       if (keepSubpageForExit && subpageEl) {
         transitionPages(subpageEl, entry.container, 'back', {
-          oldOver: true,
           after: settleSubpageExit,
         });
       }
@@ -405,30 +463,9 @@ async function dispatch(): Promise<void> {
     navigationSource === 'primary-navigation' || isPrimaryNavSwitch(previousSurfacePath, path);
   const animate = motionEnabled() && !instantPrimary;
   const previousSubpage = getExistingSubpageContainer();
-  const replacingSubpage = Boolean(previousSubpage && !previousSubpage.hidden);
-  const stageInstantSubpage = Boolean(instantPrimary && previousTabEntry && !replacingSubpage);
-  let backdropTab: HTMLElement | null = null;
-  if (previousTabKey) {
-    const prevEntry = previousTabEntry;
-    if (prevEntry) {
-      saveTabScrollPosition(prevEntry);
-      dispatchTabEvent('deactivated', previousTabKey, prevEntry.container, {
-        tab: previousTabKey,
-        path,
-        nextTab: null,
-      });
-      if (animate || stageInstantSubpage) {
-        // 子页盖上来之前先留着 Tab 当底片；转场时一起推走，即时切换时等子页渲染完再撤。
-        backdropTab = prevEntry.container;
-        backdropTab.style.pointerEvents = 'none';
-        backdropTab.inert = true;
-        backdropTab.setAttribute('aria-hidden', 'true');
-      } else {
-        hideElement(prevEntry.container);
-      }
-    }
-    setActiveTabKey(null);
-  }
+  const outgoingSurface = previousSubpage && !previousSubpage.hidden
+    ? previousSubpage
+    : previousTabEntry?.container;
 
   abortTransientController(previousTabKey);
   const previousCleanup = activeCleanup ?? activeSubpageCleanup;
@@ -444,120 +481,86 @@ async function dispatch(): Promise<void> {
   activeController = controller;
   let routeCleanup: RouteCleanup | null = null;
 
-  let targetContainer: HTMLElement;
-  const isUsingTabPool = hasKeepAliveRoutes();
-  let subpageEl: HTMLElement | null = null;
-  let preparedSubpage = false;
-  let replacedSubpageEl: HTMLElement | null = null;
-  let stagedSubpageReplacement = false;
-  if (isUsingTabPool) {
-    if (instantPrimary && replacingSubpage && previousSubpage) {
-      // 子页之间即时换页：新页先在另一层渲染到透明完成，旧页留在原位，最后一次性替换。
-      replacedSubpageEl = previousSubpage;
-      subpageEl = document.createElement('div');
-      subpageEl.className = 'tab-keepalive-subpage';
-      rootEl.append(subpageEl);
-      showElement(subpageEl);
-      subpageEl.style.opacity = '0';
-      subpageEl.style.pointerEvents = 'none';
-      stagedSubpageReplacement = true;
-    } else {
-      subpageEl = getOrCreateSubpageContainer(rootEl);
-      subpageEl.replaceChildren();
-      delete subpageEl.dataset.routePath;
-      showElement(subpageEl);
-      subpageEl.style.opacity = '';
-      subpageEl.style.pointerEvents = '';
-      if (backdropTab && animate) {
-        preparedSubpage = preparePage(subpageEl, 'forward');
-      } else if (stageInstantSubpage) {
-        // 旧 Tab 继续当底片，新子页先在透明状态下完成布局与取数，再一次性显形。
-        subpageEl.style.opacity = '0';
-        subpageEl.style.pointerEvents = 'none';
-      }
+  const subpageEl = hasKeepAliveRoutes() ? document.createElement('div') : null;
+  const targetContainer = subpageEl ?? rootEl;
+  const discardStagedSubpage = () => {
+    subpageEl?.remove();
+    if (outgoingSurface) showElement(outgoingSurface);
+  };
+  if (subpageEl) {
+    // 旧页留在屏幕上，新页独立完成异步渲染后才一起切换。
+    subpageEl.className = 'tab-keepalive-subpage';
+    subpageEl.dataset.routeStaged = '';
+    subpageEl.inert = true;
+    subpageEl.setAttribute('aria-hidden', 'true');
+    rootEl.append(subpageEl);
+    if (outgoingSurface) {
+      outgoingSurface.inert = true;
+      outgoingSurface.setAttribute('aria-hidden', 'true');
     }
-    targetContainer = subpageEl;
-  } else {
-    targetContainer = rootEl;
+    controller.signal.addEventListener('abort', discardStagedSubpage, { once: true });
   }
 
   try {
     const matched = findRoute(path);
-    if (!matched) {
-      if (!notFound) return;
-      routeCleanup = asOnceCleanup(
-        await notFound({}, targetContainer, { signal: controller.signal, path }),
-      );
-    } else {
-      const params = decodeParams(matched.route, matched.match);
-      if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
-      routeCleanup = asOnceCleanup(
-        await matched.route.handler(params, targetContainer, { signal: controller.signal, path }),
-      );
+    const handler = matched?.route.handler ?? notFound;
+    if (!handler) {
+      controller.abort();
+      if (activeController === controller) activeController = null;
+      return;
     }
+    const params = matched ? decodeParams(matched.route, matched.match) : {};
+    if (!outgoingSurface && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+    routeCleanup = asOnceCleanup(
+      await handler(params, targetContainer, { signal: controller.signal, path }),
+    );
 
     if (controller.signal.aborted || navigationId !== navigationSeq) {
-      if (preparedSubpage) resetPageMotion();
-      if (stageInstantSubpage && subpageEl) {
-        subpageEl.style.opacity = '';
-        subpageEl.style.pointerEvents = '';
-      }
-      if (backdropTab) showElement(backdropTab);
       runCleanupSafely(routeCleanup);
       return;
     }
 
-    if (isUsingTabPool) {
+    if (subpageEl) {
+      controller.signal.removeEventListener('abort', discardStagedSubpage);
       activeSubpageCleanup = routeCleanup;
+      if (previousTabKey && previousTabEntry) {
+        saveTabScrollPosition(previousTabEntry);
+        dispatchTabEvent('deactivated', previousTabKey, previousTabEntry.container, {
+          tab: previousTabKey,
+          path,
+          nextTab: null,
+        });
+      }
+      setActiveTabKey(null);
+      delete subpageEl.dataset.routeStaged;
+      subpageEl.dataset.routePath = path;
+      showElement(subpageEl);
+      adoptSubpageContainer(subpageEl);
+      if (previousSubpage !== outgoingSurface) previousSubpage?.remove();
+
+      if (outgoingSurface) {
+        const retireOutgoing = () => {
+          if (outgoingSurface === previousSubpage) outgoingSurface.remove();
+          else hideSurface(outgoingSurface);
+        };
+        const direction = navigationSource === 'back' ? 'back' : 'forward';
+        if (!animate || !transitionPages(outgoingSurface, subpageEl, direction, {
+          after: retireOutgoing,
+        })) retireOutgoing();
+      } else if (animate) {
+        animatePageIn(subpageEl);
+      }
     } else {
       activeCleanup = routeCleanup;
-    }
-    routeCleanup = null;
-
-    if (subpageEl) {
-      subpageEl.dataset.routePath = path;
-      if (stagedSubpageReplacement) {
-        subpageEl.style.opacity = '1';
-        subpageEl.style.pointerEvents = '';
-        adoptSubpageContainer(subpageEl);
-        if (replacedSubpageEl) {
-          hideSurface(replacedSubpageEl);
-          replacedSubpageEl.replaceChildren();
-          replacedSubpageEl.remove();
-          replacedSubpageEl = null;
-        }
-      }
-      if (preparedSubpage && backdropTab) {
-        if (!transitionPages(backdropTab, subpageEl, 'forward')) hideSurface(backdropTab);
-      } else {
-        if (stageInstantSubpage) {
-          subpageEl.style.opacity = '1';
-          subpageEl.style.pointerEvents = '';
-          if (backdropTab) hideSurface(backdropTab);
-        }
-        if (animate) {
-          if (replacingSubpage) animatePageSwap(subpageEl);
-          else animatePageIn(subpageEl, 'initial');
-        }
-      }
     }
     announceNavigation();
   } catch (cause) {
     if (controller.signal.aborted || navigationId !== navigationSeq) {
-      if (preparedSubpage) resetPageMotion();
-      if (stageInstantSubpage && subpageEl) {
-        subpageEl.style.opacity = '';
-        subpageEl.style.pointerEvents = '';
-      }
-      if (stagedSubpageReplacement && subpageEl) subpageEl.remove();
-      if (backdropTab) showElement(backdropTab);
       runCleanupSafely(routeCleanup);
       return;
     }
     controller.abort();
     if (activeController === controller) activeController = null;
-    if (preparedSubpage) resetPageMotion();
-    if (stagedSubpageReplacement && subpageEl) subpageEl.remove();
     if (activeCleanup === routeCleanup) activeCleanup = null;
     if (activeSubpageCleanup === routeCleanup) activeSubpageCleanup = null;
     runCleanupSafely(routeCleanup);
@@ -605,7 +608,8 @@ function runCleanupSafely(cleanup: RouteCleanup | null): void {
 function announceNavigation(): void {
   if (typeof requestAnimationFrame !== 'function') return;
   requestAnimationFrame(() => {
-    const headings = Array.from(rootEl.querySelectorAll<HTMLElement>('h1'));
+    const headings = Array.from(rootEl.querySelectorAll<HTMLElement>('h1'))
+      .filter((heading) => !heading.closest('[hidden], [inert], [aria-hidden="true"]'));
     const heading =
       headings.find((h) => h.offsetParent !== null || h.getClientRects().length > 0) ?? headings[0];
     if (!heading) return;
@@ -654,8 +658,24 @@ function renderRouteError(cause: unknown): void {
 export function startRouter(root: HTMLElement, initialPath = '/today'): void {
   rootEl = root;
   defaultPath = normalizeRoutePath(initialPath);
-  hashChangeListener ??= () => void dispatch();
+  historySession = Math.random().toString(36);
+  historyDepth = 0;
+  markHistoryEntry(location.hash ? undefined : `#${defaultPath}`);
+  hashChangeListener ??= () => {
+    const entry = window.history?.state?.medboxRoute;
+    if (entry?.session === historySession) {
+      if (entry.depth < historyDepth) pendingNavigationSource = 'back';
+      historyDepth = entry.depth;
+    } else {
+      historyDepth += 1;
+      markHistoryEntry();
+    }
+    settleHistoryTraversal();
+    return dispatch();
+  };
   window.addEventListener('hashchange', hashChangeListener);
+  window.addEventListener('popstate', settleHistoryTraversal);
+  window.addEventListener('medbox:system-back', handleSystemBack);
   if (!location.hash) location.hash = defaultPath;
   else void dispatch();
 }
@@ -672,6 +692,8 @@ export function resetRouterForTesting(): void {
   resetTabPoolForTesting();
 
   if (hashChangeListener) window.removeEventListener('hashchange', hashChangeListener);
+  window.removeEventListener('popstate', settleHistoryTraversal);
+  window.removeEventListener('medbox:system-back', handleSystemBack);
   hashChangeListener = null;
   routes.length = 0;
   routeTransitionCleanups.clear();
@@ -679,4 +701,7 @@ export function resetRouterForTesting(): void {
   defaultPath = '/today';
   navigationSeq = 0;
   pendingNavigationSource = null;
+  historySession = '';
+  historyDepth = 0;
+  waitingForBack = false;
 }

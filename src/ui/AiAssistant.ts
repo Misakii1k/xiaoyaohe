@@ -24,6 +24,8 @@ import { createButton } from './primitives/Button';
 import { openBottomSheet, type BottomSheetHandle } from './primitives/BottomSheet';
 import { compressBoxPhoto } from '../features/medPhotos';
 import { getUserAvatarImg } from './avatars';
+import { registerAssistantOpener } from './assistantEntry';
+import { registerBackDismiss } from './backDismiss';
 import type { AppIconName } from './icons/iconRegistry';
 
 type AssistantContentModule = typeof import('./assistantContent');
@@ -98,7 +100,6 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 const history: AssistantExchange[] = [];
 let mounted = false;
-let globalOpenPanel: (() => void) | null = null;
 
 /** 一轮对话成功后落库：user/assistant 各一条；附件不入库，与内存 history 保持一致。 */
 function persistExchange(userText: string, reply: AssistantTurnResult): void {
@@ -242,8 +243,7 @@ export function mountGlobalAssistant(): void {
   const header = el('div', { class: 'ai-panel-header' }, [
     badge,
     el('div', { class: 'ai-panel-titles' }, [
-      el('h2', { class: 'ai-panel-title', text: '盒宝 · 用药小助手' }),
-      el('p', { class: 'ai-panel-subtitle', text: '在线 · 吃药和库存都可以问我' }),
+      el('h2', { class: 'ai-panel-title', text: '盒宝助手' }),
     ]),
     moreBtn,
     expandBtn,
@@ -598,26 +598,39 @@ export function mountGlobalAssistant(): void {
     stickToBottom = true;
   }
 
-  // ---- 键盘避让：Android 原生 adjustResize 会直接缩视口（此时差值为 0）；
-  // iOS / 浏览器 PWA 下键盘只盖住 visualViewport，需要把面板抬到键盘上方 ----
+  // adjustResize 已缩小布局视口。覆盖式键盘则通过 visualViewport 提供遮挡量。
   const vv = window.visualViewport;
-  // adjustResize 下判断键盘靠「视口比无键盘时矮了一截」；旋转/调窗时随最大值更新基准
   let baseViewportHeight = window.innerHeight;
+  let viewportWidth = window.innerWidth;
+  let viewportFrame = 0;
   function syncKeyboard(): void {
-    const isOpen = root.classList.contains('is-open');
-    if (document.activeElement !== input) baseViewportHeight = Math.max(window.innerHeight, vv?.height ?? 0);
-    const covered = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
-    const lifted = covered > 80 && isOpen;
-    const shrunk = document.activeElement === input && window.innerHeight < baseViewportHeight * 0.8;
-    root.style.setProperty('--ai-kb', lifted ? `${covered}px` : '0px');
-    root.classList.toggle('is-keyboard', isOpen && (lifted || shrunk));
-    if (lifted || shrunk) scrollToBottom();
+    viewportFrame = 0;
+    const height = window.innerHeight;
+    const covered = vv && Math.abs(vv.scale - 1) < 0.01
+      ? Math.max(0, Math.round(height - vv.height - vv.offsetTop))
+      : 0;
+    const wasKeyboard = root.classList.contains('is-keyboard');
+    const trackingKeyboard = document.activeElement === input || wasKeyboard;
+    if (window.innerWidth !== viewportWidth || !trackingKeyboard || height > baseViewportHeight) {
+      viewportWidth = window.innerWidth;
+      baseViewportHeight = height;
+    }
+    const keyboard = trackingKeyboard && (covered > 1 || baseViewportHeight - height > 80);
+    const offset = keyboard ? `${covered}px` : '0px';
+    if (root.style.getPropertyValue('--ai-kb') !== offset) {
+      root.style.setProperty('--ai-kb', offset);
+    }
+    root.classList.toggle('is-keyboard', keyboard);
+    if (root.classList.contains('is-open')) scrollToBottom();
   }
-  vv?.addEventListener('resize', syncKeyboard);
-  vv?.addEventListener('scroll', syncKeyboard);
-  window.addEventListener('resize', syncKeyboard);
-  input.addEventListener('focus', () => { syncKeyboard(); window.setTimeout(() => scrollToBottom(), 300); });
-  input.addEventListener('blur', () => window.setTimeout(syncKeyboard, 50));
+  function scheduleKeyboardSync(): void {
+    if (!viewportFrame) viewportFrame = requestAnimationFrame(syncKeyboard);
+  }
+  vv?.addEventListener('resize', scheduleKeyboardSync);
+  vv?.addEventListener('scroll', scheduleKeyboardSync);
+  window.addEventListener('resize', scheduleKeyboardSync);
+  input.addEventListener('focus', scheduleKeyboardSync);
+  input.addEventListener('blur', scheduleKeyboardSync);
 
   // ---- 全屏形态切换 + 头部拖拽手势：纯 GPU 合成器 clip-path + translate3d + 帧率无关弹簧 ----
   interface PanelRect {
@@ -848,7 +861,7 @@ export function mountGlobalAssistant(): void {
     if (!e.isPrimary || panelGesture) return;
     if (!root.classList.contains('is-open')) return;
     // 头部按钮（更多/展开/收起）保持点击语义，不参与拖拽
-    if (e.target instanceof HTMLElement && e.target.closest('button')) return;
+    if (e.target instanceof Element && e.target.closest('button')) return;
 
     // 若弹簧动画正在进行，允许用户中途无缝抓住打断
     const wasAnimating = root.classList.contains('is-animating-panel');
@@ -869,6 +882,7 @@ export function mountGlobalAssistant(): void {
       rects,
       samples: [{ t: performance.now(), p: startProgress }],
     };
+    header.setPointerCapture(e.pointerId);
   });
 
   header.addEventListener('pointermove', (e) => {
@@ -882,11 +896,6 @@ export function mountGlobalAssistant(): void {
     if (!g.moved) {
       if (Math.abs(latestY - g.startY) < 6) return;
       g.moved = true;
-      try {
-        header.setPointerCapture(e.pointerId);
-      } catch {
-        /* 个别环境拿不到指针捕获，不影响拖动本身 */
-      }
       root.classList.remove('is-snapping');
       root.classList.add('is-gesturing');
       if (!root.classList.contains('is-animating-panel')) {
@@ -955,15 +964,25 @@ export function mountGlobalAssistant(): void {
 
   // 历史回填完成前不种问候语，避免覆盖将要恢复的记录
   let historyLoaded = false;
+  let restoreFocusTo: HTMLElement | undefined;
+  let releaseBackDismiss: (() => void) | undefined;
 
-  function openPanel(): void {
+  function openPanel(trigger?: HTMLElement): void {
+    if (root.classList.contains('is-open')) {
+      if (trigger) input.focus({ preventScroll: true });
+      return;
+    }
+    restoreFocusTo = trigger;
+    if (!root.classList.contains('is-keyboard')) baseViewportHeight = window.innerHeight;
     root.classList.add('is-open');
+    releaseBackDismiss = registerBackDismiss(closePanel);
     refreshPrefControls();
     if (log.childElementCount === 0 && historyLoaded) seedGreeting();
+    // 入口的同一个点击中请求键盘，让键盘和面板同时起步。
+    if (trigger) input.focus({ preventScroll: true });
     syncInput();
-    // 打开时总是落到最新一条，而不是停在上次翻到的位置
-    requestAnimationFrame(() => scrollToBottom(true));
-    setTimeout(() => input.focus(), 320);
+    scrollToBottom(true);
+    scheduleKeyboardSync();
   }
 
   // 启动即回填历史：最近 ~50 条可见，最近 12 条并入上下文延续对话。
@@ -993,15 +1012,18 @@ export function mountGlobalAssistant(): void {
     if (root.classList.contains('is-open') && log.childElementCount === 0) seedGreeting();
   })();
 
-  globalOpenPanel = openPanel;
+  registerAssistantOpener(openPanel);
 
   function closePanel(): void {
+    releaseBackDismiss?.();
+    releaseBackDismiss = undefined;
     busy?.abort();
     closeAttachMenu(true);
     clearGestureVisuals();
-    setFullscreen(false);
     root.classList.remove('is-open');
-    launcher.focus({ preventScroll: true });
+    input.blur();
+    if (restoreFocusTo?.isConnected) restoreFocusTo.focus({ preventScroll: true });
+    restoreFocusTo = undefined;
   }
 
   function clearAttachment(): void {
@@ -1138,7 +1160,7 @@ export function mountGlobalAssistant(): void {
       dragMoved = false;
       return;
     }
-    openPanel();
+    openPanel(launcher);
   };
   async function clearHistory(): Promise<void> {
     if (log.childElementCount <= 1 && history.length === 0) return;
@@ -1232,6 +1254,7 @@ export function mountGlobalAssistant(): void {
         for (const block of processedBlocks) {
           cards.append(module.renderAssistantBlock(block, onNavigate));
         }
+        if (root.classList.contains('is-open')) scrollToBottom();
       })
       .catch(() => {
         if (cards.isConnected) {
@@ -1242,17 +1265,21 @@ export function mountGlobalAssistant(): void {
   }
 
   function addAssistantReply(reply: AssistantTurnResult): HTMLElement {
-    const bubble = el('div', { class: 'ai-bubble' });
+    const messageParts: HTMLElement[] = [];
     if (reply.markdown) {
-      bubble.append(renderAssistantMarkdown(reply.markdown));
+      messageParts.push(el('div', { class: 'ai-bubble' }, [
+        renderAssistantMarkdown(reply.markdown),
+        createCopyFooter(reply.markdown),
+      ]));
     }
     if (reply.blocks.length) {
-      bubble.append(renderCardsContainer(reply.blocks));
+      messageParts.push(renderCardsContainer(reply.blocks));
     }
-    if (reply.markdown) {
-      bubble.append(createCopyFooter(reply.markdown));
-    }
-    const msg = el('div', { class: 'ai-msg is-bot' }, [hebaoAvatar('ai-msg-avatar'), bubble]);
+    const hasCards = reply.blocks.length > 0;
+    const msg = el('div', { class: `ai-msg is-bot${hasCards ? ' has-cards' : ''}` }, [
+      ...(hasCards ? [] : [hebaoAvatar('ai-msg-avatar')]),
+      ...messageParts,
+    ]);
     log.append(msg);
     scrollToBottom();
     return msg;
@@ -1460,17 +1487,12 @@ export function mountGlobalAssistant(): void {
           },
           {
             type: 'card',
-            eyebrow: '今天 · 还有 3 项',
+            eyebrow: '今天 · 3 项安排',
             title: '用药安排',
-            body: '下一次是 **08:00 阿司匹林**。按时间排序显示今天的服药安排。',
             tone: 'neutral',
             variant: 'medication',
             icon: 'pill',
-            badge: '待处理',
-            facts: [
-              { label: '下一次', value: '08:00 阿司匹林' },
-              { label: '今日总计', value: '3 项' },
-            ],
+            badge: '2 项待处理',
             items: [
               { title: '阿司匹林', subtitle: '08:00 · 每次 1 片 · 饭后', status: 'pending', statusLabel: '待服', icon: 'pill' },
               { title: '维生素 C', subtitle: '12:30 · 每次 1 片', status: 'success', statusLabel: '已服', icon: 'pill' },
@@ -1518,12 +1540,4 @@ export function mountGlobalAssistant(): void {
       });
     }, 0);
   }
-}
-
-export function openAssistantPanel(): void {
-  if (!globalOpenPanel) {
-    mountGlobalAssistant();
-  }
-  const opener = globalOpenPanel as (() => void) | null;
-  opener?.();
 }

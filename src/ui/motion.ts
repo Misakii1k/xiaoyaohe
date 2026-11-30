@@ -1,12 +1,9 @@
-// 全站页面级动效：让主 Tab、子页面、返回共用一套连续的“翻页”动作。
-// 业务状态先更新，动画只负责把前后两个状态接起来；不支持 WAAPI 或用户要求减弱动态时直接到位。
-export type PageMotionDirection = 'initial' | 'tab' | 'forward' | 'back';
-
-const IN_DURATION = 420;
-const OUT_DURATION = 280;
-const IN_EASE = 'cubic-bezier(0.22, 0.8, 0.25, 1)';
-const OUT_EASE = 'cubic-bezier(0.4, 0, 0.7, 0.2)';
-const SETTLE_TIMEOUT = 560;
+const PAGE_DURATION = 320;
+const PAGE_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+const SETTLE_TIMEOUT = PAGE_DURATION + 120;
+const STAY = 'translate3d(0, 0, 0)';
+const FROM_RIGHT = 'translate3d(100%, 0, 0)';
+const FROM_LEFT = 'translate3d(-16%, 0, 0)';
 
 interface SavedStyle {
   opacity: string;
@@ -85,52 +82,20 @@ function setInert(el: HTMLElement, value: boolean): void {
   else el.removeAttribute('inert');
 }
 
-function frameFor(direction: PageMotionDirection, outgoing: boolean): Keyframe {
-  if (!outgoing) {
-    if (direction === 'initial') return { opacity: 0, transform: 'translate3d(0, 12px, 0)' };
-    // 新页保持不透明，从侧面盖住旧页；旧页只在露出的窄边里可见。
-    // 这样不会出现两页文字互相透视的“重影”，也符合页面切换只动 transform 的预算。
-    if (direction === 'back') return { opacity: 1, transform: 'translate3d(0, 0, 0)' };
-    if (direction === 'forward') return { opacity: 1, transform: 'translate3d(30px, 0, 0)' };
-    if (direction === 'tab') return { opacity: 1, transform: 'translate3d(24px, 0, 0) scale(0.996)' };
-    return { opacity: 1, transform: 'translate3d(24px, 0, 0)' };
-  }
-  if (direction === 'back') return { opacity: 1, transform: 'translate3d(100%, 0, 0)' };
-  if (direction === 'forward') return { opacity: 0.9, transform: 'translate3d(-18px, 0, 0) scale(0.996)' };
-  if (direction === 'tab') return { opacity: 0.9, transform: 'translate3d(0, -6px, 0) scale(0.996)' };
-  return { opacity: 1, transform: 'translate3d(0, -8px, 0)' };
-}
-
-function animateIn(el: HTMLElement, direction: PageMotionDirection): Animation | null {
-  if (!motionEnabled()) return null;
-  cancelAnimations(el);
-  rememberStyles(el);
-  el.style.willChange = 'transform, opacity';
+function slide(el: HTMLElement, from: string, to: string): Animation {
+  el.style.willChange = 'transform';
   return el.animate(
-    [frameFor(direction, false), { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }],
-    { duration: IN_DURATION, easing: IN_EASE, fill: 'both' },
-  );
-}
-
-function animateOut(el: HTMLElement, direction: PageMotionDirection): Animation | null {
-  if (!motionEnabled()) return null;
-  cancelAnimations(el);
-  rememberStyles(el);
-  el.style.willChange = 'transform, opacity';
-  return el.animate(
-    [{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }, frameFor(direction, true)],
-    { duration: OUT_DURATION, easing: OUT_EASE, fill: 'both' },
+    [{ transform: from }, { transform: to }],
+    { duration: PAGE_DURATION, easing: PAGE_EASE, fill: 'both' },
   );
 }
 
 /** 让即将显示的页面先参与布局但不可见，等真实内容渲染完再开始入场。 */
-export function preparePage(el: HTMLElement, direction: PageMotionDirection = 'forward'): boolean {
+export function preparePage(el: HTMLElement): boolean {
   if (!motionEnabled()) return false;
   rememberStyles(el);
   layer(el, 'over');
-  const from = frameFor(direction, false);
   el.style.opacity = '0';
-  el.style.transform = String(from.transform ?? 'none');
   el.style.pointerEvents = 'none';
   return true;
 }
@@ -142,15 +107,15 @@ export function preparePage(el: HTMLElement, direction: PageMotionDirection = 'f
 export function transitionPages(
   oldEl: HTMLElement,
   newEl: HTMLElement,
-  direction: PageMotionDirection,
-  options: { oldOver?: boolean; after?: () => void } = {},
+  direction: 'forward' | 'back',
+  options: { after?: () => void } = {},
 ): boolean {
   if (!motionEnabled()) return false;
   finishPageMotion();
 
-  const oldOver = Boolean(options.oldOver);
-  layer(oldEl, oldOver ? 'over' : 'under');
-  layer(newEl, oldOver ? 'under' : 'over');
+  const goingBack = direction === 'back';
+  layer(oldEl, goingBack ? 'over' : 'under');
+  layer(newEl, goingBack ? 'under' : 'over');
   rememberStyles(oldEl);
   rememberStyles(newEl);
 
@@ -164,8 +129,8 @@ export function transitionPages(
   newEl.style.opacity = '1';
   newEl.style.transform = 'none';
 
-  const outgoing = animateOut(oldEl, direction);
-  const incoming = animateIn(newEl, direction);
+  const outgoing = slide(oldEl, STAY, goingBack ? FROM_RIGHT : FROM_LEFT);
+  const incoming = slide(newEl, goingBack ? FROM_LEFT : FROM_RIGHT, STAY);
   let settled = false;
 
   const cleanup = () => {
@@ -176,8 +141,8 @@ export function transitionPages(
       fallbackTimer = null;
     }
     activeCleanup = null;
-    cancelAnimations(oldEl);
-    cancelAnimations(newEl);
+    outgoing.cancel();
+    incoming.cancel();
     clearLayer(oldEl);
     clearLayer(newEl);
     oldEl.hidden = true;
@@ -192,57 +157,31 @@ export function transitionPages(
   };
 
   activeCleanup = cleanup;
-  const finalize = () => cleanup();
-  if (outgoing && incoming) {
-    Promise.all([outgoing.finished.catch(() => undefined), incoming.finished.catch(() => undefined)])
-      .then(finalize)
-      .catch(finalize);
-  } else {
-    finalize();
-    return true;
-  }
-  fallbackTimer = setTimeout(finalize, SETTLE_TIMEOUT);
-  return true;
-}
-
-/** 子页之间替换内容时的一次“同向推进”，旧内容已经卸载，只让新内容从侧面落入。 */
-export function animatePageSwap(el: HTMLElement): boolean {
-  if (!motionEnabled()) return false;
-  finishPageMotion();
-  if (el.hidden) return false;
-  cancelAnimations(el);
-  rememberStyles(el);
-  el.dataset.motionActive = 'true';
-  el.style.willChange = 'transform, opacity';
-  const animation = el.animate(
-    [
-      { opacity: 0.65, transform: 'translate3d(14px, 0, 0)' },
-      { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-    ],
-    { duration: 340, easing: IN_EASE, fill: 'both' },
-  );
-  const settle = () => {
-    cancelAnimations(el);
-    delete el.dataset.motionActive;
-    restoreStyles(el);
-  };
-  animation.finished.then(settle).catch(settle);
+  void Promise.allSettled([outgoing.finished, incoming.finished]).then(cleanup);
+  fallbackTimer = setTimeout(cleanup, SETTLE_TIMEOUT);
   return true;
 }
 
 /** 首屏或没有旧页时的一次入场。 */
-export function animatePageIn(el: HTMLElement, direction: PageMotionDirection = 'initial'): boolean {
+export function animatePageIn(el: HTMLElement): boolean {
   if (!motionEnabled()) return false;
   finishPageMotion();
-  const animation = animateIn(el, direction);
-  if (!animation) return false;
-  el.dataset.motionActive = 'true';
+  rememberStyles(el);
+  el.dataset.motionActive = '';
+  el.style.willChange = 'transform, opacity';
+  const animation = el.animate(
+    [{ opacity: 0, transform: 'translate3d(0, 8px, 0)' }, { opacity: 1, transform: STAY }],
+    { duration: PAGE_DURATION, easing: PAGE_EASE, fill: 'both' },
+  );
   const settle = () => {
-    cancelAnimations(el);
+    if (activeCleanup !== settle) return;
+    activeCleanup = null;
+    animation.cancel();
     delete el.dataset.motionActive;
     restoreStyles(el);
   };
-  animation.finished.then(settle).catch(settle);
+  activeCleanup = settle;
+  void animation.finished.then(settle, settle);
   return true;
 }
 
@@ -255,10 +194,9 @@ export function finishPageMotion(): void {
 export function resetPageMotion(): void {
   finishPageMotion();
   if (typeof document === 'undefined') return;
-  for (const el of document.querySelectorAll<HTMLElement>('[data-motion-layer], [data-motion-active]')) {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-motion-layer]')) {
     cancelAnimations(el);
     clearLayer(el);
-    delete el.dataset.motionActive;
     setInert(el, false);
     el.style.pointerEvents = '';
     restoreStyles(el);

@@ -146,18 +146,6 @@ export function getOrCreateTabContainer(tabKey: PrimaryTabRoute, rootEl: HTMLEle
   return entry;
 }
 
-export function getOrCreateSubpageContainer(rootEl: HTMLElement): HTMLElement {
-  if (!subpageContainer || !subpageContainer.parentElement) {
-    subpageContainer = document.createElement('div');
-    subpageContainer.className = 'tab-keepalive-subpage';
-    hideElement(subpageContainer);
-    rootEl.appendChild(subpageContainer);
-  } else if (subpageContainer.parentElement !== rootEl) {
-    rootEl.appendChild(subpageContainer);
-  }
-  return subpageContainer;
-}
-
 export function getExistingSubpageContainer(): HTMLElement | null {
   return subpageContainer;
 }
