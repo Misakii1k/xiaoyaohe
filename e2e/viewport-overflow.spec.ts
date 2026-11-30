@@ -199,6 +199,8 @@ test.describe('关怀大字模式与分药播报交互回归', () => {
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole('button', { name: '关闭分药语音播报' })).toBeVisible();
         await expect(dialog.getByRole('button', { name: /重听/ })).toBeVisible();
+        // 等待底部弹卡入场动画（320ms）彻底落地，避免 translateY 途中产生 float32 ULP 亚像素误差
+        await page.waitForTimeout(380);
 
         const wizardMetrics = await page.evaluate(() => {
           const replayBtn = document.querySelector<HTMLElement>('.med-wizard-host .med-wizard-repeat-btn');
