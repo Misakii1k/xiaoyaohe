@@ -2,11 +2,23 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-01
+Updated: 2026-12-02
 Status: active
-Latest version: `1.3.4` (Android `versionCode: 96`, AI 助手权限全面增强与全站安卓原生动效优化)
+Latest version: `1.3.5` (Android `versionCode: 97`, AI 助手购药计算与查数防重弹卡治理 + 库存需购清单对账卡片图片导出)
 
 ## Summary of Accomplished Work
+
+### 97. AI 助手购药计算、查数防重弹卡治理与库存「需购买清单」对账卡片图片导出（`workspace/claude`，随 v1.3.5 / 97 发布）
+
+1. **补货计算单一真相引擎（`src/features/inventory.ts`）**：新增 `calculateRestockPlan()`，按当前剩余量、启用提醒规则（含星期与周期用药）、结构化剂量（缺失时自动回退解析 `amountPerDose` 并标注推算）、低库存预警线、单盒包装量与有效期，统一输出「明确需要买/更换」「暂不需要买」「信息不全无法自动核算」三类清单。默认按「剩余 ≤ 7 天 / 低预警 / 已用完 / 已过期或 30 天内临期」筛选并按补足 30 天计算建议购买量与向上取整盒数；用户指定天数时（如出差 15 天）严格按该天数缺口核算；已过期库存不计为可用余量，临期库存仅计到期前可用量。
+2. **AI 助手专用工具与防重弹卡治理（`src/ai/tools/inventoryTools.ts`、`src/ai/assistantTools.ts`、`src/ai/tools/medicationTools.ts`、`src/ai/tools/scheduleTools.ts`、`src/ai/tools/systemTools.ts`、`src/ai/assistant.ts`、`src/ui/AiAssistant.ts`）**：
+   - 新增只读工具 `get_restock_plan`（工具总数 29 → 30），不返回冗余 `ui` 卡片，直接提供核算好的购药结论供模型纯文字作答；
+   - `list_my_medications`（顺带补充 `日均消耗` 与 `是否需补充` 字段）和 `get_app_settings` 新增 `showCard` 参数（默认 `false` 静默查数，仅用户明确要求查看全部药品/库存/设置清单时传 `true` 弹卡）；`get_today_plan` / `get_day_plan` / `get_adherence_report` 保持默认 `showCard=true` 完整保留原有卡片契约，并支持 `showCard=false` 静默取数；
+   - `assistant.ts` 新增同轮只读工具重复调用拦截（写操作后自动清空缓存）、`appendUniqueBlock` 同轮卡片去重，以及 `sanitizeToolResultForWire` 精简普通卡片载荷为 `uiCardShown`；重写提示词第 10/15 条并把初始快捷提问「查看库存不足的药品」更新为「帮我算算最近该买哪些药」。
+3. **库存页「分享库存 → 需购买清单」升级（`src/features/restockShare.ts`、`src/pages/MedInventory.ts`、`src/ui/styles/pages/inventory.css`）**：
+   - 复用 `calculateRestockPlan()`，支持自绘分段控件切换核算范围（`仅缺药` / `14 天` / `30 天` / `60 天`）与导出形式（`图片卡片` / `文字清单`）；
+   - 新增纯 Canvas 2D 离线高清对账卡片生成器（`renderRestockCardCanvas` / `renderRestockCardPng`），展示备药天数、需购种数、勾选框、药名规格、状态胶囊、剩余/日耗与右侧醒目「建议买 X 盒 / Y 片」及末尾未核算提醒，支持实时预览、Web Share 文件分享与 PNG 本地保存兜底。
+4. **验证**：`npm run typecheck` 0 错误；Vitest **110 文件 / 783 项**全过（新增 `tests/restockPlanAndAssistantCardGuard.test.ts` 6 项、`tests/assistantDuplicateCardGuard.test.ts` 2 项，扩充 `tests/assistantToolsExtended.test.ts` 2 项，同步 `tests/refactorIntegrity.test.ts` 30 项契约）；`npx vite build` 通过。尚未提交与发版。
 
 ### 96. AI 助手权限增强、统一撤销闭环与全站 Oil Motion Effect 动效升级（`workspace/claude`，随 v1.3.4 / 96 发布）
 

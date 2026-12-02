@@ -1,9 +1,15 @@
 # Current Integration State
 
-Updated: 2026-12-01
+Updated: 2026-12-02
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.4 (versionCode 96)
-Latest integration tag: v1.3.4
+Product version: 1.3.5 (versionCode 97)
+Latest integration tag: v1.3.5
+
+## Release v1.3.5 (versionCode 97, workspace/claude)
+
+- **AI 助手购药计算与查数防重弹卡治理**：新增统一补货计算引擎 `calculateRestockPlan()` 与只读工具 `get_restock_plan`（工具总数 29 → 30），按当前余量、日均消耗、低库存预警、单盒规格与有效期直接产出购药建议与盒数，纯文字直答不再弹原始库存卡；`list_my_medications`、`get_app_settings` 改为默认静默查数（`showCard` 按需弹卡）；`assistant.ts` 新增同轮只读工具重复调用拦截、卡片去重与 `uiCardShown` 精简回传，更新提示词与「帮我算算最近该买哪些药」快捷提问。
+- **库存页「分享库存 → 需购买清单」升级**：新增 `src/features/restockShare.ts`，复用 `calculateRestockPlan()`，提供「仅缺药 / 14 天 / 30 天 / 60 天」范围与「图片卡片 / 文字清单」切换，支持纯 Canvas 2D 离线高清对账卡片预览、系统图片分享与本地保存兜底。
+- **发布说明**：`docs/releases/1.3.5.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.3.4 (versionCode 96, workspace/claude)
 
