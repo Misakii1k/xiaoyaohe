@@ -69,7 +69,7 @@ const QUICK_PROMPTS: { text: string; icon: AppIconName }[] = [
   { text: '检查当前药品的相互作用与禁忌', icon: 'pill' },
   { text: '根据处方单或清单录入药品', icon: 'scan' },
   { text: '查看最近一周的服药记录', icon: 'timer' },
-  { text: '查看库存不足的药品', icon: 'box' },
+  { text: '帮我算算最近该买哪些药', icon: 'box' },
   { text: '查看全部药品库存', icon: 'list' },
 ];
 

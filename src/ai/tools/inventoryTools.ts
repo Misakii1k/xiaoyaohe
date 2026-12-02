@@ -9,7 +9,7 @@ import {
 } from '../../db/local';
 import { listRulesByMed } from '../../db/repositories/rulesRepo';
 import { INVENTORY_SOURCE_LABEL } from '../../db/schema';
-import { describeStock, roundStock, calculateBatchDeductionPreview } from '../../features/inventory';
+import { describeStock, roundStock, calculateBatchDeductionPreview, calculateRestockPlan } from '../../features/inventory';
 import { rescheduleMedicationReminders } from '../../features/reminderScheduler';
 import type { AssistantCardBlock, AssistantCardItem } from '../assistant';
 import { registerAssistantUndo } from '../assistantUndo';
@@ -361,7 +361,100 @@ export const batchDeductInventoryTool: AssistantTool = {
   },
 };
 
+function formatRestockQty(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(roundStock(value));
+}
+
+export const getRestockPlanTool: AssistantTool = {
+  name: 'get_restock_plan',
+  label: '算算哪些药需要买',
+  risk: 'read',
+  description: '根据当前库存剩余量、每日用药消耗、低库存预警线、单盒数量和过期日期，直接核算「应该买哪些药、还够吃几天、建议买多少（含盒数换算）」，同时标出已过期/30天内临期需更换的药，以及未录库存或无排程无法自动核算的药。回答「该买哪些药」「快吃完了哪些」「出差/备药 N 天买多少」时直接调用本工具，不弹冗余库存卡。',
+  parameters: {
+    type: 'object',
+    properties: {
+      days: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 365,
+        description: '可选，要备够多少天的药。不传时默认筛选剩余 ≤ 7 天/低预警/已用完/临期过期，并按补足 30 天用量计算建议购买量；用户明确提到具体天数（如两周=14、出差10天=10、一个月=30）时传入该天数。',
+      },
+      medName: {
+        type: 'string',
+        description: '可选，只核算某一种药是否需要购买。',
+      },
+    },
+    additionalProperties: false,
+  },
+  async run(args) {
+    const rawDays = args.days;
+    const parsedDays = rawDays !== undefined && rawDays !== null ? Number(rawDays) : Number.NaN;
+    const hasExplicitDays = Number.isFinite(parsedDays) && parsedDays >= 1;
+    const targetDays = hasExplicitDays ? Math.min(365, Math.max(1, Math.round(parsedDays))) : 30;
+    const name = str(args.medName);
+
+    const [allMeds, rules] = await Promise.all([listMeds(), listRules()]);
+    let targetMeds = allMeds.filter((m) => !m.deleted);
+    if (name) {
+      const needle = name.toLocaleLowerCase('zh-CN');
+      targetMeds = targetMeds.filter((m) => m.name.toLocaleLowerCase('zh-CN').includes(needle));
+      if (targetMeds.length === 0) {
+        return { ok: false, 提示: `药箱里没找到叫「${name}」的药` };
+      }
+    }
+    if (targetMeds.length === 0) {
+      return { ok: true, 需购买数量: 0, 提示: '药箱里还没有登记任何药品。' };
+    }
+
+    const plan = calculateRestockPlan(targetMeds, rules, {
+      targetDays,
+      includeShortfallForTargetDays: hasExplicitDays,
+    });
+
+    return {
+      ok: true,
+      核算日期: plan.today,
+      目标备药天数: `${plan.targetDays} 天`,
+      判定口径: hasExplicitDays
+        ? `按备足 ${plan.targetDays} 天用量核算（同时包含已过期、${plan.expiringDays} 天内临期与低于预警线的药品）`
+        : `剩余 ≤ ${plan.alertDays} 天、低于预警线、已用完、已过期或 ${plan.expiringDays} 天内临期的药品纳入需购清单，默认按补足 ${plan.targetDays} 天用量计算建议购买量`,
+      需购买数量: plan.needToBuy.length,
+      需要购买的药品: plan.needToBuy.map((item) => ({
+        药名: item.medName,
+        规格: item.dosageText,
+        原因: item.reasons.join('；'),
+        当前剩余: item.remaining != null ? `${formatRestockQty(item.remaining)}${item.unit}` : '未录入库存',
+        日均消耗: item.dailyConsumption > 0
+          ? `${formatRestockQty(item.dailyConsumption)}${item.unit}/天${item.doseEstimated ? '（按用量文本推算）' : ''}`
+          : '无固定日耗（按需/未设提醒）',
+        大约还够吃: item.daysLeft != null ? `${item.daysLeft} 天` : undefined,
+        建议补充量: item.recommendedQuantity != null
+          ? `${formatRestockQty(item.recommendedQuantity)}${item.unit}`
+          : '按需补购',
+        建议购买盒数: item.recommendedPackages != null && item.packageQuantity != null
+          ? `${item.recommendedPackages} 盒（每盒 ${formatRestockQty(item.packageQuantity)}${item.unit}，共 ${formatRestockQty(item.recommendedPackageTotal ?? item.recommendedPackages * item.packageQuantity)}${item.unit}）`
+          : undefined,
+        过期日: item.expiryDate,
+        备注: item.notes,
+      })),
+      暂不需要买的药品: plan.sufficient.map((item) => ({
+        药名: item.medName,
+        当前剩余: `${formatRestockQty(item.remaining)}${item.unit}`,
+        日均消耗: `${formatRestockQty(item.dailyConsumption)}${item.unit}/天`,
+        大约还够吃: `${item.daysLeft} 天`,
+      })),
+      无法自动核算的药品: plan.uncalculated.map((item) => ({
+        药名: item.medName,
+        当前剩余: item.remaining != null ? `${formatRestockQty(item.remaining)}${item.unit}` : '未录入库存',
+        原因: item.reason,
+      })),
+      回复要求: '请直接用简洁清晰的中文正文回答购药结论（药名、原因/剩几天、日耗、建议买多少或几盒）；若有无法自动核算的药品，仅在末尾用一句话顺带点名提醒；全部充足时直接告知暂不需要买。不要再调用 list_my_medications、present_card 或 open_page。',
+    };
+  },
+};
+
 export const inventoryTools: readonly AssistantTool[] = [
+  getRestockPlanTool,
   editInventory,
   getInventoryLogs,
   undoInventoryOperationTool,

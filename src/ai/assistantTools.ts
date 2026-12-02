@@ -29,6 +29,7 @@ import {
   setReminderPeriodSettings,
 } from './tools/scheduleTools';
 import {
+  getRestockPlanTool,
   editInventory,
   getInventoryLogs,
   undoInventoryOperationTool,
@@ -70,6 +71,7 @@ export const assistantTools: readonly AssistantTool[] = [
   webSearchExa,
   presentCard,
   openPage,
+  getRestockPlanTool,
   editInventory,
   addMedication,
   updateMedication,

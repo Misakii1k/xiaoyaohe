@@ -1,4 +1,5 @@
-import type { Medication, ReminderRule, StructuredDose } from '../db/schema';
+import type { LocalDate, Medication, ReminderRule, StructuredDose } from '../db/schema';
+import { addLocalDays, getMedicationExpiryLocalDate, toLocalDate } from '../domain/medicationSchedule';
 
 const LOW_STOCK_REMIND_GAP_MS = 12 * 60 * 60 * 1000;
 
@@ -369,4 +370,312 @@ export function calculateBatchDeductionPreview(
     ? `一次性预扣除 ${days} 天服药库存，共 ${deductingCount} 种药品。`
     : `没有可预扣的药品：这些药还没有确认用量或没有启用的服药计划。`;
   return { days, items, summaryText };
+}
+
+export type RestockUrgency = 'expired' | 'empty' | 'low' | 'days_low' | 'shortfall' | 'expiring';
+
+export interface RestockRecommendation {
+  medId: string;
+  medName: string;
+  dosageText?: string;
+  unit: string;
+  remaining: number | null;
+  dailyConsumption: number;
+  doseEstimated: boolean;
+  daysLeft: number | null;
+  lowThreshold: number | null;
+  packageQuantity?: number;
+  expiryDate?: LocalDate;
+  daysUntilExpiry: number | null;
+  urgency: RestockUrgency;
+  reasons: string[];
+  targetQuantity: number | null;
+  recommendedQuantity: number | null;
+  recommendedPackages: number | null;
+  recommendedPackageTotal: number | null;
+  notes?: string;
+}
+
+export interface RestockSufficientItem {
+  medId: string;
+  medName: string;
+  unit: string;
+  remaining: number;
+  dailyConsumption: number;
+  doseEstimated: boolean;
+  daysLeft: number;
+}
+
+export interface RestockUncalculatedItem {
+  medId: string;
+  medName: string;
+  remaining: number | null;
+  unit: string;
+  reason: string;
+}
+
+export interface RestockPlanOptions {
+  /** 建议购买量的目标备药天数，默认 30 天。 */
+  targetDays?: number;
+  /** 默认判定「需要买」的可用天数门槛，默认 7 天（与库存页一致）。 */
+  alertDays?: number;
+  /** 临期预警天数，默认 30 天（与库存页一致）。 */
+  expiringDays?: number;
+  /** 当前本地日期，测试可注入。 */
+  today?: LocalDate;
+  /** 用户明确指定了目标备药天数（如出差 15 天）时为 true：只要撑不够 targetDays 就纳入购买清单。 */
+  includeShortfallForTargetDays?: boolean;
+}
+
+export interface RestockPlanResult {
+  today: LocalDate;
+  targetDays: number;
+  alertDays: number;
+  expiringDays: number;
+  needToBuy: RestockRecommendation[];
+  sufficient: RestockSufficientItem[];
+  uncalculated: RestockUncalculatedItem[];
+}
+
+function diffLocalDays(from: LocalDate, to: LocalDate): number {
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const [ty, tm, td] = to.split('-').map(Number);
+  const fromUtc = Date.UTC(fy || 1970, (fm || 1) - 1, fd || 1);
+  const toUtc = Date.UTC(ty || 1970, (tm || 1) - 1, td || 1);
+  return Math.round((toUtc - fromUtc) / 86_400_000);
+}
+
+const RESTOCK_URGENCY_ORDER: Readonly<Record<RestockUrgency, number>> = {
+  expired: 0,
+  empty: 1,
+  low: 2,
+  days_low: 3,
+  shortfall: 4,
+  expiring: 5,
+};
+
+function resolveDailyConsumptionForRestock(
+  med: Medication,
+  rules: ReminderRule[],
+): {
+  daily: number;
+  dose?: StructuredDose;
+  estimated: boolean;
+  unavailableReason?: 'no_schedule' | 'no_dose' | 'unit_mismatch';
+} {
+  const enabledRules = rules.filter((r) => r.enabled && !r.deleted && r.medId === med.id);
+  if (enabledRules.length === 0) {
+    return { daily: 0, estimated: false, unavailableReason: 'no_schedule' };
+  }
+
+  const confirmed = getConfirmedDose(med);
+  const suggested = confirmed ? undefined : suggestStructuredDose(med.amountPerDose || '', med.inventory?.unit);
+  const dose = confirmed ?? suggested;
+  if (!dose) {
+    return { daily: 0, estimated: false, unavailableReason: 'no_dose' };
+  }
+  if (med.inventory?.unit && !areDoseUnitsCompatible(med.inventory.unit, dose.unit)) {
+    return { daily: 0, dose, estimated: !confirmed, unavailableReason: 'unit_mismatch' };
+  }
+
+  const daysOfWeek = med.daysOfWeek ?? [];
+  const daysPerWeek = daysOfWeek.length > 0 ? daysOfWeek.length : 7;
+  const weekdayFactor = daysPerWeek / 7;
+  const dosesPerCalendarDay = enabledRules.reduce((sum, rule) => {
+    const cycleLength = (rule.cycle?.activeDays ?? 0) + (rule.cycle?.restDays ?? 0);
+    const cycleFactor = rule.cycle && cycleLength > 0 ? rule.cycle.activeDays / cycleLength : 1;
+    return sum + weekdayFactor * cycleFactor;
+  }, 0);
+  return {
+    daily: roundStock(dose.quantity * dosesPerCalendarDay),
+    dose,
+    estimated: !confirmed,
+  };
+}
+
+/**
+ * 计算购药/补货计划：结合当前剩余量、日均消耗、低库存预警线、单盒包装量与有效期，
+ * 输出「明确需要买/更换」「暂不需要买」「信息不全无法自动核算」三类清单。
+ */
+export function calculateRestockPlan(
+  meds: readonly Medication[],
+  rules: readonly ReminderRule[],
+  options: RestockPlanOptions = {},
+): RestockPlanResult {
+  const today = options.today ?? toLocalDate();
+  const targetDays = Math.min(365, Math.max(1, Math.round(options.targetDays ?? 30)));
+  const alertDays = Math.min(365, Math.max(1, Math.round(options.alertDays ?? 7)));
+  const expiringDays = Math.min(365, Math.max(1, Math.round(options.expiringDays ?? 30)));
+  const includeShortfall = Boolean(options.includeShortfallForTargetDays);
+  const expiringCutoff = addLocalDays(today, expiringDays);
+
+  const activeRules = rules.filter((r) => r.enabled && !r.deleted);
+  const needToBuy: RestockRecommendation[] = [];
+  const sufficient: RestockSufficientItem[] = [];
+  const uncalculated: RestockUncalculatedItem[] = [];
+
+  for (const med of meds) {
+    if (med.deleted) continue;
+    const medRules = activeRules.filter((r) => r.medId === med.id);
+    const consumption = resolveDailyConsumptionForRestock(med, medRules);
+    const daily = consumption.daily;
+
+    const hasInventory = Boolean(med.inventory) && Number.isFinite(med.inventory!.remaining);
+    const remaining = hasInventory ? Math.max(0, roundStock(med.inventory!.remaining)) : null;
+    const unit = med.inventory?.unit?.trim() || consumption.dose?.unit || med.doseUnit?.trim() || '片';
+    const lowThreshold = hasInventory ? getLowStockThreshold(med) : null;
+    const packageQuantity = typeof med.inventory?.packageQuantity === 'number'
+      && Number.isFinite(med.inventory.packageQuantity)
+      && med.inventory.packageQuantity > 0
+      ? roundStock(med.inventory.packageQuantity)
+      : undefined;
+
+    const daysLeft = remaining != null && daily > 0
+      ? (remaining <= 0 ? 0 : Math.floor(remaining / daily))
+      : null;
+
+    const expiryDate = getMedicationExpiryLocalDate(med);
+    const daysUntilExpiry = expiryDate ? diffLocalDays(today, expiryDate) : null;
+    const isExpired = expiryDate != null && expiryDate < today;
+    const isExpiringSoon = expiryDate != null && !isExpired && expiryDate <= expiringCutoff;
+
+    const isEmpty = remaining != null && remaining <= 0;
+    const isCountLow = hasInventory && isLowStock(med);
+    const isDaysLow = daysLeft != null && daysLeft <= alertDays;
+    const isShortForTarget = includeShortfall && remaining != null && daily > 0
+      && remaining < roundStock(daily * targetDays);
+
+    const reasons: string[] = [];
+    if (isExpired) reasons.push(`已过期（${expiryDate}），需更换购买`);
+    else if (isExpiringSoon) reasons.push(`即将过期（${expiryDate}，剩 ${daysUntilExpiry} 天），需更换`);
+    if (isEmpty) reasons.push('已用完');
+    else if (daysLeft != null && daysLeft <= 0) reasons.push('不足 1 天用量');
+    else if (isDaysLow) reasons.push(`仅够吃约 ${daysLeft} 天`);
+    else if (isShortForTarget) reasons.push(`当前仅够吃约 ${daysLeft} 天，不够 ${targetDays} 天`);
+    if (!isEmpty && isCountLow && lowThreshold != null) {
+      reasons.push(`低于预警线（${lowThreshold}${unit}）`);
+    }
+
+    if (reasons.length > 0) {
+      const urgency: RestockUrgency = isExpired
+        ? 'expired'
+        : isEmpty
+          ? 'empty'
+          : (isCountLow || (daysLeft != null && daysLeft <= 3))
+            ? 'low'
+            : isDaysLow
+              ? 'days_low'
+              : isShortForTarget
+                ? 'shortfall'
+                : 'expiring';
+
+      let targetQuantity: number | null = null;
+      let recommendedQuantity: number | null = null;
+      let recommendedPackages: number | null = null;
+      let recommendedPackageTotal: number | null = null;
+
+      if (daily > 0) {
+        targetQuantity = roundStock(daily * targetDays);
+        let usableRemaining = 0;
+        if (!isExpired && remaining != null) {
+          usableRemaining = isExpiringSoon && daysUntilExpiry != null
+            ? Math.min(remaining, roundStock(daily * Math.max(0, daysUntilExpiry)))
+            : remaining;
+        }
+        let deficit = roundStock(Math.max(0, targetQuantity - usableRemaining));
+        if (deficit <= 0 && isCountLow && lowThreshold != null && remaining != null) {
+          deficit = roundStock(Math.max(0, lowThreshold - remaining));
+        }
+        if (deficit > 0) {
+          recommendedQuantity = deficit;
+          if (packageQuantity) {
+            recommendedPackages = Math.ceil(deficit / packageQuantity);
+            recommendedPackageTotal = roundStock(recommendedPackages * packageQuantity);
+          }
+        }
+      } else if (packageQuantity) {
+        recommendedQuantity = packageQuantity;
+        recommendedPackages = 1;
+        recommendedPackageTotal = packageQuantity;
+      }
+
+      needToBuy.push({
+        medId: med.id,
+        medName: med.name,
+        dosageText: med.dosageText || undefined,
+        unit,
+        remaining,
+        dailyConsumption: daily,
+        doseEstimated: consumption.estimated,
+        daysLeft,
+        lowThreshold,
+        packageQuantity,
+        expiryDate,
+        daysUntilExpiry,
+        urgency,
+        reasons,
+        targetQuantity,
+        recommendedQuantity,
+        recommendedPackages,
+        recommendedPackageTotal,
+        notes: med.notes || undefined,
+      });
+      continue;
+    }
+
+    if (!hasInventory) {
+      uncalculated.push({
+        medId: med.id,
+        medName: med.name,
+        remaining: null,
+        unit,
+        reason: '未录入库存',
+      });
+      continue;
+    }
+
+    if (daily <= 0) {
+      const reason = consumption.unavailableReason === 'no_schedule'
+        ? '未开启服药提醒（或按需服用），无法推算每日消耗'
+        : consumption.unavailableReason === 'unit_mismatch'
+          ? '库存单位与每次用量单位不一致'
+          : '每次用量未填明确数字，无法推算每日消耗';
+      uncalculated.push({
+        medId: med.id,
+        medName: med.name,
+        remaining,
+        unit,
+        reason,
+      });
+      continue;
+    }
+
+    sufficient.push({
+      medId: med.id,
+      medName: med.name,
+      unit,
+      remaining: remaining!,
+      dailyConsumption: daily,
+      doseEstimated: consumption.estimated,
+      daysLeft: daysLeft!,
+    });
+  }
+
+  needToBuy.sort((a, b) =>
+    (RESTOCK_URGENCY_ORDER[a.urgency] - RESTOCK_URGENCY_ORDER[b.urgency])
+    || ((a.daysLeft ?? Number.POSITIVE_INFINITY) - (b.daysLeft ?? Number.POSITIVE_INFINITY))
+    || a.medName.localeCompare(b.medName, 'zh-Hans-CN'),
+  );
+  sufficient.sort((a, b) => a.daysLeft - b.daysLeft || a.medName.localeCompare(b.medName, 'zh-Hans-CN'));
+  uncalculated.sort((a, b) => a.medName.localeCompare(b.medName, 'zh-Hans-CN'));
+
+  return {
+    today,
+    targetDays,
+    alertDays,
+    expiringDays,
+    needToBuy,
+    sufficient,
+    uncalculated,
+  };
 }

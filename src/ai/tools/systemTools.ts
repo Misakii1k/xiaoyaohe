@@ -89,7 +89,7 @@ export const presentCard: AssistantTool = {
   name: 'present_card',
   label: '整理重点信息',
   risk: 'read',
-  description: '把已经查到的一组关键结论或数字整理成一张信息卡片。卡片本身已经把信息展示完整，正文不要复述卡片里的内容，只在需要补充背景或注意事项时最多写一句，没有就完全不用写正文。不要用它代替数据查询。',
+  description: '仅在确需展示结构化摘要卡时使用。不要用它代替数据查询，不要在查询工具已经返回卡片后再重复堆卡，也不要在购药计算、问答分析类场景用卡片替代清晰的文字结论。',
   parameters: {
     type: 'object',
     properties: {
@@ -405,9 +405,19 @@ export const getAppSettings: AssistantTool = {
   name: 'get_app_settings',
   label: '查看当前应用设置',
   risk: 'read',
-  description: '读取本机全部可调应用设置（主题、关怀大字、提醒总开关、铃声、滑动解锁、扫码核验、语音播报与语速、局域网同步、个人昵称与预设头像）以及当前小助手操作权限档位。',
-  parameters: { type: 'object', properties: {}, additionalProperties: false },
-  async run() {
+  description: '读取本机全部可调应用设置（主题、关怀大字、提醒总开关、铃声、滑动解锁、扫码核验、语音播报与语速、局域网同步、个人昵称与预设头像）以及当前小助手操作权限档位。默认静默查数不弹卡；仅用户明确要求查看全部当前设置时传 showCard=true。',
+  parameters: {
+    type: 'object',
+    properties: {
+      showCard: {
+        type: 'boolean',
+        description: '是否展示「当前本机设置」总览卡片，默认 false。仅用户明确要看全部设置时传 true。',
+      },
+    },
+    additionalProperties: false,
+  },
+  async run(args) {
+    const showCard = args.showCard === true;
     const items = listAdjustableSettings().map((s) => {
       const rawValue = s.get();
       return {
@@ -421,27 +431,29 @@ export const getAppSettings: AssistantTool = {
     });
     const permMode = getAssistantPermissionMode();
     const permOption = getPermissionModeOption(permMode);
-    const ui: AssistantCardBlock = {
-      type: 'card',
-      variant: 'summary',
-      icon: 'gear',
-      eyebrow: '应用设置总览',
-      title: '当前本机设置',
-      badge: permOption.shortLabel,
-      tone: 'neutral',
-      items: items.slice(0, 8).map((item) => ({
-        title: item.名称,
-        meta: item.展示值,
-        status: item.当前值 === true ? 'success' : 'muted',
-        icon: 'gear',
-      })),
-    };
+    const ui: AssistantCardBlock | undefined = showCard
+      ? {
+          type: 'card',
+          variant: 'summary',
+          icon: 'gear',
+          eyebrow: '应用设置总览',
+          title: '当前本机设置',
+          badge: permOption.shortLabel,
+          tone: 'neutral',
+          items: items.slice(0, 8).map((item) => ({
+            title: item.名称,
+            meta: item.展示值,
+            status: item.当前值 === true ? 'success' : 'muted',
+            icon: 'gear',
+          })),
+        }
+      : undefined;
     return {
       ok: true,
       小助手权限档位: { value: permMode, 名称: permOption.shortLabel },
       设置列表: items,
       可选头像列表: getAvatarList().map((a) => ({ id: a.id, 名称: a.name })),
-      ui,
+      ...(ui ? { ui } : {}),
     };
   },
 };

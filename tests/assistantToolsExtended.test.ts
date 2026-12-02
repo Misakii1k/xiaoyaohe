@@ -164,6 +164,7 @@ let currentAllowOverwrite = state.allowOverwrite;
 
 describe('Phase F assistant tools registration', () => {
   const NEW_TOOL_NAMES = [
+    'get_restock_plan',
     'edit_inventory',
     'add_medication',
     'update_medication',
@@ -181,7 +182,7 @@ describe('Phase F assistant tools registration', () => {
   ] as const;
 
   it('registers period-reminder management alongside existing assistant tools', () => {
-    expect(assistantTools).toHaveLength(29);
+    expect(assistantTools).toHaveLength(30);
     expect(findAssistantTool('set_reminder_period_settings')).toBeDefined();
     expect(findAssistantTool('count_pills')).toBeDefined();
     expect(findAssistantTool('get_day_plan')).toBeDefined();
@@ -219,7 +220,7 @@ describe('Phase F assistant tools registration', () => {
   });
 
   it('leaves read-only tools without confirm', () => {
-    const readTools = ['trigger_lan_sync', 'check_app_update'];
+    const readTools = ['get_restock_plan', 'trigger_lan_sync', 'check_app_update'];
     for (const name of readTools) {
       const tool = findAssistantTool(name);
       expect(tool?.confirm, `${name} 不应有 confirm`).toBeUndefined();
@@ -640,5 +641,58 @@ describe('batch_import_medications', () => {
     expect(result.成功录入数).toBe(2);
     expect(result.已录入药品).toContain('阿托伐他汀钙片');
     expect(result.ui.tone).toBe('success');
+  });
+});
+
+describe('get_restock_plan and silent read tools (showCard)', () => {
+  beforeEach(() => {
+    savedMeds.clear();
+  });
+
+  it('get_restock_plan returns structured purchase analysis without emitting a redundant UI card', async () => {
+    savedMeds.set('m1', {
+      id: 'm1',
+      name: '氨氯地平片',
+      inventory: { remaining: 0, unit: '片' },
+    });
+    savedMeds.set('m2', {
+      id: 'm2',
+      name: '维生素C片',
+    });
+
+    const tool = findAssistantTool('get_restock_plan')!;
+    const result = (await tool.run({})) as Record<string, unknown>;
+    expect(result.ok).toBe(true);
+    expect(result.ui).toBeUndefined();
+    expect(result.需购买数量).toBe(1);
+    const needToBuy = result.需要购买的药品 as Array<{ 药名: string; 原因: string }>;
+    expect(needToBuy[0]?.药名).toBe('氨氯地平片');
+    expect(needToBuy[0]?.原因).toContain('已用完');
+    const uncalc = result.无法自动核算的药品 as Array<{ 药名: string }>;
+    expect(uncalc.map((x) => x.药名)).toContain('维生素C片');
+  });
+
+  it('list_my_medications and get_app_settings default to silent lookup and emit cards only when showCard=true', async () => {
+    savedMeds.set('m1', {
+      id: 'm1',
+      name: '阿司匹林',
+      inventory: { remaining: 14, unit: '片' },
+    });
+
+    const listTool = findAssistantTool('list_my_medications')!;
+    const silentList = (await listTool.run({})) as Record<string, unknown>;
+    expect(silentList.ui).toBeUndefined();
+    expect(Array.isArray(silentList.药物)).toBe(true);
+
+    const cardList = (await listTool.run({ showCard: true })) as Record<string, any>;
+    expect(cardList.ui?.type).toBe('card');
+    expect(cardList.ui?.variant).toBe('inventory');
+
+    const settingsTool = findAssistantTool('get_app_settings')!;
+    const silentSettings = (await settingsTool.run({})) as Record<string, unknown>;
+    expect(silentSettings.ui).toBeUndefined();
+
+    const cardSettings = (await settingsTool.run({ showCard: true })) as Record<string, any>;
+    expect(cardSettings.ui?.type).toBe('card');
   });
 });

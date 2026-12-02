@@ -57,7 +57,7 @@ import {
   coerceEscalatePatch,
 } from './toolTypes';
 
-async function buildDayPlanResult(targetDate: LocalDate, dateLabel: string) {
+async function buildDayPlanResult(targetDate: LocalDate, dateLabel: string, showCard = true) {
   const { medById, projections, logs } = await dateSnapshot(targetDate);
   const items = projections.map((p) => {
     const med = medById.get(p.revision.medId)!;
@@ -103,19 +103,21 @@ async function buildDayPlanResult(targetDate: LocalDate, dateLabel: string) {
     next && !visibleItems.includes(next) ? `下一次是 **${next.时间} ${next.药名}**。` : '',
     hiddenCount > 0 ? `另有 ${hiddenCount} 项安排，可在今日用药查看。` : '',
   ].filter(Boolean).join(' ');
-  const ui: AssistantCardBlock = {
-    type: 'card',
-    variant: 'medication',
-    icon: 'pill',
-    eyebrow: `${targetDate} · ${active.length} 项安排`,
-    title: isToday ? '今天的用药安排' : `${dateLabel}的用药记录`,
-    badge: pending.length > 0 ? `${pending.length} 项待处理` : active.length > 0 ? '已处理' : '无安排',
-    tone: pending.length > 0 ? 'warning' : 'success',
-    body: summary || undefined,
-    items: medicationItems,
-  };
+  const ui: AssistantCardBlock | undefined = showCard
+    ? {
+        type: 'card',
+        variant: 'medication',
+        icon: 'pill',
+        eyebrow: `${targetDate} · ${active.length} 项安排`,
+        title: isToday ? '今天的用药安排' : `${dateLabel}的用药记录`,
+        badge: pending.length > 0 ? `${pending.length} 项待处理` : active.length > 0 ? '已处理' : '无安排',
+        tone: pending.length > 0 ? 'warning' : 'success',
+        body: summary || undefined,
+        items: medicationItems,
+      }
+    : undefined;
   return {
-    ui,
+    ...(ui ? { ui } : {}),
     日期: targetDate,
     共几项: active.length,
     已吃: active.filter((i) => i.状态 === '已吃').length,
@@ -129,10 +131,16 @@ export const getTodayPlan: AssistantTool = {
   name: 'get_today_plan',
   label: '看看今天的吃药安排',
   risk: 'read',
-  description: '查询今天要吃哪些药、各时段时间和用量，以及哪些已经吃了、哪些还没吃。回答"今天吃什么药/还有什么没吃"类问题前先调用它。',
-  parameters: { type: 'object', properties: {}, additionalProperties: false },
-  async run() {
-    return buildDayPlanResult(toLocalDate(), '今天');
+  description: '查询今天要吃哪些药、各时段时间和用量，以及哪些已经吃了、哪些还没吃。回答"今天吃什么药/还有什么没吃"类问题前先调用它；若只是后台核对信息不想弹卡，可传 showCard=false。',
+  parameters: {
+    type: 'object',
+    properties: {
+      showCard: { type: 'boolean', description: '是否展示今日用药安排卡片，默认 true' },
+    },
+    additionalProperties: false,
+  },
+  async run(args) {
+    return buildDayPlanResult(toLocalDate(), '今天', args.showCard !== false);
   },
 };
 
@@ -145,6 +153,7 @@ export const getDayPlan: AssistantTool = {
     type: 'object',
     properties: {
       date: { type: 'string', description: '日期，支持 YYYY-MM-DD 或 "今天"、"昨天"、"前天"、"明天"' },
+      showCard: { type: 'boolean', description: '是否展示该日用药卡片，默认 true' },
     },
     required: ['date'],
     additionalProperties: false,
@@ -152,7 +161,7 @@ export const getDayPlan: AssistantTool = {
   async run(args) {
     const resolved = resolveLocalDateArg(args.date, { allowFuture: true });
     if (resolved.error || !resolved.date) return { ok: false, 提示: resolved.error ?? '日期无效' };
-    return buildDayPlanResult(resolved.date, resolved.label);
+    return buildDayPlanResult(resolved.date, resolved.label, args.showCard !== false);
   },
 };
 
@@ -163,11 +172,15 @@ export const getAdherenceReport: AssistantTool = {
   description: '统计最近 N 天（默认 7 天，最多 30 天）按时吃药的情况：该吃几次、吃了几次、跳过和漏掉几次。',
   parameters: {
     type: 'object',
-    properties: { days: { type: 'integer', minimum: 1, maximum: 30, description: '统计最近几天，默认 7' } },
+    properties: {
+      days: { type: 'integer', minimum: 1, maximum: 30, description: '统计最近几天，默认 7' },
+      showCard: { type: 'boolean', description: '是否展示按时服药统计卡片，默认 true' },
+    },
     additionalProperties: false,
   },
   async run(args) {
     const days = Math.min(30, Math.max(1, Number(args.days) || 7));
+    const showCard = args.showCard !== false;
     const today = toLocalDate();
     const startDate = addLocalDays(today, -(days - 1));
     const [meds, revisions] = await Promise.all([listMeds(), listScheduleRevisions()]);
@@ -182,24 +195,26 @@ export const getAdherenceReport: AssistantTool = {
       return { 药名: med.name, 该吃: s.due, 吃了: s.taken, 跳过: s.skipped, 漏掉: s.missed };
     }).filter(Boolean);
     const rate = overall.due > 0 ? `${Math.round(overall.adherenceRate * 100)}%` : '无安排';
-    const ui: AssistantCardBlock = {
-      type: 'card',
-      variant: 'stats',
-      icon: 'timer',
-      eyebrow: `最近 ${days} 天`,
-      title: '按时服药情况',
-      badge: rate,
-      tone: overall.due > 0 && overall.adherenceRate >= 0.8 ? 'success' : 'warning',
-      body: '按记录统计，漏服和跳过会分别列出，不代表医学判断。',
-      facts: [
-        { label: '应服', value: `${overall.due} 次` },
-        { label: '已服', value: `${overall.taken} 次` },
-        { label: '漏服', value: `${overall.missed} 次` },
-        { label: '跳过', value: `${overall.skipped} 次` },
-      ],
-    };
+    const ui: AssistantCardBlock | undefined = showCard
+      ? {
+          type: 'card',
+          variant: 'stats',
+          icon: 'timer',
+          eyebrow: `最近 ${days} 天`,
+          title: '按时服药情况',
+          badge: rate,
+          tone: overall.due > 0 && overall.adherenceRate >= 0.8 ? 'success' : 'warning',
+          body: '按记录统计，漏服和跳过会分别列出，不代表医学判断。',
+          facts: [
+            { label: '应服', value: `${overall.due} 次` },
+            { label: '已服', value: `${overall.taken} 次` },
+            { label: '漏服', value: `${overall.missed} 次` },
+            { label: '跳过', value: `${overall.skipped} 次` },
+          ],
+        }
+      : undefined;
     return {
-      ui,
+      ...(ui ? { ui } : {}),
       统计范围: `${startDate} ~ ${today}`,
       总计: { 该吃: overall.due, 吃了: overall.taken, 跳过: overall.skipped, 漏掉: overall.missed, 按时率: rate },
       分药: byMed,

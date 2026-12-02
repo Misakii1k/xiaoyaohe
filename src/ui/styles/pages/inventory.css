@@ -1627,6 +1627,91 @@
   color: var(--color-primary);
 }
 
+/* ============ 需购买清单分享（文字 / 对账卡片图片） ============ */
+.restock-share-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.restock-share-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.restock-share-control-label {
+  font-size: var(--fs-caption-sm, 13px);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.restock-share-meta {
+  font-size: var(--fs-caption-sm, 13px);
+  color: var(--color-text-muted);
+  line-height: 1.45;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.restock-share-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.restock-share-loading {
+  padding: var(--space-5);
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--fs-subheadline, 14px);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.restock-share-img-preview {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  background: #f3f6fa;
+}
+
+.restock-share-img-tip {
+  margin: 0;
+  font-size: var(--fs-caption-sm, 13px);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.restock-share-text-preview {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--fs-subheadline, 14px);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-block-size: 42dvh;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.restock-share-actions > .ui-button {
+  flex: 0 0 auto;
+  min-block-size: var(--tap);
+}
+
 /* ============ 关怀大字模式适配 ============ */
 :root[data-care='on'] .med-stat-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -36,7 +36,9 @@ import { getMedicationExpiryLocalDate, isLocalDate, toLocalDate } from '../../do
 import {
   classifyInventoryStatus,
   describeStock,
+  estimateDailyConsumption,
   estimateDaysLeft,
+  isInventoryNeedingRestock,
   roundStock,
   suggestStructuredDose,
 } from '../../features/inventory';
@@ -464,9 +466,19 @@ export const listMyMedications: AssistantTool = {
   name: 'list_my_medications',
   label: '翻翻药品清单',
   risk: 'read',
-  description: '查询登记过的所有药：名字、规格、每次用量、提醒时段与精确时间、餐前餐后、服药星期、周期用药、剩余库存与预警线、过期日，以及各时段整体提醒的设置。',
-  parameters: { type: 'object', properties: {}, additionalProperties: false },
-  async run() {
+  description: '查询登记过的所有药：名字、规格、每次用量、提醒时段与精确时间、餐前餐后、服药星期、周期用药、日均消耗、剩余库存与预警线、过期日，以及各时段整体提醒的设置。默认静默返回数据不弹卡片，方便回答单药问答、计算或改药前核对；只有用户明确要浏览「全部药品」或「全部库存列表」时，才传 showCard=true 展示「我的药物」卡片。',
+  parameters: {
+    type: 'object',
+    properties: {
+      showCard: {
+        type: 'boolean',
+        description: '是否在界面展示「我的药物」全量卡片，默认 false。仅在用户明确要求查看全部药品或全部库存清单时传 true。',
+      },
+    },
+    additionalProperties: false,
+  },
+  async run(args) {
+    const showCard = args.showCard === true;
     const [allMeds, rules, periodSettings] = await Promise.all([
       listMeds(true),
       listRules(),
@@ -475,63 +487,72 @@ export const listMyMedications: AssistantTool = {
     const meds = allMeds.filter((m) => !m.deleted);
     const deletedCount = allMeds.length - meds.length;
 
-    const medicationRows = meds.map((med): AssistantCardItem => {
-      const medRules = rules.filter((r) => r.medId === med.id && !r.deleted && r.enabled);
-      const inventoryStatus = classifyInventoryStatus(med, medRules);
-      const stock = describeStock(med, medRules);
-      const inventoryLabel = stock.remaining == null
-        ? '未设置库存'
-        : stock.remaining <= 0
-          ? '库存已空'
-          : stock.daysLeft != null && stock.daysLeft <= 7
-            ? `约 ${stock.daysLeft} 天用量（剩 ${stock.remaining}${stock.unit}）`
-            : `库存 ${stock.remaining}${stock.unit}`;
-      const status: AssistantCardItemStatus = inventoryStatus === 'empty' || inventoryStatus === 'low' || inventoryStatus === 'days_low'
-        ? 'warning'
-        : inventoryStatus === 'ok'
-          ? 'success'
-          : 'muted';
-      const reminderTimes = medRules.map((r) => r.timeLocal).slice(0, 2).join(' · ');
-      return {
-        title: med.name,
-        subtitle: [med.dosageText, med.amountPerDose ? `每次 ${med.amountPerDose}` : '', reminderTimes].filter(Boolean).join(' · '),
-        meta: inventoryLabel,
-        status,
-        statusLabel: status === 'warning' ? '需补充' : status === 'success' ? '正常' : '未设置',
-        icon: 'pill',
+    let ui: AssistantCardBlock | undefined;
+    if (showCard) {
+      const medicationRows = meds.map((med): AssistantCardItem => {
+        const medRules = rules.filter((r) => r.medId === med.id && !r.deleted && r.enabled);
+        const inventoryStatus = classifyInventoryStatus(med, medRules);
+        const stock = describeStock(med, medRules);
+        const inventoryLabel = stock.remaining == null
+          ? '未设置库存'
+          : stock.remaining <= 0
+            ? '库存已空'
+            : stock.daysLeft != null && stock.daysLeft <= 7
+              ? `约 ${stock.daysLeft} 天用量（剩 ${stock.remaining}${stock.unit}）`
+              : `库存 ${stock.remaining}${stock.unit}`;
+        const status: AssistantCardItemStatus = inventoryStatus === 'empty' || inventoryStatus === 'low' || inventoryStatus === 'days_low'
+          ? 'warning'
+          : inventoryStatus === 'ok'
+            ? 'success'
+            : 'muted';
+        const reminderTimes = medRules.map((r) => r.timeLocal).slice(0, 2).join(' · ');
+        return {
+          title: med.name,
+          subtitle: [med.dosageText, med.amountPerDose ? `每次 ${med.amountPerDose}` : '', reminderTimes].filter(Boolean).join(' · '),
+          meta: inventoryLabel,
+          status,
+          statusLabel: status === 'warning' ? '需补充' : status === 'success' ? '正常' : '未设置',
+          icon: 'pill',
+        };
+      });
+      const attentionCount = medicationRows.filter((row) => row.status === 'warning').length;
+      const hiddenMedicationCount = Math.max(0, medicationRows.length - 8);
+      const needsReview = periodSettings.filter((s) => s.state === 'needs-review');
+      ui = {
+        type: 'card',
+        variant: 'inventory',
+        icon: 'box',
+        eyebrow: `药箱 · ${medicationRows.length} 种药物`,
+        title: medicationRows.length > 0 ? '我的药物' : '还没有登记药物',
+        badge: attentionCount > 0 ? `${attentionCount} 项需补充` : '状态正常',
+        tone: attentionCount > 0 ? 'warning' : 'neutral',
+        body: medicationRows.length > 0
+          ? `每张药物条目显示规格、提醒时间和库存状态。${hiddenMedicationCount > 0 ? ` 还有 ${hiddenMedicationCount} 种药物未展开。` : ''}${needsReview.length > 0 ? ` 另有 ${needsReview.length} 个时段整体提醒待复核。` : ''}`
+          : '可以先添加药物，再让小助手帮你整理服药安排。',
+        items: medicationRows.slice(0, 8),
+        facts: [
+          { label: '药物数', value: `${medicationRows.length} 种` },
+          { label: '需留意', value: `${attentionCount} 项` },
+          { label: '时段提醒', value: `${periodSettings.length} 个时段` },
+        ],
       };
-    });
-    const attentionCount = medicationRows.filter((row) => row.status === 'warning').length;
-    const hiddenMedicationCount = Math.max(0, medicationRows.length - 8);
-    const needsReview = periodSettings.filter((s) => s.state === 'needs-review');
-    const ui: AssistantCardBlock = {
-      type: 'card',
-      variant: 'inventory',
-      icon: 'box',
-      eyebrow: `药箱 · ${medicationRows.length} 种药物`,
-      title: medicationRows.length > 0 ? '我的药物' : '还没有登记药物',
-      badge: attentionCount > 0 ? `${attentionCount} 项需补充` : '状态正常',
-      tone: attentionCount > 0 ? 'warning' : 'neutral',
-      body: medicationRows.length > 0
-        ? `每张药物条目显示规格、提醒时间和库存状态。${hiddenMedicationCount > 0 ? ` 还有 ${hiddenMedicationCount} 种药物未展开。` : ''}${needsReview.length > 0 ? ` 另有 ${needsReview.length} 个时段整体提醒待复核。` : ''}`
-        : '可以先添加药物，再让小助手帮你整理服药安排。',
-      items: medicationRows.slice(0, 8),
-      facts: [
-        { label: '药物数', value: `${medicationRows.length} 种` },
-        { label: '需留意', value: `${attentionCount} 项` },
-        { label: '时段提醒', value: `${periodSettings.length} 个时段` },
-      ],
-    };
+    }
+
     const details = meds.map((med) => {
       const medRules = rules.filter((r) => r.medId === med.id && !r.deleted);
       const enabledRules = medRules.filter((r) => r.enabled);
-      const daysLeft = estimateDaysLeft(med, enabledRules);
+      const daily = estimateDailyConsumption(med, enabledRules);
+      const daysLeft = med.inventory && med.inventory.remaining <= 0 && daily > 0
+        ? 0
+        : estimateDaysLeft(med, enabledRules);
+      const unit = med.inventory?.unit || med.doseUnit || '';
       const cycleRule = medRules.find((r) => r.cycle);
       return {
         medId: med.id,
         药名: med.name,
         规格: med.dosageText || undefined,
         每次用量: med.amountPerDose || undefined,
+        日均消耗: daily > 0 ? `${daily}${unit}/天` : undefined,
         提醒: medRules.map((r) => `${SLOT_LABEL[r.slot]} ${r.timeLocal}${r.enabled ? '' : '（已暂停）'}`),
         进餐关系: formatMealRelsBySlot(med.mealRelsBySlot, med.slots) || formatMealRels(med.mealRels) || '不限',
         服药星期: formatDaysOfWeek(med.daysOfWeek),
@@ -541,12 +562,13 @@ export const listMyMedications: AssistantTool = {
         单盒数量: med.inventory?.packageQuantity,
         低库存预警: med.inventory?.lowThreshold,
         大约还够吃: daysLeft != null ? `${daysLeft} 天` : undefined,
+        是否需补充: isInventoryNeedingRestock(med, enabledRules),
         过期日: getMedicationExpiryLocalDate(med) ?? undefined,
         备注: med.notes || undefined,
       };
     });
     return {
-      ui,
+      ...(ui ? { ui } : {}),
       药物: details,
       回收站已删药品数: deletedCount,
       时段提醒设置: periodSettings.map((s) => ({

@@ -25,9 +25,11 @@ import {
   isInventoryNeedingRestock,
   roundStock,
   calculateBatchDeductionPreview,
+  calculateRestockPlan,
   type InventoryStatus,
   type StockTone,
 } from '../features/inventory';
+import { buildRestockShareText, renderRestockCardPng } from '../features/restockShare';
 import { getMedPhotoUrls } from '../features/medPhotos';
 import { getOrCreateMed3DImage } from '../features/aiImageGen';
 import { inventoryHealthShieldImg } from '../ui/assets3d';
@@ -38,6 +40,7 @@ import { createButton } from '../ui/primitives/Button';
 import { createActionDock } from '../ui/primitives/ActionDock';
 import { createIconButton } from '../ui/primitives/IconButton';
 import { createDateControl, enhanceSelect } from '../ui/primitives/Pickers';
+import { createSegmentedControl } from '../ui/primitives/SegmentedControl';
 import { createStepper } from '../ui/primitives/Stepper';
 import {
   toLocalDate,
@@ -1137,18 +1140,231 @@ async function shareInventory(text: string): Promise<void> {
   }
 }
 
+/** 下载生成的 PNG 图片到本地（桌面浏览器与不支持文件分享时的可靠兜底）。 */
+function downloadPngBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** 优先调起系统图片分享（微信等）；不支持文件分享时自动回落保存图片。 */
+async function shareRestockImage(png: { blob: Blob; filename: string }): Promise<void> {
+  const nav = navigator as Navigator & {
+    share?: (data: { title?: string; files?: File[] }) => Promise<void>;
+    canShare?: (data: { files?: File[] }) => boolean;
+  };
+  if (typeof File !== 'undefined' && nav.share) {
+    try {
+      const file = new File([png.blob], png.filename, { type: 'image/png' });
+      if (!nav.canShare || nav.canShare({ files: [file] })) {
+        await nav.share({ title: '小药盒·购药对账单', files: [file] });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      // 不支持或失败 → 回落保存 PNG
+    }
+  }
+  downloadPngBlob(png.blob, png.filename);
+  toast('已保存对账图片，可在相册或下载中发送');
+}
+
+type RestockScopeOption = 'urgent' | '14' | '30' | '60';
+type RestockFormatOption = 'image' | 'text';
+
+/** 需购买清单导出弹层：可选备药天数 + 图片卡片/文字清单两种形式，实时预览并一键分享或保存。 */
+function openRestockShareSheet(sorted: Medication[], rulesByMedId: Map<string, ReminderRule[]>): void {
+  const allActiveRules: ReminderRule[] = [];
+  for (const list of rulesByMedId.values()) allActiveRules.push(...list);
+
+  let selectedScope: RestockScopeOption = 'urgent';
+  let selectedFormat: RestockFormatOption = 'image';
+  let latestPng: { blob: Blob; dataUrl: string; filename: string } | null = null;
+  let latestText = '';
+  let renderSeq = 0;
+  let sheet: BottomSheetHandle | undefined;
+
+  const title = el('h2', { class: 'inventory-sheet-title', text: '需购买清单' });
+  const hint = el('p', {
+    class: 'inventory-sheet-hint',
+    text: '支持选择备药天数，导出对账卡片图片或纯文字清单，方便买药时快速核对。',
+  });
+
+  const controls = el('div', { class: 'restock-share-controls' });
+  const scopeControl = createSegmentedControl<RestockScopeOption>(
+    '选择备药范围',
+    [
+      { value: 'urgent', label: '仅缺药' },
+      { value: '14', label: '14 天' },
+      { value: '30', label: '30 天' },
+      { value: '60', label: '60 天' },
+    ],
+    selectedScope,
+    (next) => {
+      selectedScope = next;
+      void refreshPreview();
+    },
+  );
+  const formatControl = createSegmentedControl<RestockFormatOption>(
+    '选择分享形式',
+    [
+      { value: 'image', label: '图片卡片' },
+      { value: 'text', label: '文字清单' },
+    ],
+    selectedFormat,
+    (next) => {
+      selectedFormat = next;
+      syncActionLabels();
+      void refreshPreview();
+    },
+  );
+
+  const scopeHint = el('div', { class: 'restock-share-meta' });
+  controls.append(
+    el('div', { class: 'restock-share-control-group' }, [
+      el('span', { class: 'restock-share-control-label', text: '核算范围 / 备药天数' }),
+      scopeControl,
+    ]),
+    el('div', { class: 'restock-share-control-group' }, [
+      el('span', { class: 'restock-share-control-label', text: '分享形式' }),
+      formatControl,
+    ]),
+    scopeHint,
+  );
+
+  const previewHost = el('div', { class: 'restock-share-preview' });
+
+  const primaryBtn = createButton({
+    label: '分享对账图片',
+    icon: 'share',
+    onClick: async () => {
+      if (selectedFormat === 'image') {
+        if (!latestPng) return;
+        await shareRestockImage(latestPng);
+      } else {
+        await shareInventory(latestText);
+      }
+    },
+  }) as HTMLButtonElement;
+
+  const secondaryBtn = createButton({
+    label: '保存图片',
+    variant: 'secondary',
+    icon: 'box',
+    onClick: async () => {
+      if (selectedFormat === 'image') {
+        if (!latestPng) return;
+        downloadPngBlob(latestPng.blob, latestPng.filename);
+        toast('已保存对账图片');
+      } else {
+        try {
+          await navigator.clipboard.writeText(latestText);
+          toast('文字清单已复制');
+        } catch {
+          toast('复制不可用，请长按上方文字复制');
+        }
+      }
+    },
+  }) as HTMLButtonElement;
+
+  const closeBtn = createButton({
+    label: '关闭',
+    variant: 'text',
+    onClick: () => sheet?.close(),
+  });
+
+  function syncActionLabels(): void {
+    const primaryLabel = primaryBtn.lastElementChild;
+    const secondaryLabel = secondaryBtn.lastElementChild;
+    if (selectedFormat === 'image') {
+      if (primaryLabel) primaryLabel.textContent = '分享对账图片';
+      if (secondaryLabel) secondaryLabel.textContent = '保存图片';
+    } else {
+      if (primaryLabel) primaryLabel.textContent = '分享文字清单';
+      if (secondaryLabel) secondaryLabel.textContent = '复制文字';
+    }
+  }
+
+  async function refreshPreview(): Promise<void> {
+    const seq = ++renderSeq;
+    const isUrgentOnly = selectedScope === 'urgent';
+    const targetDays = isUrgentOnly ? 30 : Number(selectedScope);
+    const plan = calculateRestockPlan(sorted, allActiveRules, {
+      targetDays,
+      includeShortfallForTargetDays: !isUrgentOnly,
+    });
+    latestText = buildRestockShareText(plan);
+
+    const summaryNote = isUrgentOnly
+      ? `仅筛选剩余 ≤ 7 天 / 低预警 / 临期过期的药（按补足 30 天算购买量）· 共 ${plan.needToBuy.length} 种需购`
+      : `筛选不够吃 ${targetDays} 天及临期过期的药 · 共 ${plan.needToBuy.length} 种需购`;
+    scopeHint.textContent = summaryNote;
+
+    if (selectedFormat === 'text') {
+      latestPng = null;
+      previewHost.replaceChildren(
+        el('pre', { class: 'restock-share-text-preview', text: latestText }),
+      );
+      return;
+    }
+
+    previewHost.replaceChildren(
+      el('div', { class: 'restock-share-loading', text: '正在生成高清对账卡片…' }),
+    );
+    try {
+      const png = await renderRestockCardPng(plan);
+      if (seq !== renderSeq) return;
+      latestPng = png;
+      const img = el('img', {
+        class: 'restock-share-img-preview',
+        alt: `需购买清单对账卡片（${plan.needToBuy.length} 种药品）`,
+      } as any) as HTMLImageElement;
+      img.src = png.dataUrl;
+      previewHost.replaceChildren(
+        img,
+        el('p', { class: 'restock-share-img-tip', text: '图片已按高清比例生成，可直接分享给家人或在药店对照核验。' }),
+      );
+    } catch {
+      if (seq !== renderSeq) return;
+      latestPng = null;
+      previewHost.replaceChildren(
+        el('pre', { class: 'restock-share-text-preview', text: latestText }),
+      );
+    }
+  }
+
+  const actions = el('div', { class: 'inventory-sheet-actions restock-share-actions' }, [
+    primaryBtn,
+    secondaryBtn,
+    closeBtn,
+  ]);
+
+  sheet = openBottomSheet({
+    label: '需购买清单',
+    className: 'restock-share-sheet',
+    content: [title, hint, controls, previewHost, actions],
+  });
+  void refreshPreview();
+}
+
 /** 分享前选范围：需购买清单 / 全部库存。 */
 function openShareSheet(sorted: Medication[], rulesByMedId: Map<string, ReminderRule[]>): void {
   const title = el('h2', { class: 'inventory-sheet-title', text: '分享库存清单' });
-  const hint = el('p', { class: 'inventory-sheet-hint', text: '选要分享的范围，会调用系统分享（微信、短信等），不支持则复制到剪贴板。' });
+  const hint = el('p', { class: 'inventory-sheet-hint', text: '选要分享的范围；需购买清单支持文字和对账卡片图片两种形式。' });
   const actions = el('div', { class: 'inventory-sheet-actions' });
   let sheet: BottomSheetHandle | undefined;
   actions.append(createButton({
-    label: '需购买清单',
+    label: '需购买清单（文字 / 图片）',
     icon: 'warn',
-    onClick: async () => {
+    onClick: () => {
       sheet?.close();
-      await shareInventory(buildShareText('low', sorted, rulesByMedId));
+      openRestockShareSheet(sorted, rulesByMedId);
     },
   }));
   actions.append(createButton({
