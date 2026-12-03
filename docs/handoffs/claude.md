@@ -2,11 +2,18 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-02
+Updated: 2026-12-03
 Status: active
-Latest version: `1.3.5` (Android `versionCode: 97`, AI 助手购药计算与查数防重弹卡治理 + 库存需购清单对账卡片图片导出)
+Latest version: `1.3.6` (Android `versionCode: 98`, 库存分享图片改为药房小票样式)
 
 ## Summary of Accomplished Work
+
+### 98. 库存分享图片改为药房小票样式（`workspace/claude`，随 v1.3.6 / 98 发布）
+
+1. **视觉与信息层级（`src/features/restockShare.ts`）**：替换原白卡 + 青绿顶条 + 三列 KPI + 勾选框卡片的 Canvas 绘制，改为「药房小票」：冷灰石台面（渐变 + 光晕）、暖白纸面（细纹、投影、顶部撕口）、`NO.` 编号、四列 meta、`04` 大字 + 「待购 4 种」圆章、四列账目（勾选框 / 品名规格 / 余量日耗 / 红色购买量）、双线合计、未核算备注、条形码页脚与台面说明。
+2. **排版与边界**：画布固定 1080 宽、4:5 最小高度，纸面高度按内容累加，药多时自动加长；药名 33px、购买量 31px，缩略图可读；长药名按列宽换行后做尾行平衡，避免「喜）」这类孤字；0 条时显示「库存充足 / 暂不用买」与 `00`，印章改为「库存 / 充足」。
+3. **保留能力**：仍由 `renderRestockCardPng` 输出 PNG，复用系统分享 / 下载兜底；文字清单与 `formatRestock*` 不变；未改分享弹层的范围、格式控件。
+4. **验证**：`npm run typecheck` 0 错误；Vitest **110 文件 / 783 项**全过；用临时预览页调用真实渲染函数，截图核对 4 条、8 条、空清单、超长药名四种数据（截图存 `share-card-redesign/shots/impl/`，不入库）。
 
 ### 97. AI 助手购药计算、查数防重弹卡治理与库存「需购买清单」对账卡片图片导出（`workspace/claude`，随 v1.3.5 / 97 发布）
 

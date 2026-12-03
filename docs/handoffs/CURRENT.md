@@ -1,9 +1,15 @@
 # Current Integration State
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.5 (versionCode 97)
-Latest integration tag: v1.3.5
+Product version: 1.3.6 (versionCode 98)
+Latest integration tag: v1.3.6
+
+## Release v1.3.6 (versionCode 98, workspace/claude)
+
+- **库存分享图片重做**：`src/features/restockShare.ts` 的 Canvas 卡片从白卡 + 三列 KPI 改为「药房小票」：冷灰台面上一张暖白小票，带撕口、待购圆章、勾选框、四列账目与条形码；药名放大到 33px，购买量用红色大字，缩略图也能读清。
+- **自适应排版**：画布固定 1080 宽、4:5 主尺寸；药多时小票自动加高不裁切；长药名自动换行并平衡尾行，空清单与未核算各有专门排版；结果仍走系统图片分享与本地保存兜底。
+- **验证**：`npm run typecheck` 0 错误；Vitest 110 文件 / 783 项全过；用真实渲染截图核对 4 条、8 条、空清单、超长药名四种数据；发布说明 `docs/releases/1.3.6.md`。
 
 ## Release v1.3.5 (versionCode 97, workspace/claude)
 
