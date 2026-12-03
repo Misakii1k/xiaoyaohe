@@ -2,8 +2,14 @@
 
 Updated: 2026-12-03
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.6 (versionCode 98)
-Latest integration tag: v1.3.6
+Product version: 1.3.7 (versionCode 99)
+Latest integration tag: v1.3.7
+
+## Release v1.3.7 (versionCode 99, workspace/claude)
+
+- **保存图片真正落相册**：安卓 WebView 不支持网页 blob 下载，原「保存图片」只提示成功、相册无图。新增原生桥 `MedboxImageSaverPlugin`，Android 10+ 直接写入 `Pictures/小药盒`（免权限），旧机型按需申请一次存储权限；失败会明确提示，不再假成功。
+- **分享改走系统面板**：`navigator.share` 在 WebView 不可用，现由 FileProvider + `ACTION_SEND` 拉起系统分享，可直接发微信；原生失败才回落网页下载。
+- **验证**：`npm run typecheck` 0 错误；新增 `tests/nativeImageSaver.test.ts`，Vitest 全量通过；Android `compileReleaseJavaWithJavac` 通过；发布说明 `docs/releases/1.3.7.md`。
 
 ## Release v1.3.6 (versionCode 98, workspace/claude)
 

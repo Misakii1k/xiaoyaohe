@@ -110,6 +110,7 @@ export const VERSION_CODE_BY_VERSION = Object.freeze({
   '1.3.4': 96,
   '1.3.5': 97,
   '1.3.6': 98,
+  '1.3.7': 99,
 });
 
 /**

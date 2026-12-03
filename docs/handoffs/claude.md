@@ -4,9 +4,17 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-12-03
 Status: active
-Latest version: `1.3.6` (Android `versionCode: 98`, 库存分享图片改为药房小票样式)
+Latest version: `1.3.7` (Android `versionCode: 99`, 对账卡片改原生保存相册与系统分享)
 
 ## Summary of Accomplished Work
+
+### 99. 对账卡片改原生保存相册与系统分享（`workspace/claude`，随 v1.3.7 / 99 发布）
+
+1. **问题**：安卓 App 的 WebView 不支持 `<a download>` 的 blob 下载，「保存图片」只弹成功提示但相册无图；`navigator.share` 在 WebView 也不可用，分享同样回落到失效的下载。
+2. **原生桥**：新增 `android/.../MedboxImageSaverPlugin.java` 并在 `MainActivity` 注册。保存走 MediaStore（Android 10+ 写入 `Pictures/小药盒`，无需权限；Android 9 及以下按需申请一次 `WRITE_EXTERNAL_STORAGE`，`maxSdkVersion=28`）；分享用 FileProvider + `ACTION_SEND` 拉起系统分享面板。
+3. **前端**：新增 `src/features/nativeImageSaver.ts`（`saveRestockPngToGallery` / `shareRestockPngNatively`），`MedInventory.ts` 在原生环境优先走原生保存/分享，失败再回落网页下载；提示改为「已保存到相册 · 相册/小药盒」，不再无条件报成功。
+4. **验证**：`npm run typecheck` 0 错误；`npx vitest` 新增 `tests/nativeImageSaver.test.ts`（3 项）并全量通过；`:app:compileReleaseJavaWithJavac` BUILD SUCCESSFUL；真机相册落图待安装 1.3.7 后目检。
+5. **版本夹具**：1.3.6/98 时夹具为 1.3.20/99，与固定跨源夹具 `0.9.99/99` 撞码，`release-bump` 无法自动推位；本次手工将动态夹具推到 1.3.21/100（`0.9.99/99` 保持不动）。
 
 ### 98. 库存分享图片改为药房小票样式（`workspace/claude`，随 v1.3.6 / 98 发布）
 
