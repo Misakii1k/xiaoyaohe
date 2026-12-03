@@ -30,6 +30,11 @@ import {
   type StockTone,
 } from '../features/inventory';
 import { buildRestockShareText, renderRestockCardPng } from '../features/restockShare';
+import {
+  nativeImageSaverAvailable,
+  saveRestockPngToGallery,
+  shareRestockPngNatively,
+} from '../features/nativeImageSaver';
 import { getMedPhotoUrls } from '../features/medPhotos';
 import { getOrCreateMed3DImage } from '../features/aiImageGen';
 import { inventoryHealthShieldImg } from '../ui/assets3d';
@@ -1153,8 +1158,18 @@ function downloadPngBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** 优先调起系统图片分享（微信等）；不支持文件分享时自动回落保存图片。 */
-async function shareRestockImage(png: { blob: Blob; filename: string }): Promise<void> {
+/** 优先调起系统图片分享（微信等）；不支持文件分享时自动回落保存到相册。 */
+async function shareRestockImage(png: { blob: Blob; dataUrl: string; filename: string }): Promise<void> {
+  // 安卓 App 的 WebView 不支持网页分享与 blob 下载，统一走原生分享面板。
+  if (nativeImageSaverAvailable()) {
+    if (await shareRestockPngNatively(png.dataUrl, png.filename)) return;
+    if (await saveRestockPngToGallery(png.dataUrl, png.filename)) {
+      toast('已保存到相册，可在微信中手动发送');
+      return;
+    }
+    toast('分享失败，请稍后重试');
+    return;
+  }
   const nav = navigator as Navigator & {
     share?: (data: { title?: string; files?: File[] }) => Promise<void>;
     canShare?: (data: { files?: File[] }) => boolean;
@@ -1260,6 +1275,11 @@ function openRestockShareSheet(sorted: Medication[], rulesByMedId: Map<string, R
     onClick: async () => {
       if (selectedFormat === 'image') {
         if (!latestPng) return;
+        if (nativeImageSaverAvailable()) {
+          const saved = await saveRestockPngToGallery(latestPng.dataUrl, latestPng.filename);
+          toast(saved ? '已保存到相册 · 相册/小药盒' : '保存失败，请稍后重试');
+          return;
+        }
         downloadPngBlob(latestPng.blob, latestPng.filename);
         toast('已保存对账图片');
       } else {
