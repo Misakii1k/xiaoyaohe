@@ -4,11 +4,26 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-12-05
 Status: active
-Latest version: `1.3.7` (Android `versionCode: 99`, 本地已完成库存录入全面升级与 AI 助手 9 图/无气泡排版/自主规划改造，尚未发版)
+Latest version: `1.3.8` (Android `versionCode: 100`, 正在随 `v1.3.8` 发布上线)
 
 ## Summary of Accomplished Work
 
-### 100. 库存按盒/按瓶与五大入库方式升级 + AI 助手九图上传、无气泡文档流排版与自主规划改造（`workspace/claude`，待提交/发版）
+### 101. 今日页「下一顿」整组一键打卡优化 + 原生断点续传自动重连更新 + 动态轻/完整更新门控（`workspace/claude`，随 v1.3.8 / 100 发布）
+
+1. **今日页移除单药重复聚焦卡与时段排序优化**（`src/pages/Today.ts`、`src/ui/styles/pages/today.css`、`tests/todayUiContracts.test.ts`）：
+   - 移除首屏重复的单药「下一次用药」大卡片（`.today-focus-section`），改为由下方「今日用药安排」直接承接；
+   - 新增 `sortTodaySlotGroups()`：当天视图自动将待服时段排在前面，把最近一个待服时段高亮为「下一顿」（`.is-next-focus` + `.today-next-badge`）并突出主色「一键打卡（N种）」按钮，已全部服完/处理的时段自动沉底（`.is-completed-group`），顶部进度卡追加完成态徽标；历史/未来日期视图维持自然时间顺序且保持只读。
+2. **Android 原生断点续传与网络波动自动重连**（`android/.../ResumableHttpDownloader.java`、`android/.../ApkDistributionPlugin.java`、`android/.../ResumableHttpDownloaderTest.java`、`src/sync/lan/apkTransport.ts`、`src/pages/settings/panels/AppUpdatePanel.ts`、`src/ui/HomeUpdateBottomSheet.ts`）：
+   - 新增 `ResumableHttpDownloader`：使用 `.part` + `.part.meta` 保存 `url`/`etag`/`lastModified`/`totalBytes`，发送 `Range: bytes=<offset>-` 与 `If-Range`，正确处理 `206`/`200`/`416`/5xx/提前截断，支持最多 6 次退避自动重连（任意字节推进即清零连续失败计数），失败后保留 `.part` 供下次点击继续续传；
+   - `downloadAndUnpackBundle` 改用确定性缓存名 `bundle-v<version>.zip` 实现秒级包断点续传；`autoPruneStorageOnStartup` 保护 24 小时内续传分片，`deleteApk` 同步清理 `.part`/`.part.meta`；
+   - 前端完整包与秒级更新均监听原生 `downloadProgress` 实时展示百分比、断点续传标识与「网络波动，正在断点重连（第 X/6 次）…」。
+3. **动态区分前端轻更新与底层原生更新并自动关闭轻更新按钮**（`scripts/lib/release-utils.mjs`、`scripts/gen-version.mjs`、`functions/version.json.ts`、`src/sync/lan/apkTransport.ts`、`src/sync/lan/updateRecommendation.ts`、`src/pages/settings/panels/AppUpdatePanel.ts`、`src/ui/HomeUpdateBottomSheet.ts`、`src/ui/styles/components/home-update-sheet.css`）：
+   - `release-utils.mjs` 新增 `isNativeImpactPath`、`buildGradleDiffHasNativeChanges`、`detectNativeChangesSinceLastTag`、`resolveReleaseUpdatePolicy`，自动识别距上个 tag 是否有 Android 原生/Capacitor 改动；
+   - `gen-version.mjs` 与 `functions/version.json.ts` 联合解析并下发 `updateScope`（`'web' | 'native'`）及动态 `minNativeVersionCode`（原生改动时抬高至本版 `versionCode`，且不破坏未声明时回退 58 的历史契约）；
+   - `updateRecommendation.ts` 新增 `native-update-required` 判定与大白话理由；`AppUpdatePanel` 与 `HomeUpdateBottomSheet` 在原生底层更新或底座不满足时彻底关闭（隐藏）「一键秒级更新」按钮，徽章标明「需完整安装」，并统一展示动态推荐说明条。
+4. **验证**：Android `ResumableHttpDownloaderTest` `BUILD SUCCESSFUL`；Vitest 112 文件全过；`docs/releases/1.3.8.md` 通过 `tone_lint.py` 与 `releaseNotesJargon.test.ts`。
+
+### 100. 库存按盒/按瓶与五大入库方式升级 + AI 助手九图上传、无气泡文档流排版与自主规划改造（`workspace/claude`，已提交 `a152585`，随 v1.3.8 / 100 发布）
 
 1. **包装单位模型与折合展示**（`src/db/schema.ts`、`src/db/inventoryHelpers.ts`、`src/security/validation.ts`、`src/features/inventory.ts`、`src/features/restockShare.ts`、`src/pages/MedEdit.ts`）：
    - `MedicationInventory` 新增可选 `packageUnit`（支持 `盒 / 瓶 / 板 / 袋 / 支`，缺省按「盒」兼容旧数据），保持底层以最小服药单位记账，确保打卡扣减、可用天数推算、分药预扣与购药小票全链路兼容；

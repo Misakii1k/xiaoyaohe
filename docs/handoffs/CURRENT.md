@@ -1,9 +1,16 @@
 # Current Integration State
 
-Updated: 2026-12-03
+Updated: 2026-12-05
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.7 (versionCode 99)
-Latest integration tag: v1.3.7
+Product version: 1.3.8 (versionCode 100)
+Latest integration tag: v1.3.8
+
+## Release v1.3.8 (versionCode 100, workspace/claude)
+
+- **库存按盒/按瓶与五大入库升级 + AI 助手九图/无气泡/自主规划**：`MedicationInventory` 新增 `packageUnit`（盒/瓶/板/袋/支），库存页「添加库存」聚合 2×2 快捷入库（最多 9 图联合视觉识别药单/药盒、粘贴购药文字、连续扫码+GS1 效期、批量按盒补货）与单药按包装切换；AI 助手支持 9 图上传、多图 `batch_restock_inventory` 批量入库（工具总数 30 → 31）、无头像无气泡文档流排版及目标导向自主规划（`MAX_TOOL_ROUNDS = 10`）。
+- **今日页移除单药重复卡片并强化「下一顿」整组一键打卡**：移除首屏冗余单药「下一次用药」大卡片，改为 `sortTodaySlotGroups` 自动把待服时段排前并高亮「下一顿」、突出主色「一键打卡（N种）」按钮，已服完时段自动沉底，顶部进度卡展示完成态。
+- **应用更新断点续传自动重连与动态轻/完整更新门控**：Android 原生新增 `ResumableHttpDownloader`（`.part` + `.part.meta`、`Range`/`If-Range`、`206`/`200`/`416` 处理、最多 6 次退避重连且进度推进清零失败计数、重启保留 24h 内分片），完整包与秒级包均支持断点续传与重连进度提示；`release-utils.mjs`、`gen-version.mjs`、`functions/version.json.ts` 与客户端 `updateRecommendation.ts` / `AppUpdatePanel.ts` / `HomeUpdateBottomSheet.ts` 联合支持动态 `updateScope`（`web` vs `native`）与 `minNativeVersionCode`，包含底层原生改动时自动关闭轻更新按钮并引导完整安装（本版 `updateScope: native`，`minNativeVersionCode: 100`）。
+- **发布说明**：`docs/releases/1.3.8.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.3.7 (versionCode 99, workspace/claude)
 
