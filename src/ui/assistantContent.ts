@@ -8,6 +8,7 @@ import {
   executeAssistantUndo,
   getAssistantUndoEntry,
 } from '../ai/assistantUndo';
+import { setPendingInventoryReview } from '../ai/pendingInventoryReview';
 import { el, icon, toast, type IconName } from './components';
 import { highlightCode } from './assistantHighlight';
 
@@ -364,6 +365,30 @@ export function renderAssistantBlock(
       facts.append(el('div', {}, [el('dt', { text: fact.label }), el('dd', { text: fact.value })]));
     }
     card.append(facts);
+  }
+
+  // 3.4 待核对库存清单：一键携带识别结果跳到库存页并自动打开统一核对抽屉
+  if (block.inventoryReviewItems?.length) {
+    const reviewItems = block.inventoryReviewItems;
+    const reviewBtn = el(
+      'button',
+      {
+        class: 'ai-card-action-btn ai-card-review-btn',
+        type: 'button',
+      },
+      [
+        el('span', { text: block.inventoryReviewLabel || '打开库存核对表细调' }),
+        icon('chevron-right'),
+      ],
+    ) as HTMLButtonElement;
+    reviewBtn.onclick = () => {
+      setPendingInventoryReview({
+        items: reviewItems,
+        sourceLabel: '小助手识单',
+      });
+      onNavigate('/meds/inventory');
+    };
+    card.append(reviewBtn);
   }
 
   // 3.5 视觉数药片结构化预览卡：标注缩略图 + 一键微调并回填库存（历史剥离原图后降级）

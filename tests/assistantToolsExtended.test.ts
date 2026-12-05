@@ -182,8 +182,9 @@ describe('Phase F assistant tools registration', () => {
   ] as const;
 
   it('registers period-reminder management alongside existing assistant tools', () => {
-    expect(assistantTools).toHaveLength(30);
+    expect(assistantTools).toHaveLength(31);
     expect(findAssistantTool('set_reminder_period_settings')).toBeDefined();
+    expect(findAssistantTool('batch_restock_inventory')).toBeDefined();
     expect(findAssistantTool('count_pills')).toBeDefined();
     expect(findAssistantTool('get_day_plan')).toBeDefined();
     expect(findAssistantTool('list_deleted_medications')).toBeDefined();

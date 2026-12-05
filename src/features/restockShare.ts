@@ -5,8 +5,9 @@ function formatNum(value: number): string {
 }
 
 export function formatRestockBuyHeadline(item: RestockRecommendation, targetDays: number): string {
+  const pkgUnit = item.packageUnit || '盒';
   if (item.recommendedPackages != null && item.packageQuantity != null) {
-    return `建议买 ${item.recommendedPackages} 盒`;
+    return `建议买 ${item.recommendedPackages} ${pkgUnit}`;
   }
   if (item.recommendedQuantity != null) {
     return `建议买 ${formatNum(item.recommendedQuantity)}${item.unit}`;
@@ -60,9 +61,10 @@ export function buildRestockShareText(plan: RestockPlanResult): string {
 
   const rows = plan.needToBuy.map((item) => {
     const spec = item.dosageText ? `（${item.dosageText}）` : '';
+    const pkgUnit = item.packageUnit || '盒';
     const buyMain = formatRestockBuyHeadline(item, plan.targetDays);
     const buyExtra = item.recommendedPackages != null && item.packageQuantity != null && item.recommendedQuantity != null
-      ? `（约补 ${formatNum(item.recommendedQuantity)}${item.unit}，每盒 ${formatNum(item.packageQuantity)}${item.unit}）`
+      ? `（约补 ${formatNum(item.recommendedQuantity)}${item.unit}，每${pkgUnit} ${formatNum(item.packageQuantity)}${item.unit}）`
       : '';
     const remainText = item.remaining != null ? `${formatNum(item.remaining)}${item.unit}` : '未录入库存';
     const dailyText = item.dailyConsumption > 0 ? `${formatNum(item.dailyConsumption)}${item.unit}/天` : '按需/无日耗';
@@ -281,9 +283,10 @@ function buildRow(ctx: CanvasRenderingContext2D, item: RestockRecommendation, ta
   const nameLines = balanceWrappedLines(wrapChineseText(ctx, item.medName, NAME_W));
   const badge = formatRestockBadge(item).label;
 
+  const pkgUnit = item.packageUnit || '盒';
   const specParts: string[] = [];
   if (item.dosageText) specParts.push(item.dosageText);
-  if (item.packageQuantity != null) specParts.push(`${formatNum(item.packageQuantity)}${item.unit}/盒`);
+  if (item.packageQuantity != null) specParts.push(`${formatNum(item.packageQuantity)}${item.unit}/${pkgUnit}`);
   const spec = specParts.join(' · ');
 
   const remainMain = item.remaining != null ? `${formatNum(item.remaining)}${item.unit}` : '未录库存';
@@ -294,7 +297,7 @@ function buildRow(ctx: CanvasRenderingContext2D, item: RestockRecommendation, ta
       : '无固定日耗';
 
   const buyMain = item.recommendedPackages != null
-    ? `${formatNum(item.recommendedPackages)} 盒`
+    ? `${formatNum(item.recommendedPackages)} ${pkgUnit}`
     : item.recommendedQuantity != null
       ? `${formatNum(item.recommendedQuantity)}${item.unit}`
       : '按需补购';

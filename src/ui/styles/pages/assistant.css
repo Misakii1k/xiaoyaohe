@@ -483,28 +483,12 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   align-items: flex-end;
   justify-content: flex-end;
 }
-/* 盒宝消息：左侧 28px 小头像 + 内容列，一眼分清“谁在说” */
+/* 现代 AI 无头像文档流样式：去掉谁发送/谁回答的头像和厚重聊天气泡 */
 .ai-msg.is-bot {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: var(--space-2);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
 }
-
-.ai-msg-avatar {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  inline-size: 28px;
-  block-size: 28px;
-  margin-block-start: 2px;
-  border-radius: var(--radius-full);
-  background: #e6f7ef;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
-  overflow: hidden;
-}
-.ai-msg-avatar img { inline-size: 24px; block-size: 24px; object-fit: contain; }
-.ai-msg-avatar.is-fallback { color: var(--color-primary); }
-.ai-msg-avatar.is-fallback svg { inline-size: 14px; block-size: 14px; }
 
 .ai-msg.is-bot.has-cards {
   flex-direction: column;
@@ -550,71 +534,72 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 .ai-msg.is-bot .ai-bubble {
   flex: 1 1 auto;
+  inline-size: 100%;
   min-inline-size: 0;
   max-inline-size: 100%;
   margin-inline: 0;
-  padding: 14px 16px 10px;
-  border-radius: 18px;
-  border-start-start-radius: 6px;
-  background: var(--color-surface-muted);
+  padding: 2px 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--color-text);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
+  border: 0;
+  box-shadow: none;
   white-space: normal;
 }
 :root[data-theme='dark'] .ai-msg.is-bot .ai-bubble {
-  background: var(--color-surface-muted);
-  border-color: var(--color-border);
-  box-shadow: var(--shadow-sm);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
-/* 出错提示：危险色浅底 + 左侧色条，与正常回复区分 */
+/* 出错提示：危险色浅底 + 左侧色条，与正常文档流区分 */
 .ai-msg.is-error .ai-bubble {
-  border-color: var(--tone-danger-border);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--tone-danger-border);
   border-inline-start: 3px solid var(--color-danger);
-  background: color-mix(in srgb, var(--tone-danger-bg) 60%, var(--ai-bot-bg));
+  background: var(--tone-danger-bg);
 }
 
-/* 状态提示（正在思考…）保持玻璃小胶囊 */
+/* 状态提示（正在思考…）：极简无框行内提示 */
 .ai-msg.is-status .ai-bubble {
   flex: 0 1 auto;
   inline-size: auto;
-  max-inline-size: 86%;
+  max-inline-size: 100%;
   align-self: flex-start;
   display: inline-flex !important;
   flex-direction: row !important;
   align-items: center !important;
   white-space: nowrap !important;
   gap: 6px;
-  padding: 8px 14px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-surface-solid) 45%, transparent);
-  border-color: color-mix(in srgb, #ffffff 50%, transparent);
+  padding: 2px 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
   box-shadow: none;
   color: var(--color-text-muted);
   font-size: var(--fs-footnote);
 }
-:root[data-theme='dark'] .ai-msg.is-status .ai-bubble { border-color: rgba(255, 255, 255, 0.10); }
+:root[data-theme='dark'] .ai-msg.is-status .ai-bubble { border: 0; }
 
 .ai-msg.is-status .ai-bubble > span {
   white-space: nowrap;
 }
 
+/* 用户输入：现代 AI 风格轻块式右对齐，无聊天尖角与重渐变 */
 .ai-msg.is-user .ai-bubble {
   align-self: flex-end;
   margin-inline-start: auto;
   margin-inline-end: 0;
-  max-inline-size: 80%;
+  max-inline-size: 86%;
   padding: 10px 14px;
-  border-radius: 22px;
-  border-end-end-radius: 8px;
+  border-radius: 16px;
   font-size: var(--fs-body);
-  line-height: 1.5;
-  /* 主色渐变玻璃，与助手气泡同族异色 */
-  background: var(--color-primary-gradient);
-  color: var(--color-on-primary);
-  border: 1px solid transparent;
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--color-primary) 30%, transparent);
+  line-height: 1.55;
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
   text-align: start;
 }
 
@@ -625,6 +610,31 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   object-fit: cover;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.ai-bubble-image-grid {
+  display: grid;
+  gap: 6px;
+  inline-size: min(264px, 100%);
+}
+
+.ai-bubble-image-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ai-bubble-image-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ai-bubble-grid-img {
+  inline-size: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  display: block;
+  cursor: pointer;
 }
 
 .ai-bubble-file {
@@ -637,12 +647,10 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
   font-weight: 500;
 }
 
-/* 附件胶囊落在主色气泡上：叠加层与文字统一走 --color-on-primary，
-   浅色为白、暗色为深墨绿，两种主题下都达标（浅 4.91 / 暗 5.05）。 */
 .ai-msg.is-user .ai-bubble-file {
-  background: color-mix(in srgb, var(--color-on-primary) 12%, transparent);
-  color: var(--color-on-primary);
-  border: 1px solid color-mix(in srgb, var(--color-on-primary) 24%, transparent);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
 }
 
 .ai-msg.is-bot .ai-bubble-file {
@@ -1580,8 +1588,109 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
 
 .ai-attach-preview:not([hidden]) {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-attach-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ai-attach-strip::-webkit-scrollbar { display: none; }
+
+.ai-attach-img-tile {
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: 58px;
+  block-size: 58px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid);
+}
+
+.ai-attach-img-thumb {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+  cursor: pointer;
+}
+
+.ai-attach-img-remove {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: var(--radius-full);
+  border: 0;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.ai-attach-img-remove svg {
+  inline-size: 12px;
+  block-size: 12px;
+}
+
+.ai-attach-add-tile {
+  flex: 0 0 auto;
+  inline-size: 58px;
+  block-size: 58px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--color-border);
+  background: var(--color-surface-solid);
+  color: var(--color-text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-attach-add-tile svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.ai-attach-counter {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ai-card-review-btn {
+  background: var(--color-primary-soft);
+  border-color: color-mix(in srgb, var(--color-primary) 32%, var(--color-border));
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.ai-lightbox-img {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 68dvh;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  margin-block-end: var(--space-3);
+  background: var(--color-surface-muted);
 }
 
 .ai-attach-chip {
@@ -1891,7 +2000,6 @@ body:has(.today-fab, .med-fab-add, .fab-add) .ai-launcher {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .ai-msg.is-bot .ai-bubble,
   .ai-content-card,
   .ai-navigation-card,
   .ai-quick-chip,

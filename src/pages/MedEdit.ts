@@ -50,7 +50,7 @@ import { parsePrescription, ParsePrescriptionError, type PrescriptionDraft } fro
 import { aHash } from '../features/phash';
 import { takePendingPrefill, takePendingInventoryPrefill } from '../ai/pendingPrefill';
 import { normalizeGtin, type ProductKey } from '../features/gs1';
-import { suggestStructuredDose } from '../features/inventory';
+import { COMMON_PACKAGE_UNITS, getPackageUnit, normalizePackageUnit, suggestStructuredDose } from '../features/inventory';
 import { parseExplicitDose } from '../domain/medicationDraft';
 import {
   getMedicationExpiryLocalDate,
@@ -60,7 +60,7 @@ import {
 import { rescheduleMedicationReminders } from '../features/reminderScheduler';
 import { createActionDock } from '../ui/primitives/ActionDock';
 import { createButton } from '../ui/primitives/Button';
-import { createDateControl, createTimeControl } from '../ui/primitives/Pickers';
+import { createDateControl, createSelectControl, createTimeControl } from '../ui/primitives/Pickers';
 import { createStepper } from '../ui/primitives/Stepper';
 
 export async function renderMedEditPage(
@@ -204,9 +204,21 @@ export async function renderMedEditPage(
   }) as HTMLInputElement;
   const packageQtyStepper = createStepper({
     value: med.inventory?.packageQuantity ?? null, min: 0, step: 1, allowEmpty: true,
-    inputMode: 'decimal', placeholder: '28', ariaLabel: '一盒 / 一瓶有多少',
+    inputMode: 'decimal', placeholder: '28', ariaLabel: '每包装有多少',
   });
   const packageQtyInput = packageQtyStepper.input;
+  const initialPackageUnit = getPackageUnit(med.inventory);
+  const packageUnitOptions = [
+    ...COMMON_PACKAGE_UNITS.map((u) => ({ value: u, label: `按${u}` })),
+    ...(COMMON_PACKAGE_UNITS.includes(initialPackageUnit as any)
+      ? []
+      : [{ value: initialPackageUnit, label: `按${initialPackageUnit}` }]),
+  ];
+  const packageUnitControl = createSelectControl({
+    value: initialPackageUnit,
+    options: packageUnitOptions,
+    ariaLabel: '包装单位',
+  });
   const lowThresholdStepper = createStepper({
     value: med.inventory?.lowThreshold ?? null, min: 0, step: 1, allowEmpty: true,
     inputMode: 'decimal', placeholder: '5', ariaLabel: '剩多少时提醒买药',
@@ -399,9 +411,10 @@ export async function renderMedEditPage(
   stockCard.append(stockGrid1);
 
   const stockGrid2 = el('div', { class: 'inventory-fields-grid' });
-  stockGrid2.append(field('一盒 / 一瓶有多少', packageQtyStepper.root));
-  stockGrid2.append(field('剩多少时提醒买药', lowThresholdStepper.root));
+  stockGrid2.append(field('包装类型', packageUnitControl.root));
+  stockGrid2.append(field('每盒 / 每瓶有多少', packageQtyStepper.root));
   stockCard.append(stockGrid2);
+  stockCard.append(field('剩多少时提醒买药', lowThresholdStepper.root));
 
   stockCard.append(daysLeftHint);
   stockCard.append(field('过期日期（可选）', expiryDatePicker.root));
@@ -1116,6 +1129,10 @@ export async function renderMedEditPage(
       unit: unit || '片',
     };
     if (packageQuantity != null) inv.packageQuantity = packageQuantity;
+    const packageUnit = normalizePackageUnit(packageUnitControl.select.value);
+    if (packageUnit && (packageQuantity != null || packageUnit !== '盒')) {
+      inv.packageUnit = packageUnit;
+    }
     if (lowThreshold != null) inv.lowThreshold = lowThreshold;
     if (sourceNote) inv.sourceNote = sourceNote;
     if (med.inventory?.lastReminderAt) inv.lastReminderAt = med.inventory.lastReminderAt;
@@ -1126,6 +1143,16 @@ export async function renderMedEditPage(
     if (inv.remaining > 0) remainingInput.value = String(inv.remaining);
     if (inv.unit) unitInput.value = inv.unit;
     if (inv.packageQuantity) packageQtyInput.value = String(inv.packageQuantity);
+    if (inv.packageUnit) {
+      const normalized = normalizePackageUnit(inv.packageUnit);
+      if (normalized) {
+        if (!Array.from(packageUnitControl.select.options).some((opt) => opt.value === normalized)) {
+          packageUnitControl.select.append(el('option', { value: normalized, text: `按${normalized}` }));
+        }
+        packageUnitControl.select.value = normalized;
+        packageUnitControl.refresh();
+      }
+    }
     if (inv.lowThreshold) lowThresholdInput.value = String(inv.lowThreshold);
     if (inv.sourceNote) inventorySourceInput.value = inv.sourceNote;
   }

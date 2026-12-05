@@ -2,11 +2,31 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-03
+Updated: 2026-12-05
 Status: active
-Latest version: `1.3.7` (Android `versionCode: 99`, 对账卡片改原生保存相册与系统分享)
+Latest version: `1.3.7` (Android `versionCode: 99`, 本地已完成库存录入全面升级与 AI 助手 9 图/无气泡排版/自主规划改造，尚未发版)
 
 ## Summary of Accomplished Work
+
+### 100. 库存按盒/按瓶与五大入库方式升级 + AI 助手九图上传、无气泡文档流排版与自主规划改造（`workspace/claude`，待提交/发版）
+
+1. **包装单位模型与折合展示**（`src/db/schema.ts`、`src/db/inventoryHelpers.ts`、`src/security/validation.ts`、`src/features/inventory.ts`、`src/features/restockShare.ts`、`src/pages/MedEdit.ts`）：
+   - `MedicationInventory` 新增可选 `packageUnit`（支持 `盒 / 瓶 / 板 / 袋 / 支`，缺省按「盒」兼容旧数据），保持底层以最小服药单位记账，确保打卡扣减、可用天数推算、分药预扣与购药小票全链路兼容；
+   - `describeStock()` 在存在单包装规格时轻提示折合包装（如 `剩余 45粒（约 1.5 瓶）`）；`MedInventory` 卡片规格、快捷补货/设为整包装按钮、`restockShare` 文本与小票卡片、`MedEdit` 第 3 步库存表单均按 `packageUnit` 动态适配。
+2. **多图联合视觉识别、药箱上下文对齐与文字订单解析**（`src/ai/identify.ts`、`src/ai/pendingInventoryReview.ts`）：
+   - 新增 `identifyInventoryBatchByBlobs`（同批最多 9 张联合发给视觉模型交叉对照与去重，服务商拒收多图时自动回退逐图识别并合并）、`identifyInventoryByText`（文字/粘贴订单解析）与 `buildInventoryCatalogHints`（附带药箱药名/别名/已有单盒规格）；
+   - 强化 `inventory_batch` 提示词与 `reconcileInventorySpeechItems` 确定性对齐：购药单只写「恩格列净，数量 2」时按「药箱已有规格优先 → 单据明写规格 → 视觉模型按剂型区分盒/瓶并给参考值标黄核对」三层策略处理，自动换算并记回档案。
+3. **库存页统一聚合入口与五大入库方式**（`src/pages/inventory/stockInUtils.ts`、`src/pages/inventory/stockInFlows.ts`、`src/pages/MedInventory.ts`、`src/ui/styles/pages/inventory.css`）：
+   - 点「添加库存」直接弹出聚合入库面板：顶部 2×2 磁贴（拍照/选图识单、文字/订单入库、扫码连续入库、批量按盒补货），下方直选单药手动入库；
+   - 单药入库支持自绘分段切换「按散量 ↔ 按包装（盒/瓶）」、实时换算预览与自动记住单盒规格；
+   - 连续扫码入库支持 GS1 序列号防同盒重扫、普通商品条码冷却连扫、提取 GS1 有效期、未绑定条码原地绑定已有药品或拍正面识药；
+   - 统一库存核对抽屉支持逐条切换「按盒/瓶 ↔ 按散量」、展示规格来源徽标与智能有效期防覆盖勾选（无余量/无效期/已过期默认更新，有未过期旧余量时默认保留较早效期防漏提醒）。
+4. **AI 助手九图上传、多图直连入库、现代无气泡排版与自主规划 Agent**（`src/ai/assistant.ts`、`src/ai/tools/inventoryTools.ts`、`src/ai/tools/pillTools.ts`、`src/ai/tools/toolTypes.ts`、`src/ai/assistantTools.ts`、`src/ui/AiAssistant.ts`、`src/ui/assistantContent.ts`、`src/ui/styles/pages/assistant.css`）：
+   - 支持单轮最多 9 张图片追加（相册多选 + 拍照续加、横向缩略图条 + `N/9` 计数 + 聊天九宫格与点击看大图 + 图片与文档文件共存），按张数自适应压缩，修复 `truncateMessages` 避免 base64 字符误裁历史；`count_pills` 支持 `image_index` 多图定位；
+   - `edit_inventory` 支持 `packageCount`/`packageUnit`/`expiryDate`；新增 `batch_restock_inventory`（工具总数 30 → 31）实现智能分流：全部明确匹配时汇总确认直接批量入库（带整批一键撤销）；含新药或缺失/估算单盒规格时推送带「打开库存核对表细调」按钮的卡片并一键带入库存核对抽屉；
+   - 对话流改为现代无头像、无气泡文档流排版（去掉助手侧发送者头像与聊天气泡框，用户提问采用克制无尾巴轻块式）；
+   - 重构 `buildSystemPrompt` 为目标导向自主规划模式，去除僵化 SOP 禁令并将 `MAX_TOOL_ROUNDS` 提升至 10，同时保留医疗、事实与权限硬红线。
+5. **验证**：`npm run typecheck` 0 错误；Vitest **112 文件 / 797 项** 100% 通过（新增 `tests/inventoryUpgradeAndAssistantMultiImage.test.ts` 11 项，同步 `tests/assistantToolsExtended.test.ts` 与 `tests/refactorIntegrity.test.ts`）；`npm run build` 通过；Playwright `e2e/inventory-workflows.spec.ts` 4 视口 **8/8** 全过。
 
 ### 99. 对账卡片改原生保存相册与系统分享（`workspace/claude`，随 v1.3.7 / 99 发布）
 

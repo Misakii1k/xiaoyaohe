@@ -74,6 +74,12 @@ export const countPillsTool: AssistantTool = {
         type: 'string',
         description: '可选的图片 DataURL 或 Base64。若不提供，将自动读取当前对话中用户附带的图片',
       },
+      image_index: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 9,
+        description: '可选，用户一次上传多张图片时指定清点第几张（从 1 开始，默认第 1 张）',
+      },
       mode: {
         type: 'string',
         enum: ['loose', 'blister'],
@@ -87,9 +93,17 @@ export const countPillsTool: AssistantTool = {
     additionalProperties: false,
   },
   async run(args, context?: AssistantToolContext) {
+    const imageAttachments = [
+      ...(context?.attachments ?? []),
+      ...(context?.attachment && !(context?.attachments?.length) ? [context.attachment] : []),
+    ].filter((att) => att.kind === 'image' && Boolean(att.dataUrl));
+    const requestedIdx = typeof args.image_index === 'number' && Number.isFinite(args.image_index)
+      ? Math.max(1, Math.floor(args.image_index)) - 1
+      : 0;
+    const pickedAttachment = imageAttachments[requestedIdx] ?? imageAttachments[0];
     const rawImage = typeof args.image_data === 'string' && args.image_data.trim()
       ? args.image_data.trim()
-      : context?.attachment?.dataUrl;
+      : pickedAttachment?.dataUrl;
 
     if (!rawImage) {
       return {

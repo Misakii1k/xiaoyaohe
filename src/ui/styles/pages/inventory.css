@@ -1749,3 +1749,523 @@
   min-block-size: var(--tap);
   font-size: var(--fs-title3);
 }
+
+/* ============ 统一入库聚合面板与五大录入方式 ============ */
+.stockin-methods-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+  flex-shrink: 0;
+}
+
+.stockin-method-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  min-block-size: 56px;
+  box-sizing: border-box;
+  transition: transform var(--duration-press) var(--ease-out), border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+}
+
+.stockin-method-tile.is-accent {
+  background: var(--color-primary-soft);
+  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--color-border));
+}
+
+.stockin-method-tile:active {
+  transform: scale(0.98);
+}
+
+.stockin-method-icon {
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stockin-method-icon svg {
+  inline-size: 18px;
+  block-size: 18px;
+}
+
+.stockin-method-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.stockin-method-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stockin-method-desc {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stockin-section-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-block-end: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* 单药入库：按散量 / 按包装切换 */
+.inventory-mode-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.inventory-mode-section[hidden] {
+  display: none;
+}
+
+.stockin-pkg-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+  gap: var(--space-2);
+  align-items: end;
+}
+
+/* 拍照多图入库抽屉 */
+.stockin-photo-pick-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.stockin-photo-pick-row > .ui-button {
+  flex: 0 0 auto;
+  min-block-size: var(--tap);
+}
+
+.stockin-photo-count {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  margin-block-end: var(--space-2);
+}
+
+.stockin-photo-queue {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-block-end: var(--space-3);
+}
+
+.stockin-photo-tile {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.stockin-photo-thumb {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.stockin-photo-remove {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.stockin-photo-remove svg {
+  inline-size: 13px;
+  block-size: 13px;
+}
+
+/* 文字/订单入库 */
+.stockin-text-input {
+  inline-size: 100%;
+  min-block-size: 120px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.55;
+  box-sizing: border-box;
+  resize: vertical;
+  outline: none;
+}
+
+.stockin-text-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.stockin-text-tools {
+  display: flex;
+  justify-content: flex-start;
+  margin-block-start: var(--space-2);
+}
+
+/* 批量手动按盒补货 */
+.bottom-sheet.stockin-batch-sheet {
+  max-block-size: min(86dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.stockin-batch-list {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+}
+
+.stockin-batch-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.stockin-batch-row.is-selected {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary-soft) 45%, var(--color-surface));
+}
+
+.stockin-batch-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stockin-batch-info {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stockin-batch-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stockin-batch-sub {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+}
+
+.stockin-batch-stepper-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.stockin-batch-stepper-wrap .ui-stepper {
+  inline-size: 112px;
+}
+
+.stockin-batch-unit-tag {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+}
+
+.stockin-batch-spec-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-block-start: 6px;
+  border-block-start: 1px dashed var(--color-border);
+  font-size: 13px;
+}
+
+.stockin-batch-spec-label {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.stockin-batch-spec-bar .ui-stepper {
+  inline-size: 110px;
+}
+
+.stockin-compact-select {
+  inline-size: 72px;
+  flex: 0 0 auto;
+}
+
+.stockin-batch-total {
+  font-weight: 700;
+  color: var(--color-primary);
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.stockin-batch-total.is-warn {
+  color: var(--color-warning);
+}
+
+/* 连续扫码入库 */
+.stockin-scan-viewport {
+  inline-size: 100%;
+  min-block-size: 200px;
+  max-block-size: 260px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: #0f172a;
+  border: 1px solid var(--color-border);
+  margin-block-end: var(--space-2);
+}
+
+.stockin-scan-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  margin-block-end: var(--space-2);
+}
+
+.stockin-scan-unknown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--tone-warn-border);
+  background: var(--tone-warn-bg);
+  margin-block-end: var(--space-2);
+}
+
+.stockin-scan-unknown-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--tone-warn-fg);
+}
+
+.stockin-scan-unknown-code {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  word-break: break-all;
+}
+
+.stockin-scan-unknown-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stockin-scan-unknown-actions > .ui-button {
+  flex: 0 0 auto;
+  min-block-size: var(--tap);
+}
+
+.stockin-scan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 200px;
+  overflow-y: auto;
+}
+
+.stockin-scan-empty {
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  padding: 16px 8px;
+}
+
+.stockin-scan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.stockin-scan-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.stockin-scan-item-info strong {
+  font-size: 14px;
+  color: var(--color-text);
+}
+
+.stockin-scan-item-info span {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.stockin-scan-item-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.stockin-scan-item-ctrl .ui-stepper {
+  inline-size: 108px;
+}
+
+/* 核对抽屉按盒/瓶增强样式 */
+.review-entry-mode-row {
+  margin-block: 2px;
+}
+
+.review-amount-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-package-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 82px;
+  gap: 8px;
+  align-items: center;
+}
+
+.review-per-package-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-per-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.review-per-package-row .ui-stepper {
+  inline-size: 112px;
+}
+
+.review-unit-input {
+  inline-size: 56px;
+  min-block-size: 40px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 14px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.review-spec-badge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+}
+
+.review-spec-badge.tone-ok {
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
+}
+
+.review-spec-badge.tone-warn {
+  background: var(--tone-warn-bg);
+  color: var(--tone-warn-fg);
+}
+
+.review-package-total {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-primary);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+}
+
+.review-package-total.is-warn {
+  background: var(--tone-warn-bg);
+  color: var(--tone-warn-fg);
+}
+
+.review-expiry-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  font-size: 13px;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.review-expiry-copy {
+  line-height: 1.45;
+}

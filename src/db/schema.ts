@@ -129,6 +129,8 @@ export interface MedicationInventory {
   unit: string;
   /** 单盒/单瓶标称数量，可为空 */
   packageQuantity?: number;
+  /** 包装单位，例如 盒 / 瓶 / 板 / 袋 / 支；缺省按「盒」展示 */
+  packageUnit?: string;
   /** 低于该数量提醒，可为空 */
   lowThreshold?: number;
   /** 识别或人工填写来源说明 */

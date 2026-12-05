@@ -324,8 +324,8 @@ describe('refactor integrity and modularity contracts', () => {
     cleanups.forEach((fn) => fn());
   });
 
-  it('src/ai/assistantTools.ts preserves all 30 tools and barrel exports', () => {
-    expect(assistantTools.length).toBe(30);
+  it('src/ai/assistantTools.ts preserves all 31 tools and barrel exports', () => {
+    expect(assistantTools.length).toBe(31);
     expect(OPEN_PAGE_TOOL_NAME).toBe('open_page');
 
     const canonicalToolNames = [
@@ -340,6 +340,7 @@ describe('refactor integrity and modularity contracts', () => {
       'open_page',
       'get_restock_plan',
       'edit_inventory',
+      'batch_restock_inventory',
       'add_medication',
       'update_medication',
       'delete_medication',

@@ -62,6 +62,7 @@ export type InventoryMetadata = Omit<NonNullable<Medication['inventory']>, 'rema
 export function inventoryMetadata(inventory: Medication['inventory']): InventoryMetadata {
   return {
     packageQuantity: inventory?.packageQuantity,
+    packageUnit: inventory?.packageUnit,
     lowThreshold: inventory?.lowThreshold,
     sourceNote: inventory?.sourceNote,
     lastReminderAt: inventory?.lastReminderAt,

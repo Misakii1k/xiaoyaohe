@@ -18,11 +18,16 @@ import {
 } from '../db/schema';
 import {
   classifyInventoryStatus,
+  COMMON_PACKAGE_UNITS,
   describeStock,
   estimateDaysLeft,
   estimateDailyConsumption,
   getLowStockThreshold,
+  getPackageUnit,
+  inferSuggestedPackageUnit,
   isInventoryNeedingRestock,
+  isPackageContainerUnit,
+  normalizePackageUnit,
   roundStock,
   calculateBatchDeductionPreview,
   calculateRestockPlan,
@@ -44,7 +49,7 @@ import { openBottomSheet, type BottomSheetHandle } from '../ui/primitives/Bottom
 import { createButton } from '../ui/primitives/Button';
 import { createActionDock } from '../ui/primitives/ActionDock';
 import { createIconButton } from '../ui/primitives/IconButton';
-import { createDateControl, enhanceSelect } from '../ui/primitives/Pickers';
+import { createDateControl, createSelectControl, enhanceSelect } from '../ui/primitives/Pickers';
 import { createSegmentedControl } from '../ui/primitives/SegmentedControl';
 import { createStepper } from '../ui/primitives/Stepper';
 import {
@@ -54,19 +59,22 @@ import {
 } from '../domain/medicationSchedule';
 import { matchPinyinOrText } from '../utils/pinyin';
 import {
-  createIdentifySession,
-  identifyInventoryBatchByBlob,
-  IdentifyError,
-  mergeInventoryEntryItems,
   type InventoryEntryAction,
   type InventorySpeechItem,
   type PrescriptionItemDraft,
 } from '../ai/identify';
 import { setPendingMedicationBatch } from '../ai/pendingMedicationBatch';
-import { recognizeMedicationImageBatch } from '../features/medicationBatch';
+import { takePendingInventoryReview } from '../ai/pendingInventoryReview';
 import { processInventoryReviewCommits } from '../features/inventoryReview';
 import { openPillCounterSheet } from '../features/pillCounter';
 import { openPillCountFollowupSheet } from '../features/pillCounterFollowup';
+import {
+  openBatchManualRestockSheet,
+  openPhotoStockInSheet,
+  openScanStockInSheet,
+  openTextStockInSheet,
+} from './inventory/stockInFlows';
+import { resolveExpiryUpdateDecision } from './inventory/stockInUtils';
 
 type InventoryFilter = 'all' | 'low' | 'empty' | 'unset' | 'days_low';
 
@@ -393,6 +401,22 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
 
   const dock = createActionDock([fabAdd]);
   renderPage({ root, title: '库存', activeTab: 'inventory', topRight, content, actionDock: dock });
+
+  // 从 AI 助手等入口携带待核对识别结果跳转过来时，直接拉起统一库存核对抽屉。
+  const pendingReview = takePendingInventoryReview();
+  if (pendingReview && pendingReview.items.length > 0 && !signal?.aborted) {
+    window.setTimeout(() => {
+      if (signal?.aborted) return;
+      openInventoryReviewSheet(
+        root,
+        pendingReview.items,
+        sorted,
+        rulesByMedId,
+        signal,
+        pendingReview.failedImages ?? 0,
+      );
+    }, 60);
+  }
 }
 
 function createOverviewCol(val: string, label: string, tone: string): HTMLElement {
@@ -427,8 +451,9 @@ function renderModernInventoryCard(
   const stock = describeStock(med, rules);
   const unit = stock.unit;
   const packQuantity = med.inventory?.packageQuantity;
+  const packUnit = getPackageUnit(med.inventory);
   const dose = med.dosageText || med.amountPerDose || '';
-  const specLine = [dose, packQuantity != null ? `${formatQuantity(packQuantity)}${unit}` : ''].filter(Boolean).join(' · ');
+  const specLine = [dose, packQuantity != null ? `${formatQuantity(packQuantity)}${unit}/${packUnit}` : ''].filter(Boolean).join(' · ');
   if (specLine) {
     info.append(el('div', { class: 'inventory-card-spec', text: specLine }));
   }
@@ -512,7 +537,7 @@ function openInventoryMedicationPicker(
   let sheet: BottomSheetHandle | undefined;
 
   const header = el('div', { class: 'inventory-picker-header' });
-  const title = el('h2', { class: 'inventory-sheet-title', text: '选择要入库的药品' });
+  const title = el('h2', { class: 'inventory-sheet-title', text: '添加库存' });
   const newMedBtn = el('button', {
     type: 'button',
     class: 'inventory-picker-new-btn',
@@ -523,6 +548,74 @@ function openInventoryMedicationPicker(
     navigate('/meds/new');
   };
   header.append(title, newMedBtn);
+
+  // 快捷入库方式聚合区（拍照识单 / 文字订单 / 扫码入库 / 批量按盒补货），不再深藏右上角菜单
+  const quickMethods = el('div', { class: 'stockin-methods-grid' });
+  const openReviewFromFlow = (items: InventorySpeechItem[], meta?: { failedImages?: number }) => {
+    openInventoryReviewSheet(root, items, meds, rulesByMedId, signal, meta?.failedImages ?? 0);
+  };
+  const methodTiles: Array<{ title: string; desc: string; icon: any; accent?: boolean; onClick: () => void }> = [
+    {
+      title: '拍照 / 选图识单',
+      desc: '药单/药盒，最多9张',
+      icon: 'camera',
+      accent: true,
+      onClick: () => {
+        sheet?.close();
+        openPhotoStockInSheet({ meds, signal, onReview: openReviewFromFlow });
+      },
+    },
+    {
+      title: '文字 / 订单入库',
+      desc: '粘贴购药清单解析',
+      icon: 'sparkles',
+      onClick: () => {
+        sheet?.close();
+        openTextStockInSheet({ meds, signal, onReview: openReviewFromFlow });
+      },
+    },
+    {
+      title: '扫码连续入库',
+      desc: '扫条码自动 +1盒/瓶',
+      icon: 'scan',
+      onClick: () => {
+        sheet?.close();
+        openScanStockInSheet({ meds, signal, onReview: openReviewFromFlow });
+      },
+    },
+    {
+      title: '批量按盒补货',
+      desc: '多药勾选一次入库',
+      icon: 'box',
+      onClick: () => {
+        sheet?.close();
+        openBatchManualRestockSheet({
+          meds,
+          rulesByMedId,
+          signal,
+          onCommitted: async () => {
+            if (!signal?.aborted) await renderMedInventoryPage(root, signal);
+          },
+        });
+      },
+    },
+  ];
+  for (const method of methodTiles) {
+    const tile = el('button', {
+      type: 'button',
+      class: `stockin-method-tile${method.accent ? ' is-accent' : ''}`,
+    });
+    const iconWrap = el('span', { class: 'stockin-method-icon' }, [icon(method.icon)]);
+    const copy = el('span', { class: 'stockin-method-copy' }, [
+      el('strong', { class: 'stockin-method-title', text: method.title }),
+      el('span', { class: 'stockin-method-desc', text: method.desc }),
+    ]);
+    tile.append(iconWrap, copy);
+    tile.onclick = method.onClick;
+    quickMethods.append(tile);
+  }
+
+  const singleSectionLabel = el('div', { class: 'stockin-section-label', text: '或选择单个药品手动入库' });
 
   const searchBar = el('div', { class: 'inventory-picker-search-bar' });
   const searchIcon = el('span', { class: 'search-icon' });
@@ -629,7 +722,7 @@ function openInventoryMedicationPicker(
   sheet = openBottomSheet({
     label: '选择要入库的药品',
     className: 'inventory-picker-sheet',
-    content: [header, searchBar, list, empty],
+    content: [header, quickMethods, singleSectionLabel, searchBar, list, empty],
     initialFocus: search,
   });
 }
@@ -641,14 +734,40 @@ function openInventoryAddSheet(
   signal?: AbortSignal,
 ): void {
   const current = med.inventory?.remaining ?? 0;
+  const defaultUnit = med.inventory?.unit?.trim() || med.doseUnit?.trim() || '片';
+  const defaultPkgUnit = med.inventory?.packageUnit
+    ? getPackageUnit(med.inventory)
+    : inferSuggestedPackageUnit(med.name, med.dosageText, defaultUnit);
+  const existingPkgQty = med.inventory?.packageQuantity;
+
   const title = el('h2', { class: 'inventory-sheet-title', text: `给「${med.name}」添加库存` });
   const hint = el('p', {
     class: 'inventory-sheet-hint',
     text: med.inventory
       ? `当前剩余 ${formatQuantity(current)}${med.inventory.unit}，本次数量会加到现有库存上。`
-      : '这是第一次记录库存，请填写本次入库数量和单位。',
+      : '这是第一次记录库存，可按散量（片/粒）或按盒/瓶直接入库。',
   });
   const form = el('div', { class: 'inventory-add-form' });
+
+  type AddInputMode = 'unit' | 'package';
+  let inputMode: AddInputMode = 'unit';
+
+  const modeSwitch = createSegmentedControl<AddInputMode>(
+    '选择入库方式',
+    [
+      { value: 'unit', label: `按散量（${defaultUnit}）` },
+      { value: 'package', label: `按包装（盒/瓶）` },
+    ],
+    inputMode,
+    (next) => {
+      inputMode = next;
+      syncModeVisibility();
+      updatePreview();
+    },
+  );
+
+  // ---- A. 按散量录入区（保持 .inventory-stepper-input 兼容既有习惯与测试） ----
+  const unitModeSection = el('div', { class: 'inventory-mode-section' });
   const quantityLabel = el('label', { class: 'inventory-sheet-number' });
   quantityLabel.append(el('span', { text: '本次新增数量' }));
 
@@ -659,19 +778,18 @@ function openInventoryAddSheet(
     allowEmpty: true,
     inputMode: 'decimal',
     ariaLabel: '本次新增数量',
-    placeholder: med.inventory?.packageQuantity ? `例如 ${med.inventory.packageQuantity}` : '例如 20',
+    placeholder: existingPkgQty ? `例如 ${existingPkgQty}` : '例如 20',
   });
   const quantity = stepper.input;
   quantity.classList.add('inventory-stepper-input');
   quantityLabel.append(stepper.root);
 
-  // 快捷预设按钮组：+1盒, +10, +20, +30
   const presetsRow = el('div', { class: 'inventory-presets-row' });
   const presets: Array<{ label: string; value: number }> = [];
-  if (med.inventory?.packageQuantity && med.inventory.packageQuantity > 0) {
+  if (existingPkgQty && existingPkgQty > 0) {
     presets.push({
-      label: `+1盒 (${formatQuantity(med.inventory.packageQuantity)}${med.inventory.unit || '片'})`,
-      value: med.inventory.packageQuantity,
+      label: `+1${defaultPkgUnit} (${formatQuantity(existingPkgQty)}${defaultUnit})`,
+      value: existingPkgQty,
     });
   }
   presets.push(
@@ -693,16 +811,88 @@ function openInventoryAddSheet(
     };
     presetsRow.append(pill);
   }
+  unitModeSection.append(quantityLabel, presetsRow);
+
+  // ---- B. 按盒 / 按瓶录入区 ----
+  const packageModeSection = el('div', { class: 'inventory-mode-section' });
+  const pkgTopGrid = el('div', { class: 'stockin-pkg-grid' });
+
+  const pkgCountField = el('label', { class: 'inventory-sheet-number' });
+  pkgCountField.append(el('span', { text: '新增盒 / 瓶数' }));
+  const pkgCountStepper = createStepper({
+    value: 1,
+    min: 0,
+    step: 1,
+    inputMode: 'decimal',
+    ariaLabel: '新增包装数量',
+    placeholder: '例如 2',
+  });
+  pkgCountField.append(pkgCountStepper.root);
+
+  const pkgUnitField = el('div', { class: 'inventory-sheet-number' });
+  pkgUnitField.append(el('span', { text: '包装类型' }));
+  const pkgUnitSelect = createSelectControl({
+    value: defaultPkgUnit,
+    options: [
+      ...COMMON_PACKAGE_UNITS.map((u) => ({ value: u, label: u })),
+      ...(COMMON_PACKAGE_UNITS.includes(defaultPkgUnit as any) ? [] : [{ value: defaultPkgUnit, label: defaultPkgUnit }]),
+    ],
+    ariaLabel: '包装类型',
+  });
+  pkgUnitField.append(pkgUnitSelect.root);
+  pkgTopGrid.append(pkgCountField, pkgUnitField);
+
+  const pkgPresetsRow = el('div', { class: 'inventory-presets-row' });
+  for (const count of [1, 2, 3, 5]) {
+    const pill = el('button', {
+      type: 'button',
+      class: 'inventory-preset-pill',
+      text: `+${count}`,
+    });
+    pill.onclick = () => {
+      const prev = Number(pkgCountStepper.input.value);
+      const base = Number.isFinite(prev) && prev > 0 ? prev : 0;
+      pkgCountStepper.input.value = String(roundStock(base + count));
+      updatePreview();
+    };
+    pkgPresetsRow.append(pill);
+  }
+
+  const perPkgLabelSpan = el('span', { text: `每${defaultPkgUnit}含多少${defaultUnit}（自动记住）` });
+  const perPkgField = el('label', { class: 'inventory-sheet-number' });
+  perPkgField.append(perPkgLabelSpan);
+  const perPkgStepper = createStepper({
+    value: existingPkgQty ?? null,
+    min: 0,
+    step: 1,
+    allowEmpty: true,
+    inputMode: 'decimal',
+    ariaLabel: '每包装数量',
+    placeholder: '例如 10 / 28 / 30',
+  });
+  perPkgField.append(perPkgStepper.root);
+
+  packageModeSection.append(pkgTopGrid, pkgPresetsRow, perPkgField);
 
   const unitLabel = el('label', { class: 'inventory-sheet-number' });
-  unitLabel.append(el('span', { text: '单位' }));
+  unitLabel.append(el('span', { text: '最小记账单位' }));
   const unit = el('input', {
     type: 'text',
-    value: med.inventory?.unit ?? '片',
+    value: defaultUnit,
     placeholder: '片 / 粒 / 袋 / mL',
     readOnly: Boolean(med.inventory?.unit),
   } as any) as HTMLInputElement;
   unitLabel.append(unit);
+
+  const syncModeVisibility = () => {
+    unitModeSection.hidden = inputMode !== 'unit';
+    packageModeSection.hidden = inputMode !== 'package';
+    const currentPkgUnit = normalizePackageUnit(pkgUnitSelect.select.value) || '盒';
+    const currentUnit = unit.value.trim() || defaultUnit;
+    const isContainer = isPackageContainerUnit(currentUnit);
+    perPkgField.hidden = isContainer;
+    perPkgLabelSpan.textContent = `每${currentPkgUnit}含多少${currentUnit}（自动记住）`;
+  };
 
   // 药品有效期
   const currentExpiry = getMedicationExpiryLocalDate(med);
@@ -716,18 +906,78 @@ function openInventoryAddSheet(
 
   // 动态预测卡片
   const previewCard = el('div', { class: 'inventory-add-preview-card', 'aria-live': 'polite' } as any);
+  const formulaRow = el('div', { class: 'inventory-preview-row' });
   const stockRow = el('div', { class: 'inventory-preview-row' });
   const daysRow = el('div', { class: 'inventory-preview-row' });
   const expiryRow = el('div', { class: 'inventory-preview-row' });
-  previewCard.append(stockRow, daysRow, expiryRow);
+  previewCard.append(formulaRow, stockRow, daysRow, expiryRow);
 
   const daily = estimateDailyConsumption(med, rules);
 
+  const computeEffectiveAdd = (): {
+    amount: number;
+    displayUnit: string;
+    pkgCount?: number;
+    pkgUnit?: string;
+    perPkg?: number;
+    needsPerPkg: boolean;
+  } => {
+    const displayUnit = unit.value.trim() || med.inventory?.unit || '片';
+    if (inputMode === 'unit') {
+      const raw = Number(quantity.value);
+      return {
+        amount: Number.isFinite(raw) && raw > 0 ? roundStock(raw) : 0,
+        displayUnit,
+        needsPerPkg: false,
+      };
+    }
+    const pkgUnit = normalizePackageUnit(pkgUnitSelect.select.value) || '盒';
+    const rawCount = Number(pkgCountStepper.input.value);
+    const pkgCount = Number.isFinite(rawCount) && rawCount > 0 ? roundStock(rawCount) : 0;
+    if (isPackageContainerUnit(displayUnit)) {
+      return { amount: pkgCount, displayUnit, pkgCount, pkgUnit, needsPerPkg: false };
+    }
+    const rawPer = Number(perPkgStepper.input.value);
+    const perPkg = Number.isFinite(rawPer) && rawPer > 0 ? roundStock(rawPer) : 0;
+    return {
+      amount: pkgCount > 0 && perPkg > 0 ? roundStock(pkgCount * perPkg) : 0,
+      displayUnit,
+      pkgCount,
+      pkgUnit,
+      perPkg: perPkg > 0 ? perPkg : undefined,
+      needsPerPkg: pkgCount > 0 && perPkg <= 0,
+    };
+  };
+
   const updatePreview = () => {
-    const amount = Number(quantity.value);
-    const safeAmount = Number.isFinite(amount) && amount >= 0 ? amount : 0;
-    const displayUnit = unit.value.trim() || med.inventory?.unit || '单位';
+    const calc = computeEffectiveAdd();
+    const safeAmount = calc.amount;
+    const displayUnit = calc.displayUnit || '单位';
     const nextStock = roundStock(current + safeAmount);
+
+    if (inputMode === 'package' && calc.pkgCount && calc.pkgCount > 0) {
+      if (calc.needsPerPkg) {
+        formulaRow.replaceChildren(
+          el('span', { class: 'inventory-preview-label', text: '包装换算：' }),
+          el('span', {
+            style: 'color: var(--color-warning); font-weight: 600;',
+            text: `请填写每${calc.pkgUnit}含多少${displayUnit}`,
+          }),
+        );
+      } else if (calc.perPkg) {
+        formulaRow.replaceChildren(
+          el('span', { class: 'inventory-preview-label', text: '包装换算：' }),
+          el('strong', {
+            class: 'inventory-preview-highlight',
+            text: `${formatQuantity(calc.pkgCount)}${calc.pkgUnit} × ${formatQuantity(calc.perPkg)}${displayUnit}/${calc.pkgUnit} = +${formatQuantity(safeAmount)}${displayUnit}`,
+          }),
+        );
+      } else {
+        formulaRow.replaceChildren();
+      }
+    } else {
+      formulaRow.replaceChildren();
+    }
 
     // 库存变化行：没填数量时不摆「0 → 0」这种空对空，直接说明下一步。
     if (safeAmount > 0) {
@@ -803,11 +1053,23 @@ function openInventoryAddSheet(
 
   quantity.addEventListener('input', updatePreview);
   quantity.addEventListener('change', updatePreview);
-  unit.addEventListener('input', updatePreview);
+  pkgCountStepper.input.addEventListener('input', updatePreview);
+  pkgCountStepper.input.addEventListener('change', updatePreview);
+  perPkgStepper.input.addEventListener('input', updatePreview);
+  perPkgStepper.input.addEventListener('change', updatePreview);
+  pkgUnitSelect.select.addEventListener('change', () => {
+    syncModeVisibility();
+    updatePreview();
+  });
+  unit.addEventListener('input', () => {
+    syncModeVisibility();
+    updatePreview();
+  });
   expiryControl.input.addEventListener('change', updatePreview);
   expiryControl.input.addEventListener('input', updatePreview);
+  syncModeVisibility();
   updatePreview();
-  form.append(quantityLabel, presetsRow, unitLabel, expiryField, previewCard);
+  form.append(modeSwitch, unitModeSection, packageModeSection, unitLabel, expiryField, previewCard);
 
   const actions = el('div', { class: 'inventory-sheet-actions' });
   let sheet: BottomSheetHandle | undefined;
@@ -817,27 +1079,58 @@ function openInventoryAddSheet(
     label: '确认添加库存',
     icon: 'plus',
     onClick: async () => {
-      const amount = Number(quantity.value);
+      const calc = computeEffectiveAdd();
       const displayUnit = unit.value.trim();
-      if (!Number.isFinite(amount) || amount <= 0) {
-        toast('请输入大于 0 的入库数量');
-        quantity.focus();
-        return;
-      }
       if (!displayUnit) {
         toast('请填写库存单位');
         unit.focus();
         return;
       }
+      if (calc.needsPerPkg) {
+        toast(`请填写每${calc.pkgUnit}含多少${displayUnit}`);
+        perPkgStepper.input.focus();
+        return;
+      }
+      if (!Number.isFinite(calc.amount) || calc.amount <= 0) {
+        toast('请输入大于 0 的入库数量');
+        (inputMode === 'package' ? pkgCountStepper.input : quantity).focus();
+        return;
+      }
       save.disabled = true;
       try {
-        // 入库与效期是两次写库：若效期那步失败后用户重试，不能把库存再加一次。
         let committedMed = inventoryCommitted;
         if (!committedMed) {
+          const currentDetails: Omit<MedicationInventory, 'remaining' | 'unit'> = {
+            packageQuantity: med.inventory?.packageQuantity,
+            packageUnit: med.inventory?.packageUnit,
+            lowThreshold: med.inventory?.lowThreshold,
+            sourceNote: med.inventory?.sourceNote,
+            lastReminderAt: med.inventory?.lastReminderAt,
+          };
+          const nextDetails: Omit<MedicationInventory, 'remaining' | 'unit'> = { ...currentDetails };
+          let metadataChanged = false;
+          if (inputMode === 'package') {
+            if (calc.pkgUnit && calc.pkgUnit !== currentDetails.packageUnit) {
+              nextDetails.packageUnit = calc.pkgUnit;
+              metadataChanged = true;
+            }
+            if (calc.perPkg && calc.perPkg !== currentDetails.packageQuantity) {
+              nextDetails.packageQuantity = calc.perPkg;
+              metadataChanged = true;
+            }
+          }
+          const sourceNote = inputMode === 'package' && calc.pkgCount && calc.perPkg
+            ? `手动入库 +${formatQuantity(calc.pkgCount)}${calc.pkgUnit}（每${calc.pkgUnit}${formatQuantity(calc.perPkg)}${displayUnit}，共+${formatQuantity(calc.amount)}${displayUnit}）`
+            : `手动入库 +${formatQuantity(calc.amount)}${displayUnit}`;
           const result = await updateMedicationInventory(
             med.id,
-            { action: 'add', quantity: roundStock(amount), unit: displayUnit },
-            { source: 'manual', sourceNote: `手动入库 +${formatQuantity(amount)}${displayUnit}` },
+            {
+              action: 'add',
+              quantity: roundStock(calc.amount),
+              unit: displayUnit,
+              ...(metadataChanged ? { metadata: { expected: currentDetails, value: nextDetails } } : {}),
+            },
+            { source: 'manual', sourceNote },
           );
           committedMed = result.med;
           inventoryCommitted = committedMed;
@@ -999,6 +1292,7 @@ function openInventoryActions(
   const content: HTMLElement[] = [summary];
 
   // 2. 核心补货操作区
+  const actionPkgUnit = getPackageUnit(med.inventory);
   const coreActions = el('div', {
     class: `inventory-actions-core${med.inventory.packageQuantity ? ' has-box' : ''}`,
   });
@@ -1012,7 +1306,7 @@ function openInventoryActions(
   }));
   if (med.inventory.packageQuantity) {
     coreActions.append(createButton({
-      label: `补一盒 +${formatQuantity(med.inventory.packageQuantity)}`,
+      label: `补一${actionPkgUnit} +${formatQuantity(med.inventory.packageQuantity)}`,
       variant: 'secondary',
       icon: 'box',
       onClick: () => void save(med.inventory!.packageQuantity!, 'add'),
@@ -1059,7 +1353,7 @@ function openInventoryActions(
   const secondaryRow = el('div', { class: 'inventory-actions-secondary-row' });
   if (med.inventory.packageQuantity) {
     secondaryRow.append(createButton({
-      label: '设为整盒',
+      label: `设为整${actionPkgUnit}`,
       variant: 'secondary',
       onClick: () => void save(med.inventory!.packageQuantity!),
     }));
@@ -1400,83 +1694,20 @@ function openShareSheet(sorted: Medication[], rulesByMedId: Map<string, Reminder
   sheet = openBottomSheet({ label: '分享库存清单', content: [title, hint, actions] });
 }
 
-/** 智能录入：拍照/相册图片识别库存。识别后匹配已有药品→更新；未登记→提示去添加。 */
+/** 智能录入：拍照/相册多图识单与药盒（最多 9 张联合对照），复用新入库流。 */
 function openInventorySmartSheet(
   root: HTMLElement,
   sorted: Medication[],
   rulesByMedId: Map<string, ReminderRule[]>,
   signal?: AbortSignal,
 ): void {
-  const title = el('h2', { class: 'inventory-sheet-title', text: '智能录入库存' });
-  const hint = el('p', {
-    class: 'inventory-sheet-hint',
-    text: '拍药盒/票据让 AI 数药量。识别完会先让你核对再保存。',
+  openPhotoStockInSheet({
+    meds: sorted,
+    signal,
+    onReview: (items, meta) => {
+      openInventoryReviewSheet(root, items, sorted, rulesByMedId, signal, meta?.failedImages ?? 0);
+    },
   });
-  const actions = el('div', { class: 'inventory-sheet-actions' });
-
-  const cameraInput = el('input', { type: 'file', accept: 'image/*', hidden: true } as any) as HTMLInputElement;
-  cameraInput.setAttribute('capture', 'environment');
-  const albumInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true } as any) as HTMLInputElement;
-
-  let sheet: BottomSheetHandle | undefined = openBottomSheet({ label: '智能录入库存', content: [title, hint, actions, cameraInput, albumInput] });
-
-  const close = () => { sheet?.close(); sheet = undefined; };
-
-  actions.append(createButton({
-    label: '拍药盒/票据',
-    icon: 'camera',
-    onClick: () => { cameraInput.value = ''; cameraInput.click(); },
-  }));
-  actions.append(createButton({
-    label: '从相册选图',
-    variant: 'secondary',
-    icon: 'image',
-    onClick: () => { albumInput.value = ''; albumInput.click(); },
-  }));
-
-  actions.append(createButton({ label: '取消', variant: 'text', onClick: close }));
-
-  const onImages = (files: File[]) => {
-    if (files.length === 0) return;
-    close();
-    void runImageInventory(root, files, sorted, rulesByMedId, signal);
-  };
-  cameraInput.onchange = () => onImages(Array.from(cameraInput.files ?? []));
-  albumInput.onchange = () => onImages(Array.from(albumInput.files ?? []));
-}
-
-async function runImageInventory(
-  root: HTMLElement,
-  files: File[],
-  sorted: Medication[],
-  rulesByMedId: Map<string, ReminderRule[]>,
-  signal?: AbortSignal,
-): Promise<void> {
-  let busy: BottomSheetHandle | undefined;
-  try {
-    const status = el('p', { class: 'inventory-sheet-hint', text: `正在识别 ${files.length} 张图片里的药品…` });
-    busy = openBottomSheet({ label: '识别库存中', content: [status] });
-    const session = await createIdentifySession('inventory_batch', 'medicine-photo');
-    const result = await recognizeMedicationImageBatch(
-      files,
-      async (file) => (await identifyInventoryBatchByBlob(file, undefined, { session, signal })).items,
-      { signal },
-    );
-    if (signal?.aborted) return;
-    busy.close();
-    busy = undefined;
-    const items = mergeInventoryEntryItems(result.items);
-    if (items.length === 0) {
-      toast(result.failures.length > 0 ? '这些图片都没能识别，请换清楚的图片重试' : '没认出药品和数量，换个角度试试');
-      return;
-    }
-    openInventoryReviewSheet(root, items, sorted, rulesByMedId, signal, result.failures.length);
-  } catch (error) {
-    busy?.close();
-    if (signal?.aborted) return;
-    if (error instanceof IdentifyError) toast(error.message);
-    else toast(error instanceof Error ? error.message : '没认出药量，换个角度或更清楚的图试试');
-  }
 }
 
 type InventoryReviewTarget = string | 'new' | '';
@@ -1485,6 +1716,11 @@ interface InventoryReviewEntry {
   item: InventorySpeechItem;
   action: InventoryEntryAction;
   target: InventoryReviewTarget;
+  entryMode: 'package' | 'unit';
+  packageCount: number;
+  packageUnit: string;
+  applyExpiry: boolean;
+  expiryDecisionTouched: boolean;
   selected: boolean;
   saved: boolean;
   error?: string;
@@ -1498,25 +1734,66 @@ function openInventoryReviewSheet(
   signal?: AbortSignal,
   failedImages = 0,
 ): void {
-  const entries: InventoryReviewEntry[] = items.map((source) => ({
-    item: { ...source, inventory: { ...source.inventory } },
-    action: source.action,
-    target: initialInventoryTarget(source.name, sorted),
-    selected: true,
-    saved: false,
-  }));
+  const medById = new Map(sorted.map((m) => [m.id, m]));
+  const entries: InventoryReviewEntry[] = items.map((source) => {
+    const initialTarget = (source.matchedMedId && medById.has(source.matchedMedId))
+      ? source.matchedMedId
+      : initialInventoryTarget(source.name, sorted);
+    const matchedMed = initialTarget && initialTarget !== 'new' ? medById.get(initialTarget) : undefined;
+    const isPkg = source.entryMode === 'package' || (typeof source.packageCount === 'number' && source.packageCount > 0);
+    const pkgUnit = normalizePackageUnit(source.packageUnit)
+      || normalizePackageUnit(source.inventory.packageUnit)
+      || (matchedMed?.inventory?.packageUnit ? getPackageUnit(matchedMed.inventory) : undefined)
+      || inferSuggestedPackageUnit(source.name, source.dosageText, source.inventory.unit);
+    const expDecision = resolveExpiryUpdateDecision({
+      currentExpiry: matchedMed ? getMedicationExpiryLocalDate(matchedMed) : undefined,
+      currentRemaining: matchedMed?.inventory?.remaining,
+      detectedExpiry: source.expiryDate,
+    });
+    return {
+      item: { ...source, inventory: { ...source.inventory } },
+      action: source.action,
+      target: initialTarget,
+      entryMode: isPkg ? 'package' : 'unit',
+      packageCount: source.packageCount && source.packageCount > 0 ? source.packageCount : 1,
+      packageUnit: pkgUnit,
+      applyExpiry: expDecision.defaultApply,
+      expiryDecisionTouched: false,
+      selected: true,
+      saved: false,
+    };
+  });
   const title = el('h2', { class: 'inventory-sheet-title', text: `核对 ${entries.length} 条库存` });
   const hint = el('p', {
     class: 'inventory-sheet-hint',
-    text: `逐条确认药品和处理方式后再保存。${failedImages > 0 ? `另有 ${failedImages} 张图片识别失败，成功结果已保留。` : ''}`,
+    text: `逐条确认药品、包装规格与处理方式后再保存。${failedImages > 0 ? `另有 ${failedImages} 张图片识别失败，成功结果已保留。` : ''}`,
   });
   const list = el('div', { class: 'inventory-review-list' });
   const summary = el('p', { class: 'inventory-review-summary', 'aria-live': 'polite' } as any);
   const actions = el('div', { class: 'inventory-review-actions' });
   let sheet: BottomSheetHandle | undefined;
 
+  const syncComputedRemaining = (entry: InventoryReviewEntry) => {
+    if (entry.entryMode === 'package') {
+      const isContainer = isPackageContainerUnit(entry.item.inventory.unit);
+      entry.item.packageCount = entry.packageCount;
+      entry.item.packageUnit = entry.packageUnit;
+      entry.item.inventory.packageUnit = entry.packageUnit;
+      if (isContainer) {
+        entry.item.inventory.remaining = roundStock(Math.max(0, entry.packageCount));
+      } else if (entry.packageCount > 0 && entry.item.inventory.packageQuantity && entry.item.inventory.packageQuantity > 0) {
+        entry.item.inventory.remaining = roundStock(entry.packageCount * entry.item.inventory.packageQuantity);
+      } else {
+        entry.item.inventory.remaining = 0;
+      }
+    }
+  };
+
   const render = () => {
-    list.replaceChildren(...entries.map((entry, index) => renderInventoryReviewEntry(entry, index, sorted, render)));
+    list.replaceChildren(...entries.map((entry, index) => renderInventoryReviewEntry(entry, index, sorted, () => {
+      syncComputedRemaining(entry);
+      render();
+    })));
     const selected = entries.filter((entry) => entry.selected && !entry.saved).length;
     const saved = entries.filter((entry) => entry.saved).length;
     summary.textContent = [selected ? `待处理 ${selected} 条` : '没有待处理条目', saved ? `已保存 ${saved} 条` : ''].filter(Boolean).join(' · ');
@@ -1529,11 +1806,24 @@ function openInventoryReviewSheet(
     onClick: async () => {
       const pending = entries.filter((entry) => entry.selected && !entry.saved);
       if (pending.length === 0) return;
+      for (const entry of pending) syncComputedRemaining(entry);
+
       const unresolved = pending.find((entry) => !entry.target);
       if (unresolved) {
         unresolved.error = '找到多个相近药名，请选择对应药品或作为新药添加';
         render();
         toast('还有药品需要确认匹配关系');
+        return;
+      }
+      const missingPkgSpec = pending.find((entry) =>
+        entry.entryMode === 'package'
+        && !isPackageContainerUnit(entry.item.inventory.unit)
+        && (!entry.item.inventory.packageQuantity || entry.item.inventory.packageQuantity <= 0),
+      );
+      if (missingPkgSpec) {
+        missingPkgSpec.error = `请补填每${missingPkgSpec.packageUnit}有多少${missingPkgSpec.item.inventory.unit || '片'}，或切换为按散量录入`;
+        render();
+        toast(`请补填「${missingPkgSpec.item.name}」的单${missingPkgSpec.packageUnit}数量`);
         return;
       }
       const invalid = pending.find((entry) => !Number.isFinite(entry.item.inventory.remaining)
@@ -1593,6 +1883,7 @@ function openInventoryReviewSheet(
     },
   });
   actions.append(saveButton, createButton({ label: '取消', variant: 'text', onClick: () => sheet?.close() }));
+  for (const entry of entries) syncComputedRemaining(entry);
   render();
   sheet = openBottomSheet({
     label: '核对库存识别结果',
@@ -1608,6 +1899,10 @@ function renderInventoryReviewEntry(
   onChange: () => void,
 ): HTMLElement {
   const row = el('article', { class: `inventory-review-item${entry.error ? ' has-error' : ''}` });
+  const matchedMed = entry.target && entry.target !== 'new'
+    ? meds.find((m) => m.id === entry.target)
+    : undefined;
+
   const head = el('div', { class: 'inventory-review-head' });
   const selected = el('input', {
     type: 'checkbox',
@@ -1616,7 +1911,6 @@ function renderInventoryReviewEntry(
     'aria-label': `处理第 ${index + 1} 条 ${entry.item.name}`,
   } as any) as HTMLInputElement;
   selected.onchange = () => { entry.selected = selected.checked; entry.error = undefined; onChange(); };
-  // 置信度必须自己会变色：35% 和 92% 长得一样，用户就没有理由去核对那一条。
   const confidence = entry.item.confidence;
   const confidenceTone = confidence >= 0.85 ? 'ok' : confidence >= 0.6 ? 'warn' : 'danger';
   head.append(
@@ -1641,32 +1935,199 @@ function renderInventoryReviewEntry(
   const newOption = el('option', { value: 'new', text: '作为新药添加' }) as HTMLOptionElement;
   newOption.selected = entry.target === 'new';
   target.append(newOption);
-  target.onchange = () => { entry.target = target.value as InventoryReviewTarget; entry.error = undefined; onChange(); };
+  target.onchange = () => {
+    entry.target = target.value as InventoryReviewTarget;
+    entry.error = undefined;
+    const nextMed = entry.target && entry.target !== 'new' ? meds.find((m) => m.id === entry.target) : undefined;
+    if (nextMed) {
+      const targetUnit = nextMed.inventory?.unit?.trim() || nextMed.doseUnit?.trim();
+      if (targetUnit && !isPackageContainerUnit(targetUnit)) {
+        entry.item.inventory.unit = targetUnit;
+      }
+      if (entry.entryMode === 'package' && nextMed.inventory?.packageQuantity && entry.item.packageQuantitySource !== 'receipt') {
+        entry.item.inventory.packageQuantity = nextMed.inventory.packageQuantity;
+        entry.item.packageQuantitySource = 'catalog';
+      }
+      if (nextMed.inventory?.packageUnit) {
+        entry.packageUnit = getPackageUnit(nextMed.inventory);
+        entry.item.packageUnit = entry.packageUnit;
+        entry.item.inventory.packageUnit = entry.packageUnit;
+      }
+      if (!entry.expiryDecisionTouched) {
+        entry.applyExpiry = resolveExpiryUpdateDecision({
+          currentExpiry: getMedicationExpiryLocalDate(nextMed),
+          currentRemaining: nextMed.inventory?.remaining,
+          detectedExpiry: entry.item.expiryDate,
+        }).defaultApply;
+      }
+    }
+    onChange();
+  };
   targetLabel.append(target);
   enhanceSelect(target, { ariaLabel: `${entry.item.name || `药品 ${index + 1}`}对应药品`, placeholder: '请选择相近药品' });
 
-  const amountRow = el('div', { class: 'inventory-review-amount' });
-  // 数量走自绘步进器：与新增库存弹层保持一致，不再暴露裸 number 输入框。
-  const quantityStepper = createStepper({
-    value: entry.item.inventory.remaining,
-    min: 0,
-    step: 0.1,
-    inputMode: 'decimal',
-    ariaLabel: `${entry.item.name}识别数量`,
-  });
-  quantityStepper.input.disabled = entry.saved;
-  quantityStepper.input.addEventListener('input', () => {
-    entry.item.inventory.remaining = Number(quantityStepper.input.value);
-    entry.error = undefined;
-  });
-  const unit = el('input', {
-    type: 'text',
-    value: entry.item.inventory.unit,
-    disabled: entry.saved,
-    'aria-label': `${entry.item.name}库存单位`,
-  } as any) as HTMLInputElement;
-  unit.oninput = () => { entry.item.inventory.unit = unit.value; entry.error = undefined; };
-  amountRow.append(quantityStepper.root, unit);
+  // 按包装（盒/瓶） ↔ 按散量（片/粒）切换
+  const entryModeBar = el('div', { class: 'review-entry-mode-row' });
+  const entryModeToggle = createSegmentedControl<'package' | 'unit'>(
+    `${entry.item.name}录入单位模式`,
+    [
+      { value: 'package', label: '按盒 / 瓶' },
+      { value: 'unit', label: '按散量' },
+    ],
+    entry.entryMode,
+    (next) => {
+      if (entry.saved) return;
+      entry.entryMode = next;
+      entry.item.entryMode = next;
+      entry.error = undefined;
+      onChange();
+    },
+  );
+  entryModeBar.append(entryModeToggle);
+
+  const amountBlock = el('div', { class: 'review-amount-block' });
+  if (entry.entryMode === 'package') {
+    const pkgRow = el('div', { class: 'review-package-row' });
+    const pkgCountStepper = createStepper({
+      value: entry.packageCount,
+      min: 0,
+      step: 1,
+      inputMode: 'decimal',
+      ariaLabel: `${entry.item.name}包装数量`,
+    });
+    pkgCountStepper.input.disabled = entry.saved;
+    const onPkgCountInput = () => {
+      const val = Number(pkgCountStepper.input.value);
+      entry.packageCount = Number.isFinite(val) && val >= 0 ? roundStock(val) : 0;
+      entry.error = undefined;
+      updateTotalHint();
+    };
+    pkgCountStepper.input.addEventListener('input', onPkgCountInput);
+    pkgCountStepper.input.addEventListener('change', onPkgCountInput);
+
+    const pkgUnitSel = createSelectControl({
+      value: entry.packageUnit,
+      options: [
+        ...COMMON_PACKAGE_UNITS.map((u) => ({ value: u, label: u })),
+        ...(COMMON_PACKAGE_UNITS.includes(entry.packageUnit as any) ? [] : [{ value: entry.packageUnit, label: entry.packageUnit }]),
+      ],
+      ariaLabel: `${entry.item.name}包装类型`,
+      className: 'stockin-compact-select',
+    });
+    pkgUnitSel.select.disabled = entry.saved;
+    pkgUnitSel.select.addEventListener('change', () => {
+      entry.packageUnit = normalizePackageUnit(pkgUnitSel.select.value) || '盒';
+      entry.item.packageUnit = entry.packageUnit;
+      entry.item.inventory.packageUnit = entry.packageUnit;
+      onChange();
+    });
+    pkgRow.append(pkgCountStepper.root, pkgUnitSel.root);
+
+    const perPkgRow = el('div', { class: 'review-per-package-row' });
+    const isContainer = isPackageContainerUnit(entry.item.inventory.unit);
+    const totalHint = el('div', { class: 'review-package-total' });
+    const updateTotalHint = () => {
+      const unitText = entry.item.inventory.unit.trim() || '片';
+      if (isContainer) {
+        entry.item.inventory.remaining = roundStock(entry.packageCount);
+        totalHint.textContent = `合计：${formatQuantity(entry.packageCount)}${unitText}`;
+        totalHint.classList.remove('is-warn');
+        return;
+      }
+      const per = entry.item.inventory.packageQuantity;
+      if (per && per > 0 && entry.packageCount > 0) {
+        const total = roundStock(entry.packageCount * per);
+        entry.item.inventory.remaining = total;
+        totalHint.textContent = `换算合计：${formatQuantity(entry.packageCount)}${entry.packageUnit} × ${formatQuantity(per)}${unitText} = ${entry.action === 'add' ? '+' : ''}${formatQuantity(total)}${unitText}`;
+        totalHint.classList.remove('is-warn');
+      } else {
+        entry.item.inventory.remaining = 0;
+        totalHint.textContent = `请补填每${entry.packageUnit}含多少${unitText}（保存后自动记住）`;
+        totalHint.classList.add('is-warn');
+      }
+    };
+
+    if (!isContainer) {
+      const perStepper = createStepper({
+        value: entry.item.inventory.packageQuantity ?? null,
+        min: 0,
+        step: 1,
+        allowEmpty: true,
+        inputMode: 'decimal',
+        placeholder: '每盒数量',
+        ariaLabel: `${entry.item.name}每${entry.packageUnit}数量`,
+      });
+      perStepper.input.disabled = entry.saved;
+      const onPerInput = () => {
+        const val = Number(perStepper.input.value);
+        entry.item.inventory.packageQuantity = Number.isFinite(val) && val > 0 ? roundStock(val) : undefined;
+        entry.item.packageQuantitySource = entry.item.inventory.packageQuantity ? 'receipt' : 'unknown';
+        entry.error = undefined;
+        updateTotalHint();
+      };
+      perStepper.input.addEventListener('input', onPerInput);
+      perStepper.input.addEventListener('change', onPerInput);
+
+      const unitInput = el('input', {
+        type: 'text',
+        class: 'review-unit-input',
+        value: entry.item.inventory.unit,
+        disabled: entry.saved,
+        'aria-label': `${entry.item.name}最小单位`,
+      } as any) as HTMLInputElement;
+      unitInput.oninput = () => {
+        entry.item.inventory.unit = unitInput.value;
+        entry.error = undefined;
+        updateTotalHint();
+      };
+
+      const sourceTagInfo = entry.item.packageQuantitySource === 'catalog'
+        ? { text: '沿用药箱规格', tone: 'ok' }
+        : entry.item.packageQuantitySource === 'receipt'
+          ? { text: '单据已标明', tone: 'ok' }
+          : entry.item.packageQuantitySource === 'estimated'
+            ? { text: 'AI 参考，请核对', tone: 'warn' }
+            : { text: '请补填规格', tone: 'warn' };
+      const sourceBadge = el('span', {
+        class: `review-spec-badge tone-${sourceTagInfo.tone}`,
+        text: sourceTagInfo.text,
+      });
+
+      perPkgRow.append(
+        el('span', { class: 'review-per-label', text: `每${entry.packageUnit}` }),
+        perStepper.root,
+        unitInput,
+        sourceBadge,
+      );
+      amountBlock.append(pkgRow, perPkgRow, totalHint);
+    } else {
+      amountBlock.append(pkgRow, totalHint);
+    }
+    updateTotalHint();
+  } else {
+    const amountRow = el('div', { class: 'inventory-review-amount' });
+    const quantityStepper = createStepper({
+      value: entry.item.inventory.remaining,
+      min: 0,
+      step: 0.1,
+      inputMode: 'decimal',
+      ariaLabel: `${entry.item.name}识别数量`,
+    });
+    quantityStepper.input.disabled = entry.saved;
+    quantityStepper.input.addEventListener('input', () => {
+      entry.item.inventory.remaining = Number(quantityStepper.input.value);
+      entry.error = undefined;
+    });
+    const unit = el('input', {
+      type: 'text',
+      value: entry.item.inventory.unit,
+      disabled: entry.saved,
+      'aria-label': `${entry.item.name}库存单位`,
+    } as any) as HTMLInputElement;
+    unit.oninput = () => { entry.item.inventory.unit = unit.value; entry.error = undefined; };
+    amountRow.append(quantityStepper.root, unit);
+    amountBlock.append(amountRow);
+  }
 
   const mode = el('div', { class: 'inventory-review-mode', role: 'group', 'aria-label': `${entry.item.name}处理方式` } as any);
   for (const action of ['add', 'set'] as const) {
@@ -1680,7 +2141,38 @@ function renderInventoryReviewEntry(
     button.setAttribute('aria-pressed', String(active));
     mode.append(button);
   }
-  row.append(head, targetLabel, amountRow, mode);
+
+  row.append(head, targetLabel, entryModeBar, amountBlock, mode);
+
+  // 智能有效期冲突提示与勾选区
+  if (entry.item.expiryDate) {
+    const expDecision = resolveExpiryUpdateDecision({
+      currentExpiry: matchedMed ? getMedicationExpiryLocalDate(matchedMed) : undefined,
+      currentRemaining: matchedMed?.inventory?.remaining,
+      detectedExpiry: entry.item.expiryDate,
+    });
+    if (expDecision.shouldOffer) {
+      const expRow = el('label', { class: 'review-expiry-row' });
+      const expCheck = el('input', {
+        type: 'checkbox',
+        checked: entry.applyExpiry,
+        disabled: entry.saved,
+      } as any) as HTMLInputElement;
+      expCheck.onchange = () => {
+        entry.applyExpiry = expCheck.checked;
+        entry.expiryDecisionTouched = true;
+      };
+      expRow.append(
+        expCheck,
+        el('span', {
+          class: 'review-expiry-copy',
+          text: `同步更新有效期至 ${entry.item.expiryDate}（${expDecision.reason}）`,
+        }),
+      );
+      row.append(expRow);
+    }
+  }
+
   const source = entry.item.evidence?.rawText || entry.item.inventory.sourceNote;
   if (source) row.append(el('p', { class: 'inventory-review-evidence', text: `识别依据：${source}` }));
   if (entry.saved) row.append(el('p', { class: 'inventory-review-success', text: '已保存' }));
@@ -1694,6 +2186,10 @@ function initialInventoryTarget(name: string, meds: readonly Medication[]): Inve
   const exact = meds.filter((med) => normalizeMedName(med.name) === keyword);
   if (exact.length === 1) return exact[0]!.id;
   if (exact.length > 1) return '';
+  const aliasExact = meds.filter((med) =>
+    (med.identity?.ocrNames ?? []).some((alias) => normalizeMedName(alias) === keyword),
+  );
+  if (aliasExact.length === 1) return aliasExact[0]!.id;
   const fuzzy = meds.filter((med) => {
     const candidate = normalizeMedName(med.name);
     return candidate.includes(keyword) || keyword.includes(candidate);
@@ -1708,12 +2204,18 @@ function normalizeMedName(value: string): string {
 
 async function commitInventoryReviewEntry(med: Medication, entry: InventoryReviewEntry): Promise<Medication> {
   const identified = mergeInventory(med.inventory, entry.item.inventory);
+  if (entry.entryMode === 'package' && entry.packageUnit) {
+    identified.packageUnit = entry.packageUnit;
+  }
   const { remaining, unit, ...valueMetadata } = identified;
   const {
     remaining: expectedRemaining,
     unit: expectedUnit,
     ...expectedMetadata
   } = med.inventory ?? { remaining: undefined, unit: undefined };
+  const pkgDetail = entry.entryMode === 'package' && entry.packageCount > 0 && identified.packageQuantity
+    ? `（${formatQuantity(entry.packageCount)}${entry.packageUnit} × ${formatQuantity(identified.packageQuantity)}${unit}）`
+    : '';
   const committed = await updateMedicationInventory(
     med.id,
     entry.action === 'add'
@@ -1734,24 +2236,42 @@ async function commitInventoryReviewEntry(med: Medication, entry: InventoryRevie
     {
       source: 'ai',
       sourceNote: entry.action === 'add'
-        ? `智能入库 +${formatQuantity(entry.item.inventory.remaining)}${entry.item.inventory.unit}`
-        : `智能盘点为 ${formatQuantity(remaining)}${unit}`,
+        ? `智能入库 +${formatQuantity(entry.item.inventory.remaining)}${entry.item.inventory.unit}${pkgDetail}`
+        : `智能盘点为 ${formatQuantity(remaining)}${unit}${pkgDetail}`,
     },
   );
-  return committed.med;
+  let latestMed = committed.med;
+  if (entry.applyExpiry && entry.item.expiryDate) {
+    const draftMed: Medication = {
+      ...latestMed,
+      expiryLocalDate: entry.item.expiryDate,
+    };
+    delete (draftMed as any).expiryDate;
+    delete (draftMed as any).expirySourceTimestamp;
+    const saved = await saveMedicationProfile(draftMed, {
+      isNew: false,
+      expectedProfile: latestMed,
+      expectedInventory: latestMed.inventory,
+    });
+    latestMed = saved.med;
+  }
+  return latestMed;
 }
 
 function inventoryEntryToMedicationDraft(entry: InventoryReviewEntry): PrescriptionItemDraft {
   return {
     name: entry.item.name,
-    dosageText: '',
+    dosageText: entry.item.dosageText ?? '',
     amountPerDose: '',
     slots: [],
     mealRels: [],
     mealRelsBySlot: {},
-    notes: entry.item.inventory.sourceNote ?? '',
+    notes: [entry.item.inventory.sourceNote, entry.item.expiryDate ? `有效期 ${entry.item.expiryDate}` : ''].filter(Boolean).join('；'),
     confidence: entry.item.confidence,
-    inventory: { ...entry.item.inventory },
+    inventory: {
+      ...entry.item.inventory,
+      ...(entry.entryMode === 'package' ? { packageUnit: entry.packageUnit } : {}),
+    },
   };
 }
 
@@ -1761,6 +2281,7 @@ function mergeInventory(current: MedicationInventory | undefined, identified: Me
     remaining: identified.remaining,
     unit: identified.unit || current?.unit || '片',
     packageQuantity: identified.packageQuantity ?? current?.packageQuantity,
+    packageUnit: identified.packageUnit ?? current?.packageUnit,
     lowThreshold: identified.lowThreshold ?? current?.lowThreshold,
     sourceNote: identified.sourceNote ?? current?.sourceNote,
     lastReminderAt: current?.lastReminderAt,

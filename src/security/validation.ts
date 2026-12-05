@@ -29,6 +29,7 @@ const inventorySchema = z.object({
   remaining: nonNegativeNumber,
   unit: shortText,
   packageQuantity: nonNegativeNumber.optional(),
+  packageUnit: shortText.optional(),
   lowThreshold: nonNegativeNumber.optional(),
   sourceNote: shortText.optional(),
   lastReminderAt: nonNegativeNumber.optional(),

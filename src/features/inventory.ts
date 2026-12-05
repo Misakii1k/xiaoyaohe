@@ -3,6 +3,51 @@ import { addLocalDays, getMedicationExpiryLocalDate, toLocalDate } from '../doma
 
 const LOW_STOCK_REMIND_GAP_MS = 12 * 60 * 60 * 1000;
 
+export const COMMON_PACKAGE_UNITS = ['盒', '瓶', '板', '袋', '支'] as const;
+
+const PACKAGE_UNIT_SET = new Set<string>(['盒', '瓶', '板', '袋', '支', '罐', '桶', '管']);
+
+export function normalizePackageUnit(unit?: string | null): string | undefined {
+  const trimmed = typeof unit === 'string' ? unit.trim() : '';
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, 6);
+}
+
+/** 获取药品展示用包装单位；缺省回退为「盒」，兼容已有数据和历史测试。 */
+export function getPackageUnit(inv?: Pick<NonNullable<Medication['inventory']>, 'packageUnit'> | null): string {
+  return normalizePackageUnit(inv?.packageUnit) || '盒';
+}
+
+/** 结合药名、规格与单位推断默认建议包装单位（用于新建/识单缺省提示，不改变已有展示）。 */
+export function inferSuggestedPackageUnit(name?: string, dosageText?: string, unit?: string): string {
+  const combined = `${name ?? ''} ${dosageText ?? ''} ${unit ?? ''}`;
+  if (/瓶|滴眼|滴耳|滴鼻|眼药水|口服液|糖浆|混悬液|喷雾|气雾|溶液|洗液|丸/u.test(combined)) return '瓶';
+  if (/软膏|乳膏|凝胶|药膏|眼膏|注射笔|预充/u.test(combined)) return '支';
+  return '盒';
+}
+
+/** 判断某单位本身是否属于包装容器单位（盒/瓶/板/支等）。 */
+export function isPackageContainerUnit(unit?: string | null): boolean {
+  const trimmed = typeof unit === 'string' ? unit.trim() : '';
+  return Boolean(trimmed && PACKAGE_UNIT_SET.has(trimmed));
+}
+
+/** 把最小单位余量折合为包装提示，例如「约 2.5 盒」或「2 瓶」。 */
+export function formatPackageEquivalent(
+  remaining: number,
+  packageQuantity?: number,
+  packageUnit = '盒',
+): string | null {
+  if (!Number.isFinite(remaining) || remaining <= 0) return null;
+  if (typeof packageQuantity !== 'number' || !Number.isFinite(packageQuantity) || packageQuantity <= 0) return null;
+  const pkgUnit = normalizePackageUnit(packageUnit) || '盒';
+  const ratio = remaining / packageQuantity;
+  const rounded = Math.round(ratio * 10) / 10;
+  if (rounded <= 0) return `不足 0.1 ${pkgUnit}`;
+  const isExact = Math.abs(ratio - Math.round(ratio)) < 1e-6;
+  return isExact ? `${Math.round(ratio)} ${pkgUnit}` : `约 ${rounded} ${pkgUnit}`;
+}
+
 const DOSE_UNIT_RE = /(毫升|mL|ml|mg|片|粒|颗|丸|袋|包|支|瓶|贴|滴|g)/i;
 
 /**
@@ -154,6 +199,11 @@ export function describeStock(med: Medication, rules: ReminderRule[] = []): Stoc
   }
   const daysLeft = estimateDaysLeft(med, rules);
   const amount = `${formatStockNumber(remaining)}${displayUnit}`;
+  const packageUnit = getPackageUnit(med.inventory);
+  const packageEq = formatPackageEquivalent(remaining, med.inventory.packageQuantity, packageUnit);
+  const amountWithPkg = packageEq && !isPackageContainerUnit(displayUnit)
+    ? `${amount}（${packageEq}）`
+    : amount;
   const short = `余 ${amount}`;
   const countLow = isLowStock(med);
   const build = (detail: string, label: string, tone: StockTone): StockSummary => ({
@@ -168,12 +218,12 @@ export function describeStock(med: Medication, rules: ReminderRule[] = []): Stoc
 
   if (remaining <= 0) return build(`剩余 0${displayUnit}`, '已缺药', 'danger');
   if (daysLeft == null) {
-    return build(`剩余 ${amount}`, countLow ? '不足' : '充足', countLow ? 'warn' : 'ok');
+    return build(`剩余 ${amountWithPkg}`, countLow ? '不足' : '充足', countLow ? 'warn' : 'ok');
   }
-  if (daysLeft <= 0) return build(`剩余 ${amount} · 不足 1 天用量`, '不足 1 天', 'danger');
-  if (daysLeft <= 3) return build(`剩余 ${amount} · 约 ${daysLeft} 天用量`, `剩 ${daysLeft} 天`, 'danger');
-  if (daysLeft <= 7) return build(`剩余 ${amount} · 约 ${daysLeft} 天用量`, `剩 ${daysLeft} 天`, 'warn');
-  return build(`剩余 ${amount} · 约 ${daysLeft} 天用量`, countLow ? '不足' : '充足', countLow ? 'warn' : 'ok');
+  if (daysLeft <= 0) return build(`剩余 ${amountWithPkg} · 不足 1 天用量`, '不足 1 天', 'danger');
+  if (daysLeft <= 3) return build(`剩余 ${amountWithPkg} · 约 ${daysLeft} 天用量`, `剩 ${daysLeft} 天`, 'danger');
+  if (daysLeft <= 7) return build(`剩余 ${amountWithPkg} · 约 ${daysLeft} 天用量`, `剩 ${daysLeft} 天`, 'warn');
+  return build(`剩余 ${amountWithPkg} · 约 ${daysLeft} 天用量`, countLow ? '不足' : '充足', countLow ? 'warn' : 'ok');
 }
 
 function formatStockNumber(value: number): string {
@@ -385,6 +435,7 @@ export interface RestockRecommendation {
   daysLeft: number | null;
   lowThreshold: number | null;
   packageQuantity?: number;
+  packageUnit?: string;
   expiryDate?: LocalDate;
   daysUntilExpiry: number | null;
   urgency: RestockUrgency;
@@ -529,6 +580,7 @@ export function calculateRestockPlan(
       && med.inventory.packageQuantity > 0
       ? roundStock(med.inventory.packageQuantity)
       : undefined;
+    const packageUnit = getPackageUnit(med.inventory);
 
     const daysLeft = remaining != null && daily > 0
       ? (remaining <= 0 ? 0 : Math.floor(remaining / daily))
@@ -610,6 +662,7 @@ export function calculateRestockPlan(
         daysLeft,
         lowThreshold,
         packageQuantity,
+        packageUnit,
         expiryDate,
         daysUntilExpiry,
         urgency,

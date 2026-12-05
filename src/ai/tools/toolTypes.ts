@@ -36,6 +36,13 @@ export interface AssistantToolContext {
     dataUrl?: string;
     textExcerpt?: string;
   };
+  attachments?: ReadonlyArray<{
+    kind: 'image' | 'file';
+    name?: string;
+    mime?: string;
+    dataUrl?: string;
+    textExcerpt?: string;
+  }>;
   signal?: AbortSignal;
 }
 

@@ -31,6 +31,7 @@ import {
 import {
   getRestockPlanTool,
   editInventory,
+  batchRestockInventoryTool,
   getInventoryLogs,
   undoInventoryOperationTool,
   batchDeductInventoryTool,
@@ -73,6 +74,7 @@ export const assistantTools: readonly AssistantTool[] = [
   openPage,
   getRestockPlanTool,
   editInventory,
+  batchRestockInventoryTool,
   addMedication,
   updateMedication,
   batchUpdateMedications,

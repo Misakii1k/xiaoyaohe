@@ -4,6 +4,7 @@ import { el, icon, confirmDialog, toast, makeAppInert, restoreAppAfterLastDialog
 import { navigate } from '../router';
 import {
   AssistantError,
+  MAX_ASSISTANT_IMAGES,
   runAssistantTurn,
   stripHeavyBlockData,
   type AssistantAttachment,
@@ -63,7 +64,7 @@ function renderAssistantMarkdown(text: string): HTMLElement {
   return fallback;
 }
 
-const GREETING = '你可以询问今天的服药计划、近期的用药记录或药品库存，也可以直接发送处方图片或清单文件给我。';
+const GREETING = '你可以问用药计划、库存与补货，也可以一次发最多 9 张药单/药盒照片或文档让我帮你识别整理。';
 const QUICK_PROMPTS: { text: string; icon: AppIconName }[] = [
   { text: '今天有哪些用药安排？', icon: 'calendar' },
   { text: '检查当前药品的相互作用与禁忌', icon: 'pill' },
@@ -122,13 +123,16 @@ function persistExchange(userText: string, reply: AssistantTurnResult): void {
     .catch(() => { /* 持久化失败不影响当前对话 */ });
 }
 
-async function fileToAttachment(file: File): Promise<AssistantAttachment> {
+async function fileToAttachment(file: File, expectedImageCount = 1): Promise<AssistantAttachment> {
   if (file.size > MAX_FILE_BYTES) {
     throw new Error('文件大小超过 8MB 限制，请重新选择');
   }
-  // 图片类（普通照片、处方长图、化验单截屏）
+  // 图片类（普通照片、处方长图、化验单截屏）；多图时自适应压缩避免请求体过大超时
   if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|bmp)$/i.test(file.name)) {
-    const compressed = await compressBoxPhoto(file);
+    const compression = expectedImageCount > 3
+      ? { maxEdge: 880, targetBytes: 150_000 }
+      : { maxEdge: 1080, targetBytes: 240_000 };
+    const compressed = await compressBoxPhoto(file, compression);
     const dataUrl = await blobToDataUrl(compressed);
     return { kind: 'image', name: file.name || '照片.jpg', mime: compressed.type || 'image/jpeg', dataUrl };
   }
@@ -440,10 +444,10 @@ export function mountGlobalAssistant(): void {
     el('div', { class: 'ai-input-row' }, [attachBtn, input, sendBtn]),
   ]);
 
-  // 隐藏文件选择：拍照 / 相册 / 任意文件 三套 input，避免安卓 WebView 权限混用问题
+  // 隐藏文件选择：拍照 / 相册（支持多选，最多 9 张）/ 任意文件 三套 input，避免安卓 WebView 权限混用问题
   const cameraInput = el('input', { type: 'file', accept: 'image/*', hidden: true } as any) as HTMLInputElement;
   cameraInput.setAttribute('capture', 'environment');
-  const albumInput = el('input', { type: 'file', accept: 'image/*', hidden: true } as any) as HTMLInputElement;
+  const albumInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true } as any) as HTMLInputElement;
   const fileInput = el('input', { type: 'file', accept: '*/*', hidden: true } as any) as HTMLInputElement;
   form.append(cameraInput, albumInput, fileInput);
 
@@ -459,7 +463,7 @@ export function mountGlobalAssistant(): void {
   root.append(launcher, backdrop, panel, attachMenu);
   document.body.append(root);
 
-  let pendingAttachment: AssistantAttachment | null = null;
+  let pendingAttachments: AssistantAttachment[] = [];
 
   // ---- 悬浮按钮拖拽：按住挪走，免得挡住页面底部的按钮（比如批量管理栏） ----
   let dragging = false;
@@ -603,7 +607,7 @@ export function mountGlobalAssistant(): void {
     const next = Math.min(Math.round(input.scrollHeight), 132);
     input.style.blockSize = `${Math.max(next, 38)}px`;
     input.style.overflowY = input.scrollHeight > 132 ? 'auto' : 'hidden';
-    sendBtn.classList.toggle('is-empty', !busy && !input.value.trim() && !pendingAttachment);
+    sendBtn.classList.toggle('is-empty', !busy && !input.value.trim() && pendingAttachments.length === 0);
   }
   input.addEventListener('input', syncInput);
   input.addEventListener('keydown', (e) => {
@@ -1056,30 +1060,88 @@ export function mountGlobalAssistant(): void {
     restoreFocusTo = undefined;
   }
 
-  function clearAttachment(): void {
-    pendingAttachment = null;
+  function clearAttachments(): void {
+    pendingAttachments = [];
     attachPreview.hidden = true;
     attachPreview.replaceChildren();
     syncInput();
   }
 
-  function showAttachment(att: AssistantAttachment): void {
-    pendingAttachment = att;
+  function openImageLightbox(src: string, alt: string): void {
+    let previewSheet: BottomSheetHandle | undefined;
+    const img = el('img', { class: 'ai-lightbox-img', alt } as any) as HTMLImageElement;
+    img.src = src;
+    const closeBtnSheet = createButton({ label: '关闭', variant: 'secondary', onClick: () => previewSheet?.close() });
+    previewSheet = openBottomSheet({
+      label: alt || '图片预览',
+      className: 'ai-lightbox-sheet',
+      content: [img, closeBtnSheet],
+    });
+  }
+
+  function renderAttachments(): void {
+    if (pendingAttachments.length === 0) {
+      attachPreview.hidden = true;
+      attachPreview.replaceChildren();
+      syncInput();
+      return;
+    }
     attachPreview.hidden = false;
     attachPreview.replaceChildren();
-    const chip = el('div', { class: 'ai-attach-chip' });
-    if (att.kind === 'image' && att.dataUrl) {
-      const thumb = el('img', { class: 'ai-attach-thumb', alt: att.name } as any) as HTMLImageElement;
-      thumb.src = att.dataUrl;
-      chip.append(thumb);
-    } else {
-      chip.append(icon(att.kind === 'image' ? 'image' : 'box'));
+
+    const images = pendingAttachments.filter((att) => att.kind === 'image');
+    const files = pendingAttachments.filter((att) => att.kind === 'file');
+
+    if (images.length > 0) {
+      const strip = el('div', { class: 'ai-attach-strip' });
+      images.forEach((att, imgIdx) => {
+        const idx = pendingAttachments.indexOf(att);
+        const tile = el('div', { class: 'ai-attach-img-tile' });
+        if (att.dataUrl) {
+          const thumb = el('img', { class: 'ai-attach-img-thumb', alt: att.name || `图片 ${imgIdx + 1}` } as any) as HTMLImageElement;
+          thumb.src = att.dataUrl;
+          thumb.onclick = () => openImageLightbox(att.dataUrl!, att.name || `图片 ${imgIdx + 1}`);
+          tile.append(thumb);
+        }
+        const remove = el('button', {
+          class: 'ai-attach-img-remove',
+          type: 'button',
+          'aria-label': `移除第 ${imgIdx + 1} 张图片`,
+        }, [icon('close')]);
+        remove.onclick = () => {
+          if (idx >= 0) pendingAttachments.splice(idx, 1);
+          renderAttachments();
+        };
+        tile.append(remove);
+        strip.append(tile);
+      });
+      if (images.length < MAX_ASSISTANT_IMAGES) {
+        const addMore = el('button', {
+          class: 'ai-attach-add-tile',
+          type: 'button',
+          'aria-label': '继续添加图片',
+          title: '继续添加图片',
+        }, [icon('plus'), el('span', { text: `${images.length}/${MAX_ASSISTANT_IMAGES}` })]);
+        addMore.onclick = () => openAttachMenu();
+        strip.append(addMore);
+      } else {
+        strip.append(el('span', { class: 'ai-attach-counter', text: `${images.length}/${MAX_ASSISTANT_IMAGES}` }));
+      }
+      attachPreview.append(strip);
     }
-    chip.append(el('span', { class: 'ai-attach-name', text: att.name }));
-    const remove = el('button', { class: 'ai-attach-remove', type: 'button', text: '去掉' });
-    remove.onclick = () => clearAttachment();
-    chip.append(remove);
-    attachPreview.append(chip);
+
+    for (const att of files) {
+      const idx = pendingAttachments.indexOf(att);
+      const chip = el('div', { class: 'ai-attach-chip' });
+      chip.append(icon('box'), el('span', { class: 'ai-attach-name', text: att.name }));
+      const remove = el('button', { class: 'ai-attach-remove', type: 'button', text: '去掉' });
+      remove.onclick = () => {
+        if (idx >= 0) pendingAttachments.splice(idx, 1);
+        renderAttachments();
+      };
+      chip.append(remove);
+      attachPreview.append(chip);
+    }
     syncInput();
   }
 
@@ -1087,18 +1149,59 @@ export function mountGlobalAssistant(): void {
     const target = source === 'camera' ? cameraInput : source === 'album' ? albumInput : fileInput;
     target.value = '';
     target.onchange = async () => {
-      const file = target.files?.[0];
+      const pickedFiles = Array.from(target.files ?? []);
       target.value = '';
-      if (!file) return;
-      try {
-        const att = await fileToAttachment(file);
-        showAttachment(att);
+      if (pickedFiles.length === 0) return;
+
+      const currentImageCount = pendingAttachments.filter((a) => a.kind === 'image').length;
+      const incomingImages = pickedFiles.filter(
+        (f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|bmp)$/i.test(f.name),
+      );
+      const incomingNonImages = pickedFiles.filter((f) => !incomingImages.includes(f));
+
+      const remainingImageSlots = Math.max(0, MAX_ASSISTANT_IMAGES - currentImageCount);
+      if (incomingImages.length > 0 && remainingImageSlots === 0) {
+        toast(`单次最多上传 ${MAX_ASSISTANT_IMAGES} 张图片`);
+      }
+      const imagesToAdd = incomingImages.slice(0, remainingImageSlots);
+      if (incomingImages.length > remainingImageSlots && remainingImageSlots > 0) {
+        toast(`单次最多上传 ${MAX_ASSISTANT_IMAGES} 张图片，已保留前 ${MAX_ASSISTANT_IMAGES} 张`);
+      }
+
+      const expectedTotalImages = currentImageCount + imagesToAdd.length;
+      let addedAny = false;
+      for (const file of imagesToAdd) {
+        try {
+          const att = await fileToAttachment(file, expectedTotalImages);
+          pendingAttachments.push(att);
+          addedAny = true;
+        } catch (error) {
+          toast(error instanceof Error ? error.message : `图片「${file.name}」无法使用`);
+        }
+      }
+      for (const file of incomingNonImages.slice(0, 1)) {
+        try {
+          const att = await fileToAttachment(file, expectedTotalImages);
+          // 替换已有文档附件，允许与最多 9 张图片共存
+          pendingAttachments = pendingAttachments.filter((a) => a.kind === 'image');
+          pendingAttachments.push(att);
+          addedAny = true;
+        } catch (error) {
+          toast(error instanceof Error ? error.message : '这个文件用不了');
+        }
+      }
+
+      if (addedAny) {
+        renderAttachments();
+        const imgCount = pendingAttachments.filter((a) => a.kind === 'image').length;
         if (!input.value.trim()) {
-          input.placeholder = att.kind === 'image' ? '说说想让我看这张图的什么…' : '说说想让我看这个文件的什么…';
+          input.placeholder = imgCount > 1
+            ? `说说想让我怎么处理这 ${imgCount} 张图…`
+            : imgCount === 1
+              ? '说说想让我看这张图的什么…'
+              : '说说想让我看这个文件的什么…';
         }
         input.focus();
-      } catch (error) {
-        toast(error instanceof Error ? error.message : '这个文件用不了');
       }
     };
     target.click();
@@ -1164,9 +1267,13 @@ export function mountGlobalAssistant(): void {
       onClick: () => { closeAttachMenu(true); void pickFile('file'); },
     });
     const cancel = createButton({ label: '取消', variant: 'text', onClick: () => closeAttachMenu() });
+    const currentImgCount = pendingAttachments.filter((a) => a.kind === 'image').length;
     const sheet = el('div', { class: 'ai-attach-menu-sheet' }, [
-      el('div', { class: 'big', text: '发给小助手' }),
-      el('div', { class: 'muted', text: '可以拍照、从相册选图，或上传文本/其它文件。' }),
+      el('div', { class: 'big', text: '添加图片或文件' }),
+      el('div', {
+        class: 'muted',
+        text: `支持拍照、从相册多选图片（单次最多 ${MAX_ASSISTANT_IMAGES} 张，已选 ${currentImgCount} 张），或上传文本/清单文件。`,
+      }),
       el('div', { class: 'ai-attach-sheet-actions' }, [camera, album, file, cancel]),
     ]);
     const scrim = el('div', { class: 'ai-attach-menu-scrim' });
@@ -1217,30 +1324,48 @@ export function mountGlobalAssistant(): void {
   form.onsubmit = (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text && !pendingAttachment) return;
+    if (!text && pendingAttachments.length === 0) return;
     closeAttachMenu(true);
     input.value = '';
     input.placeholder = '跟我说点什么…';
-    const att = pendingAttachment;
-    clearAttachment();
+    const atts = [...pendingAttachments];
+    clearAttachments();
     syncInput();
-    void send(text, att ?? undefined);
+    void send(text, atts.length > 0 ? atts : undefined);
   };
 
-  function addMsg(role: 'user' | 'bot', text: string, attachment?: AssistantAttachment): HTMLElement {
+  function addMsg(role: 'user' | 'bot', text: string, attachments?: readonly AssistantAttachment[]): HTMLElement {
     const bubble = el('div', { class: 'ai-bubble' });
-    if (attachment?.kind === 'image' && attachment.dataUrl) {
-      const img = el('img', { class: 'ai-bubble-image', alt: attachment.name } as any) as HTMLImageElement;
-      img.src = attachment.dataUrl;
+    const list = attachments ?? [];
+    const images = list.filter((a) => a.kind === 'image' && Boolean(a.dataUrl));
+    const files = list.filter((a) => a.kind !== 'image' || !a.dataUrl);
+
+    if (images.length === 1) {
+      const imgAtt = images[0]!;
+      const img = el('img', { class: 'ai-bubble-image', alt: imgAtt.name } as any) as HTMLImageElement;
+      img.src = imgAtt.dataUrl!;
+      img.onclick = () => openImageLightbox(imgAtt.dataUrl!, imgAtt.name);
       bubble.append(img);
-    } else if (attachment) {
-      bubble.append(el('div', { class: 'ai-bubble-file', text: `附件：${attachment.name}` }));
+    } else if (images.length > 1) {
+      const cols = images.length === 2 || images.length === 4 ? 2 : 3;
+      const grid = el('div', { class: `ai-bubble-image-grid cols-${cols}` });
+      images.forEach((imgAtt, idx) => {
+        const img = el('img', {
+          class: 'ai-bubble-grid-img',
+          alt: imgAtt.name || `图片 ${idx + 1}`,
+        } as any) as HTMLImageElement;
+        img.src = imgAtt.dataUrl!;
+        img.onclick = () => openImageLightbox(imgAtt.dataUrl!, imgAtt.name || `图片 ${idx + 1}`);
+        grid.append(img);
+      });
+      bubble.append(grid);
+    }
+    for (const fileAtt of files) {
+      bubble.append(el('div', { class: 'ai-bubble-file', text: `附件：${fileAtt.name}` }));
     }
     if (text) bubble.append(role === 'bot' ? renderAssistantMarkdown(text) : el('span', { text }));
-    // 盒宝消息左侧带小头像，一眼分清“谁在说”
-    const msg = role === 'bot'
-      ? el('div', { class: 'ai-msg is-bot' }, [hebaoAvatar('ai-msg-avatar'), bubble])
-      : el('div', { class: 'ai-msg is-user' }, [bubble]);
+    // 现代 AI 无头像文档流样式：不再在消息左侧显示发送者/回答者头像
+    const msg = el('div', { class: `ai-msg is-${role}` }, [bubble]);
     log.append(msg);
     scrollToBottom();
     return msg;
@@ -1306,10 +1431,7 @@ export function mountGlobalAssistant(): void {
       messageParts.push(renderCardsContainer(reply.blocks));
     }
     const hasCards = reply.blocks.length > 0;
-    const msg = el('div', { class: `ai-msg is-bot${hasCards ? ' has-cards' : ''}` }, [
-      ...(hasCards ? [] : [hebaoAvatar('ai-msg-avatar')]),
-      ...messageParts,
-    ]);
+    const msg = el('div', { class: `ai-msg is-bot${hasCards ? ' has-cards' : ''}` }, messageParts);
     log.append(msg);
     scrollToBottom();
     return msg;
@@ -1319,7 +1441,6 @@ export function mountGlobalAssistant(): void {
     const goBtn = el('button', { class: 'ai-bubble-action', type: 'button', text: '去设置连一下' });
     goBtn.onclick = () => { closePanel(); navigate('/settings'); };
     const msg = el('div', { class: 'ai-msg is-bot' }, [
-      hebaoAvatar('ai-msg-avatar'),
       el('div', { class: 'ai-bubble' }, [el('span', { text }), goBtn]),
     ]);
     log.append(msg);
@@ -1329,7 +1450,6 @@ export function mountGlobalAssistant(): void {
   function addStatus(text: string): { update: (t: string) => void; remove: () => void } {
     const label = el('span', { text });
     const msg = el('div', { class: 'ai-msg is-bot is-status' }, [
-      hebaoAvatar('ai-msg-avatar'),
       el('div', { class: 'ai-bubble' }, [label, el('span', { class: 'ai-dots' }, [el('i'), el('i'), el('i')])]),
     ]);
     log.append(msg);
@@ -1350,16 +1470,22 @@ export function mountGlobalAssistant(): void {
     syncInput();
   }
 
-  async function send(text: string, attachment?: AssistantAttachment): Promise<void> {
+  async function send(text: string, attachments?: readonly AssistantAttachment[]): Promise<void> {
     if (busy) return;
-    const displayText = text.trim()
-      || (attachment?.kind === 'image' ? '（发了一张图）' : attachment ? `（发了文件：${attachment.name}）` : '');
-    if (!displayText && !attachment) return;
+    const attList = attachments ?? [];
+    const imageCount = attList.filter((a) => a.kind === 'image').length;
+    const firstFile = attList.find((a) => a.kind === 'file');
+    const fallbackLabel = [
+      imageCount > 1 ? `（发了 ${imageCount} 张图）` : imageCount === 1 ? '（发了一张图）' : '',
+      firstFile ? `（发了文件：${firstFile.name}）` : '',
+    ].filter(Boolean).join('');
+    const displayText = text.trim() || fallbackLabel;
+    if (!displayText && attList.length === 0) return;
     quick.hidden = true;
-    addMsg('user', text.trim(), attachment);
+    addMsg('user', text.trim(), attList);
     scrollToBottom(true);
     history.push({ role: 'user', content: displayText });
-    const status = addStatus(attachment?.kind === 'image' ? '正在看图' : '正在想');
+    const status = addStatus(imageCount > 1 ? `正在看 ${imageCount} 张图` : imageCount === 1 ? '正在看图' : '正在思考');
     busy = new AbortController();
     setBusy(true);
     let streamedMessage: HTMLElement | null = null;
@@ -1394,7 +1520,8 @@ export function mountGlobalAssistant(): void {
       const prefs = getAssistantPrefs();
       const reply = await runAssistantTurn(history, {
         signal: busy.signal,
-        attachment,
+        attachment: attList[0],
+        attachments: attList.length > 0 ? attList : undefined,
         modelOverride: prefs.modelOverride,
         reasoningEffort: prefs.reasoningEffort,
         confirmTool: (message) => confirmDialog(message, '好，就这么办'),
