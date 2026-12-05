@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { assertPlainReleaseNotes } from './release-notes-lint.mjs';
@@ -127,6 +128,167 @@ export const MIN_NATIVE_BUNDLE_VERSION_CODE = 58;
  */
 export function getVersionCode(packageVersion) {
   return VERSION_CODE_BY_VERSION[packageVersion] ?? null;
+}
+
+/**
+ * 判断单个文件路径是否属于会影响 Android 原生底座的改动（用于自动区分前端轻更新与底层原生更新）。
+ * - 排除构建生成的 `android/app/src/main/assets/public/` 与纯单测目录；
+ * - `android/app/build.gradle` 需结合 diff 排除纯版本号递增，由调用方单独判定。
+ */
+export function isNativeImpactPath(filePath) {
+  const normalized = String(filePath || '').replaceAll('\\', '/').replace(/^\.\//, '');
+  if (!normalized) return false;
+  if (
+    normalized.startsWith('android/app/src/main/assets/public/')
+    || normalized.startsWith('android/app/src/test/')
+    || normalized.startsWith('android/app/src/androidTest/')
+    || normalized.startsWith('android/build/')
+    || normalized.startsWith('android/app/build/')
+    || normalized.startsWith('android/.gradle/')
+    || normalized === 'android/local.properties'
+  ) {
+    return false;
+  }
+  if (/^capacitor\.config\.(ts|js|json|mjs|cjs)$/.test(normalized)) {
+    return true;
+  }
+  if (normalized === 'android/app/build.gradle') {
+    return false; // 交由 buildGradleHasNonVersionChanges 专门甄别
+  }
+  if (normalized.startsWith('android/app/src/main/')) {
+    return true;
+  }
+  if (
+    normalized === 'android/build.gradle'
+    || normalized === 'android/settings.gradle'
+    || normalized === 'android/variables.gradle'
+    || normalized === 'android/gradle.properties'
+    || normalized.startsWith('android/gradle/')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** 检查 android/app/build.gradle 的 diff 是否包含除 versionCode / versionName 之外的实质性变更。 */
+export function buildGradleDiffHasNativeChanges(diffText) {
+  if (!diffText || typeof diffText !== 'string') return false;
+  for (const line of diffText.split(/\r?\n/)) {
+    if (!line.startsWith('+') && !line.startsWith('-')) continue;
+    if (line.startsWith('+++') || line.startsWith('---')) continue;
+    const body = line.slice(1).trim();
+    if (!body) continue;
+    if (/^versionCode\s*(?:=\s*)?\d+$/.test(body)) continue;
+    if (/^versionName\s*(?:=\s*)?["'][^"']+["']$/.test(body)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** 从发布说明正文或 HTML 注释里解析显式声明的更新范围与最低原生版本门槛。 */
+export function parseReleaseUpdateMetadata(rawNotes) {
+  if (typeof rawNotes !== 'string' || !rawNotes) {
+    return { updateScope: null, minNativeVersionCode: null };
+  }
+  const scopeMatch = rawNotes.match(/updateScope[:\s]+(native|web)/i);
+  const updateScope = scopeMatch?.[1]
+    ? (scopeMatch[1].toLowerCase() === 'native' ? 'native' : 'web')
+    : null;
+  const minMatch = rawNotes.match(/minNativeVersionCode[:\s]+(\d+)/i);
+  const parsedMin = minMatch?.[1] ? Number.parseInt(minMatch[1], 10) : NaN;
+  const minNativeVersionCode = Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : null;
+  return { updateScope, minNativeVersionCode };
+}
+
+/**
+ * 对比上一个正式发布 tag（v*）与当前工作树，自动检测是否包含原生底层改动。
+ */
+export function detectNativeChangesSinceLastTag(rootDir, currentVersion = '') {
+  try {
+    const tagsRaw = execFileSync('git', ['tag', '--list', 'v*', '--sort=-v:refname'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const currentTag = currentVersion ? `v${currentVersion.replace(/^[vV]/, '')}` : '';
+    const previousTag = tagsRaw
+      .split(/\r?\n/)
+      .map((t) => t.trim())
+      .find((t) => t && t !== currentTag);
+    if (!previousTag) {
+      return { hasNativeChanges: false, changedNativeFiles: [], previousTag: null };
+    }
+
+    const diffFilesRaw = execFileSync('git', ['diff', '--name-only', `${previousTag}..HEAD`], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const statusRaw = execFileSync('git', ['status', '--porcelain'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+
+    const allChanged = new Set();
+    for (const f of diffFilesRaw.split(/\r?\n/)) {
+      const trimmed = f.trim();
+      if (trimmed) allChanged.add(trimmed);
+    }
+    for (const line of statusRaw.split(/\r?\n/)) {
+      const trimmed = line.slice(3).trim();
+      if (!trimmed) continue;
+      const renamed = trimmed.includes(' -> ') ? trimmed.split(' -> ').pop() : trimmed;
+      if (renamed) allChanged.add(renamed.replace(/^"|"$/g, ''));
+    }
+
+    const changedNativeFiles = [];
+    for (const file of allChanged) {
+      if (isNativeImpactPath(file)) {
+        changedNativeFiles.push(file);
+      } else if (file.replaceAll('\\', '/') === 'android/app/build.gradle') {
+        const gradleDiff = execFileSync('git', ['diff', '-U0', previousTag, '--', 'android/app/build.gradle'], {
+          cwd: rootDir,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        if (buildGradleDiffHasNativeChanges(gradleDiff)) {
+          changedNativeFiles.push(file);
+        }
+      }
+    }
+
+    return {
+      hasNativeChanges: changedNativeFiles.length > 0,
+      changedNativeFiles,
+      previousTag,
+    };
+  } catch {
+    return { hasNativeChanges: false, changedNativeFiles: [], previousTag: null };
+  }
+}
+
+/**
+ * 计算本次发版的动态更新策略（updateScope 与 minNativeVersionCode）：
+ * 1. 优先遵循 docs/releases/<version>.md 中的显式声明（<!-- updateScope: native|web -->、<!-- minNativeVersionCode: N -->）；
+ * 2. 若未显式声明，自动扫描距上个版本 tag 之间是否修改了 Android 原生底层代码或 Capacitor 配置；
+ * 3. 包含原生底层改动时，updateScope = 'native' 并将 minNativeVersionCode 抬升至本版 versionCode，确保旧客户端自动禁用轻更新并引导安装完整包。
+ */
+export function resolveReleaseUpdatePolicy({ rootDir, version, versionCode, releaseNotesRaw = '' }) {
+  const explicit = parseReleaseUpdateMetadata(releaseNotesRaw);
+  const detection = detectNativeChangesSinceLastTag(rootDir, version);
+
+  const updateScope = explicit.updateScope ?? (detection.hasNativeChanges ? 'native' : 'web');
+  let minNativeVersionCode = explicit.minNativeVersionCode ?? MIN_NATIVE_BUNDLE_VERSION_CODE;
+  if (updateScope === 'native' && typeof versionCode === 'number' && Number.isFinite(versionCode)) {
+    minNativeVersionCode = Math.max(minNativeVersionCode, versionCode);
+  }
+  return {
+    updateScope,
+    minNativeVersionCode,
+    changedNativeFiles: detection.changedNativeFiles,
+    previousTag: detection.previousTag,
+  };
 }
 
 const ZIP_LOCAL_FILE_HEADER = 0x04034b50;

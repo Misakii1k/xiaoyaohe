@@ -14,10 +14,15 @@
 // 6. 两种方式的下载体积：秒级资源并不比完整包小时，直接推荐完整包一次到位。
 
 export type UpdateChannel = 'incremental' | 'full';
+export type UpdateScope = 'web' | 'native';
 
 export interface UpdateRecommendationInput {
   /** 本机原生 APK 版本号（LOCAL_APP_VERSION_CODE；未知时为 0）。 */
   localNativeVersionCode: number;
+  /** 目标新版本的原生版本号（可选；当 updateScope === 'native' 时用于判定是否必须重新安装）。 */
+  targetVersionCode?: number;
+  /** 更新内容范围：'web' 仅含界面/前端更新，'native' 包含系统底层原生改动。 */
+  updateScope?: UpdateScope;
   /** 更新来源。 */
   source?: 'github' | 'lan' | 'cloud';
   /** 秒级更新资源地址（没有则不能秒级更新）。 */
@@ -41,6 +46,7 @@ export type UpdateRecommendationCode =
   | 'unknown-native'
   | 'lan-full-only'
   | 'no-bundle'
+  | 'native-update-required'
   | 'native-too-old'
   | 'incremental-failed'
   | 'bundle-not-smaller';
@@ -87,13 +93,27 @@ export function recommendUpdateChannel(input: UpdateRecommendationInput): Update
     return full('unknown-native', `暂时无法确认手机上的版本，安装完整安装包${fullSize}最稳妥。`);
   }
 
+  const threshold = typeof input.minNativeVersionCode === 'number' && Number.isFinite(input.minNativeVersionCode)
+    ? input.minNativeVersionCode
+    : input.defaultMinNativeVersionCode;
+
+  if (input.updateScope === 'native') {
+    const targetCode = typeof input.targetVersionCode === 'number' && Number.isFinite(input.targetVersionCode)
+      ? input.targetVersionCode
+      : 0;
+    const requiredNativeCode = Math.max(threshold, targetCode);
+    if (requiredNativeCode <= 0 || localCode < requiredNativeCode) {
+      return full(
+        'native-update-required',
+        `这次包含应用底层功能更新，需要下载完整安装包${fullSize}安装后才能生效。`,
+      );
+    }
+  }
+
   if (!input.bundleUrl) {
     return full('no-bundle', `这次更新只提供完整安装包${fullSize}，下载后按提示安装即可。`);
   }
 
-  const threshold = typeof input.minNativeVersionCode === 'number' && Number.isFinite(input.minNativeVersionCode)
-    ? input.minNativeVersionCode
-    : input.defaultMinNativeVersionCode;
   if (localCode < threshold) {
     return full(
       'native-too-old',

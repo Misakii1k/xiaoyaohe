@@ -328,6 +328,38 @@ describe('version.json 动态元数据', () => {
     expect(body.releaseNotes).toBe('# 小药盒 v9.9.9 更新说明\n\n1. 打卡更顺手。');
   });
 
+  it('正文注释声明 updateScope: native 时自动抬升 minNativeVersionCode 且不泄露注释', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse(
+      versionFixture(
+        'v1.3.7',
+        '# 小药盒 v1.3.7 更新说明\n\n1. 支持弱网断点续传。\n\n<!-- versionCode: 99 -->\n<!-- updateScope: native -->',
+        [apkAsset('1.3.7'), bundleAsset('1.3.7')],
+      ),
+    )) as unknown as typeof fetch;
+
+    const res = await versionGet({ request: request('/version.json'), env: { GITHUB_TOKEN: TOKEN } });
+    expect(res.status).toBe(200);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.updateScope).toBe('native');
+    expect(body.minNativeVersionCode).toBe(99);
+    expect(body.releaseNotes).toBe('# 小药盒 v1.3.7 更新说明\n\n1. 支持弱网断点续传。');
+  });
+
+  it('正文未声明 updateScope 时默认返回 web 并沿用缺省门槛 58', async () => {
+    globalThis.fetch = vi.fn(async () => jsonResponse(
+      versionFixture(
+        'v1.3.7',
+        '# 小药盒 v1.3.7 更新说明\n\n1. 优化界面排版。',
+        [apkAsset('1.3.7'), bundleAsset('1.3.7')],
+      ),
+    )) as unknown as typeof fetch;
+
+    const res = await versionGet({ request: request('/version.json'), env: { GITHUB_TOKEN: TOKEN } });
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.updateScope).toBe('web');
+    expect(body.minNativeVersionCode).toBe(58);
+  });
+
   it('未登记且无法推断时省略 versionCode，而不是编造数字', async () => {
     globalThis.fetch = vi.fn(async () => jsonResponse(
       versionFixture('v2.5.0', '# 未登记版本', [apkAsset('2.5.0')]),

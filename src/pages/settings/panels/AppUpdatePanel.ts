@@ -39,6 +39,8 @@ export function recommendForUpdate(
 ): UpdateRecommendation {
   return recommendUpdateChannel({
     localNativeVersionCode,
+    targetVersionCode: update.versionCode,
+    updateScope: update.updateScope,
     source: update.source,
     bundleUrl: update.bundleUrl,
     bundleSize: update.bundleSize,
@@ -259,10 +261,13 @@ export function buildAppUpdateBody(
   title.append(icon('sparkles'), '发现新版本 ', el('strong', { text: `v${update.version}` }));
 
   const recommendation = recommendForUpdate(update);
-  // 检查阶段已判定为只能完整安装（updateType === 'full'）时，不展示秒级按钮
+  // 检查阶段已判定为只能完整安装（updateType === 'full'）或底层原生更新要求完整安装时，关闭秒级更新按钮
   const isIncremental = update.updateType === 'incremental' && recommendation.incrementalAvailable;
   const recommendFull = !isIncremental || recommendation.recommended === 'full';
-  const badge = el('span', { class: 'app-update-badge', text: isIncremental ? '支持秒级更新' : '新版本' });
+  const badgeText = isIncremental
+    ? '支持秒级更新'
+    : (update.updateScope === 'native' || recommendation.code === 'native-update-required' ? '需完整安装' : '新版本');
+  const badge = el('span', { class: 'app-update-badge', text: badgeText });
   titleRow.append(title, badge);
 
   const bundleMb = formatUpdateSizeMb(update.bundleSize);
@@ -340,12 +345,21 @@ export function buildAppUpdateBody(
     triggerBtn.textContent = '准备下载...';
 
     try {
-      const apkPath = await downloadUpdate(update, (percent, received, total) => {
+      const apkPath = await downloadUpdate(update, (percent, received, total, info) => {
         progressFill.style.width = `${percent}%`;
         progressDetail.textContent = `${percent}%`;
-        if (total > 0) {
-          progressText.textContent = `${(received / (1024 * 1024)).toFixed(1)}MB / ${(total / (1024 * 1024)).toFixed(1)}MB`;
+        if (info?.reconnecting) {
+          const attemptText = info.attempt && info.maxAttempts ? `（第 ${info.attempt}/${info.maxAttempts} 次）` : '';
+          progressText.textContent = `网络波动，正在断点重连${attemptText}...`;
+          triggerBtn.textContent = '断点重连中...';
+          return;
         }
+        const sizeLabel = total > 0
+          ? `${(received / (1024 * 1024)).toFixed(1)}MB / ${(total / (1024 * 1024)).toFixed(1)}MB`
+          : '正在下载安装包...';
+        progressText.textContent = info?.resumedFrom && info.resumedFrom > 0
+          ? `断点续传 · ${sizeLabel}`
+          : sizeLabel;
         triggerBtn.textContent = `下载中 ${percent}%`;
       });
       toast(`已下载 v${update.version}，正在调起安装器`, 3200);
@@ -367,15 +381,19 @@ export function buildAppUpdateBody(
     triggerBtn.setAttribute('aria-busy', 'true');
     setButtonsDisabled(true);
     progressBox.style.display = 'block';
-    progressFill.style.width = '100%';
-    progressDetail.textContent = '下载中';
+    progressFill.style.width = '0%';
+    progressDetail.textContent = '0%';
     triggerBtn.textContent = '正在下载更新...';
     progressText.textContent = '正在下载更新内容...';
 
     try {
-      await downloadAndApplyWebBundle(update, (status) => {
-        triggerBtn.textContent = status;
+      await downloadAndApplyWebBundle(update, (status, info) => {
+        triggerBtn.textContent = info?.reconnecting ? '断点重连中...' : status;
         progressText.textContent = status;
+        if (info && typeof info.percent === 'number') {
+          progressFill.style.width = `${info.percent}%`;
+          progressDetail.textContent = `${info.percent}%`;
+        }
       });
       toast(`已更新至 v${update.version}，正在刷新生效...`, 2500);
       setTimeout(() => {

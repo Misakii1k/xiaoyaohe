@@ -103,6 +103,28 @@ describe('Web 增量热更新机制与判断逻辑', () => {
     expect(update?.downloadUrl).toBe('https://xiaoyaohe.pages.dev/api/download?tag=v1.3.21');
   });
 
+  it('当云端 version.json 标记 updateScope 为 native 时，即便提供 bundleUrl 也判定为 full', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        version: '1.3.21',
+        versionCode: 100,
+        updateScope: 'native',
+        downloadUrl: '/api/download?tag=v1.3.21',
+        bundleUrl: '/api/download?tag=v1.3.21&asset=bundle',
+        bundleSize: 1850000,
+        bundleSha256: 'c'.repeat(64),
+        minNativeVersionCode: 58,
+      }),
+    });
+
+    const update = await checkFastCloudVersion();
+    expect(update).not.toBeNull();
+    expect(update?.updateScope).toBe('native');
+    expect(update?.updateType).toBe('full');
+    expect(update?.minNativeVersionCode).toBe(100);
+  });
+
   it('当 GitHub Release 包含 web-bundle.zip 资产时，正确解析增量包地址与体积', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,

@@ -89,10 +89,42 @@ describe('推荐更新方式（纯函数）', () => {
     expect(rec.reason).not.toMatch(/\d/);
   });
 
+  it('包含应用底层原生改动（updateScope === native）时：强制推荐完整安装包并关闭秒级通道', () => {
+    const rec = recommendUpdateChannel(base({
+      localNativeVersionCode: 99,
+      targetVersionCode: 100,
+      updateScope: 'native',
+      minNativeVersionCode: 58,
+    }));
+    expect(rec).toMatchObject({
+      recommended: 'full',
+      incrementalAvailable: false,
+      code: 'native-update-required',
+    });
+    expect(rec.reason).toContain('底层功能更新');
+    expect(rec.reason).toContain('约 20.0 MB');
+    expect(rec.reason).not.toMatch(/增量|底座|versionCode|WebView|APK|热更新|bundle/i);
+  });
+
+  it('仅前端界面更新（updateScope === web）且满足门槛：推荐一键秒级更新', () => {
+    const rec = recommendUpdateChannel(base({
+      localNativeVersionCode: 99,
+      targetVersionCode: 100,
+      updateScope: 'web',
+      minNativeVersionCode: 58,
+    }));
+    expect(rec).toMatchObject({
+      recommended: 'incremental',
+      incrementalAvailable: true,
+      code: 'incremental-ready',
+    });
+  });
+
   it('所有理由都是大白话，不含技术黑话', () => {
     const cases: Partial<UpdateRecommendationInput>[] = [
       {}, { localNativeVersionCode: 1 }, { bundleUrl: undefined }, { source: 'lan' },
       { localNativeVersionCode: 0 }, { incrementalFailed: true }, { bundleSize: 30 * MB },
+      { updateScope: 'native', targetVersionCode: 100 },
     ];
     for (const c of cases) {
       const { reason } = recommendUpdateChannel(base(c));

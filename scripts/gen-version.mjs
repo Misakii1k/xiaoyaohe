@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getVersionCode, MIN_NATIVE_BUNDLE_VERSION_CODE } from './lib/release-utils.mjs';
+import {
+  getVersionCode,
+  MIN_NATIVE_BUNDLE_VERSION_CODE,
+  resolveReleaseUpdatePolicy,
+} from './lib/release-utils.mjs';
 import { assertPlainReleaseNotes, stripHtmlComments } from './lib/release-notes-lint.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,19 +27,25 @@ export function buildVersionManifest({
   apk,
   bundle,
   minNativeVersionCode,
+  updateScope,
 }) {
+  const scope = updateScope === 'native' ? 'native' : 'web';
+  const effectiveMinCode = scope === 'native' && typeof versionCode === 'number'
+    ? Math.max(minNativeVersionCode ?? MIN_NATIVE_BUNDLE_VERSION_CODE, versionCode)
+    : (minNativeVersionCode ?? MIN_NATIVE_BUNDLE_VERSION_CODE);
   return {
     version,
     versionCode,
     releaseDate,
+    updateScope: scope,
     downloadUrl: `/api/download?tag=v${version}`,
     ...(apk ? { fileSize: apk.size, sha256: apk.sha256 } : {}),
     ...(bundle ? {
       bundleUrl: `/api/download?tag=v${version}&asset=bundle`,
       bundleSize: bundle.size,
       bundleSha256: bundle.sha256,
-      minNativeVersionCode: minNativeVersionCode ?? MIN_NATIVE_BUNDLE_VERSION_CODE,
-    } : {}),
+      minNativeVersionCode: effectiveMinCode,
+    } : (scope === 'native' ? { minNativeVersionCode: effectiveMinCode } : {})),
     releaseNotes,
   };
 }
@@ -89,6 +99,14 @@ export function generateVersionFile(rootDir = root) {
   const versionCode = getVersionCode(version) ?? 1;
   const apk = readApkManifest(rootDir, version);
   const bundle = readBundleManifest(rootDir, version);
+  const notesDoc = join(rootDir, 'docs', 'releases', `${version}.md`);
+  const releaseNotesRaw = existsSync(notesDoc) ? readFileSync(notesDoc, 'utf8').replace(/^﻿/, '') : '';
+  const policy = resolveReleaseUpdatePolicy({
+    rootDir,
+    version,
+    versionCode,
+    releaseNotesRaw,
+  });
   const manifest = buildVersionManifest({
     version,
     versionCode,
@@ -96,7 +114,8 @@ export function generateVersionFile(rootDir = root) {
     releaseNotes: readReleaseNotes(rootDir, version),
     apk,
     bundle,
-    minNativeVersionCode: MIN_NATIVE_BUNDLE_VERSION_CODE,
+    minNativeVersionCode: policy.minNativeVersionCode,
+    updateScope: policy.updateScope,
   });
 
   const target = join(rootDir, 'public', 'version.json');
@@ -107,7 +126,9 @@ export function generateVersionFile(rootDir = root) {
     writeFileSync(distTarget, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   }
 
-  console.log(`[gen-version] v${version} (code ${versionCode}) -> ${manifest.downloadUrl}`);
+  console.log(
+    `[gen-version] v${version} (code ${versionCode}, scope=${policy.updateScope}, minNative=${policy.minNativeVersionCode}) -> ${manifest.downloadUrl}`,
+  );
   if (apk) {
     console.log(`[gen-version] APK ${apk.size} bytes, sha256 ${apk.sha256}`);
   } else {

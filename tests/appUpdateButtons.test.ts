@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildAppUpdateBody } from '../src/pages/settings/panels/AppUpdatePanel';
+import { openHomeUpdateBottomSheet } from '../src/ui/HomeUpdateBottomSheet';
 import { saveAvailableUpdate, clearAvailableUpdate, type AvailableUpdate } from '../src/sync/lan/apkTransport';
 
 describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
@@ -96,5 +97,66 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
     expect(notes).not.toContain('DOM');
     expect(notes).not.toContain('versionCode');
     expect(notes).not.toContain('<!--');
+  });
+
+  it('底层原生更新（updateScope === native）即使带有轻量资源地址也关闭秒级更新按钮', () => {
+    const nativeUpdate: AvailableUpdate = {
+      version: '1.3.21',
+      versionCode: 100,
+      source: 'cloud',
+      updateType: 'incremental',
+      updateScope: 'native',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.21',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.21&asset=bundle',
+      bundleSize: 1800000,
+      bundleSha256: 'a'.repeat(64),
+      fileSize: 21 * 1024 * 1024,
+      minNativeVersionCode: 58,
+      releaseNotes: '新增更新断点续传能力',
+      discoveredAt: Date.now(),
+    };
+    saveAvailableUpdate(nativeUpdate);
+
+    buildAppUpdateBody(body, panelEl, true);
+
+    const buttons = Array.from(body.querySelectorAll('button')).map((b) => b.textContent?.trim());
+    expect(buttons).toContain('下载并安装');
+    expect(buttons).not.toContain('一键秒级更新');
+    const badge = body.querySelector('.app-update-badge')?.textContent?.trim();
+    expect(badge).toBe('需完整安装');
+    const rec = body.querySelector('.app-update-recommend') as HTMLElement;
+    expect(rec?.dataset.recommend).toBe('full');
+    expect(rec?.dataset.reasonCode).toBe('native-update-required');
+  });
+
+  it('首页更新弹窗在原生底层更新时同样关闭秒级更新按钮并展示推荐理由', () => {
+    const nativeUpdate: AvailableUpdate = {
+      version: '1.3.21',
+      versionCode: 100,
+      source: 'cloud',
+      updateType: 'full',
+      updateScope: 'native',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.21',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.21&asset=bundle',
+      fileSize: 21 * 1024 * 1024,
+      minNativeVersionCode: 100,
+      releaseNotes: '升级更新下载断点重连能力',
+      discoveredAt: Date.now(),
+    };
+
+    const handle = openHomeUpdateBottomSheet(nativeUpdate);
+    try {
+      const sheet = document.querySelector('.home-update-sheet') as HTMLElement;
+      expect(sheet).not.toBeNull();
+      const buttons = Array.from(sheet.querySelectorAll('button')).map((b) => b.textContent?.trim());
+      expect(buttons).toContain('下载完整包');
+      expect(buttons).not.toContain('一键秒级更新');
+      expect(sheet.querySelector('.home-update-badge')?.textContent?.trim()).toBe('需完整安装');
+      const rec = sheet.querySelector('.home-update-recommend') as HTMLElement;
+      expect(rec?.dataset.recommend).toBe('full');
+      expect(rec?.textContent).toContain('底层功能更新');
+    } finally {
+      handle.close();
+    }
   });
 });

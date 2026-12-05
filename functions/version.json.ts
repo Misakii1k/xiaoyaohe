@@ -102,6 +102,34 @@ function parseVersionCode(version: string, body?: string): number | null {
   return null;
 }
 
+function parseUpdatePolicy(
+  body: string | undefined,
+  versionCode: number | null,
+): { updateScope: 'web' | 'native'; minNativeVersionCode: number } {
+  let updateScope: 'web' | 'native' = 'web';
+  let explicitMinCode: number | null = null;
+
+  if (body) {
+    const scopeMatch = body.match(/updateScope[:\s]+(native|web)/i);
+    if (scopeMatch?.[1]) {
+      updateScope = scopeMatch[1].toLowerCase() === 'native' ? 'native' : 'web';
+    }
+    const minMatch = body.match(/minNativeVersionCode[:\s]+(\d+)/i);
+    if (minMatch?.[1]) {
+      const parsed = parseInt(minMatch[1], 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        explicitMinCode = parsed;
+      }
+    }
+  }
+
+  let minNativeVersionCode = explicitMinCode ?? MIN_NATIVE_BUNDLE_VERSION_CODE;
+  if (updateScope === 'native' && versionCode !== null) {
+    minNativeVersionCode = Math.max(minNativeVersionCode, versionCode);
+  }
+  return { updateScope, minNativeVersionCode };
+}
+
 export const onRequestGet = async (context: { request: Request; env: Env }) => {
   const { request, env } = context;
   const token = env.GITHUB_TOKEN;
@@ -149,10 +177,14 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
     };
 
     // 解析不出可信的 versionCode 时整个字段省略，客户端退回按版本号字符串比较。
-    const versionCode = parseVersionCode(version, typeof release.body === 'string' ? release.body : undefined);
+    const rawBody = typeof release.body === 'string' ? release.body : undefined;
+    const versionCode = parseVersionCode(version, rawBody);
     if (versionCode !== null) {
       manifest.versionCode = versionCode;
     }
+
+    const updatePolicy = parseUpdatePolicy(rawBody, versionCode);
+    manifest.updateScope = updatePolicy.updateScope;
 
     if (apkAsset) {
       if (typeof apkAsset.size === 'number' && apkAsset.size > 0) {
@@ -171,7 +203,9 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
       if (bundleSha256) {
         manifest.bundleSha256 = bundleSha256;
       }
-      manifest.minNativeVersionCode = MIN_NATIVE_BUNDLE_VERSION_CODE;
+      manifest.minNativeVersionCode = updatePolicy.minNativeVersionCode;
+    } else if (updatePolicy.updateScope === 'native') {
+      manifest.minNativeVersionCode = updatePolicy.minNativeVersionCode;
     }
 
     if (typeof release.body === 'string' && release.body.trim()) {

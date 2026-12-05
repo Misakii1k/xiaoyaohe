@@ -841,4 +841,43 @@ describe('Android-only distribution contract', () => {
     // LAN 家庭同步的 startAutoSync 属于本机能力，允许挂在 main 启动路径上
     expect(main).toContain('startAutoSync');
   });
+
+  it('accurately distinguishes native runtime changes from web asset or version-only changes', async () => {
+    const {
+      isNativeImpactPath,
+      buildGradleDiffHasNativeChanges,
+      parseReleaseUpdateMetadata,
+    } = await import('../scripts/lib/release-utils.mjs');
+
+    expect(isNativeImpactPath('android/app/src/main/java/com/medbox/app/lansync/ApkDistributionPlugin.java')).toBe(true);
+    expect(isNativeImpactPath('android/app/src/main/AndroidManifest.xml')).toBe(true);
+    expect(isNativeImpactPath('capacitor.config.ts')).toBe(true);
+    expect(isNativeImpactPath('android/app/src/main/assets/public/index.html')).toBe(false);
+    expect(isNativeImpactPath('android/app/src/test/java/com/medbox/app/lansync/ResumableHttpDownloaderTest.java')).toBe(false);
+    expect(isNativeImpactPath('src/pages/Today.ts')).toBe(false);
+
+    const versionOnlyGradleDiff = [
+      '@@ -10,2 +10,2 @@',
+      '-        versionCode 99',
+      '-        versionName "1.3.7"',
+      '+        versionCode 100',
+      '+        versionName "1.3.8"',
+    ].join('\n');
+    expect(buildGradleDiffHasNativeChanges(versionOnlyGradleDiff)).toBe(false);
+
+    const realGradleDiff = [
+      '@@ -40,1 +40,2 @@',
+      '+    implementation "androidx.work:work-runtime:2.9.0"',
+    ].join('\n');
+    expect(buildGradleDiffHasNativeChanges(realGradleDiff)).toBe(true);
+
+    expect(parseReleaseUpdateMetadata('<!-- updateScope: native -->\n<!-- minNativeVersionCode: 100 -->')).toEqual({
+      updateScope: 'native',
+      minNativeVersionCode: 100,
+    });
+    expect(parseReleaseUpdateMetadata('纯更新文案')).toEqual({
+      updateScope: null,
+      minNativeVersionCode: null,
+    });
+  });
 });

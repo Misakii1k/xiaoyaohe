@@ -98,6 +98,7 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
   // 3. 版本跃迁与类型徽章
   const recommendation = recommendForUpdate(update);
   const isIncremental = update.updateType === 'incremental' && recommendation.incrementalAvailable;
+  const recommendFull = !isIncremental || recommendation.recommended === 'full';
 
   const header = el('div', { class: 'home-update-header' });
   const versionRow = el('div', { class: 'home-update-version-transition' });
@@ -107,9 +108,12 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     el('strong', { class: 'home-update-version-to', text: `v${update.version}` }),
   );
 
+  const badgeText = isIncremental
+    ? '秒级更新'
+    : (update.updateScope === 'native' || recommendation.code === 'native-update-required' ? '需完整安装' : '完整更新');
   const badge = el('span', {
     class: `home-update-badge ${isIncremental ? 'is-incremental' : 'is-full'}`,
-    text: isIncremental ? '秒级更新' : '完整更新',
+    text: badgeText,
   });
   header.append(versionRow, badge);
   container.append(header);
@@ -130,6 +134,26 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
 
   const metaEl = el('div', { class: 'home-update-meta', text: metaParts.join(' · ') });
   container.append(metaEl);
+
+  // 4.5 动态推荐方式说明条
+  const recommendReasonText = isIncremental
+    ? recommendation.reason
+    : (recommendation.incrementalAvailable
+      ? '这次更新需要安装完整安装包，下载后按提示安装即可。'
+      : recommendation.reason);
+  const recommendRow = el('div', {
+    class: `home-update-recommend ${recommendFull ? 'is-full' : 'is-incremental'}`,
+    'data-recommend': recommendFull ? 'full' : 'incremental',
+    'data-reason-code': isIncremental ? recommendation.code : (recommendation.incrementalAvailable ? 'no-bundle' : recommendation.code),
+  });
+  recommendRow.append(
+    el('span', { class: 'home-update-recommend-tag', text: '推荐' }),
+    el('span', {
+      class: 'home-update-recommend-text',
+      text: `${recommendFull ? '下载完整包' : '一键秒级更新'}：${recommendReasonText}`,
+    }),
+  );
+  container.append(recommendRow);
 
   // 5. 更新说明（脱敏并渲染）
   const cleanNotes = sanitizeReleaseNotesForDisplay(update.releaseNotes ?? '');
@@ -171,12 +195,21 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     triggerBtn.textContent = '准备下载...';
 
     try {
-      const apkPath = await downloadUpdate(update, (percent, received, total) => {
+      const apkPath = await downloadUpdate(update, (percent, received, total, info) => {
         progressFill.style.width = `${percent}%`;
         progressDetail.textContent = `${percent}%`;
-        if (total > 0) {
-          progressText.textContent = `${(received / (1024 * 1024)).toFixed(1)}MB / ${(total / (1024 * 1024)).toFixed(1)}MB`;
+        if (info?.reconnecting) {
+          const attemptText = info.attempt && info.maxAttempts ? `（第 ${info.attempt}/${info.maxAttempts} 次）` : '';
+          progressText.textContent = `网络波动，正在断点重连${attemptText}...`;
+          triggerBtn.textContent = '断点重连中...';
+          return;
         }
+        const sizeLabel = total > 0
+          ? `${(received / (1024 * 1024)).toFixed(1)}MB / ${(total / (1024 * 1024)).toFixed(1)}MB`
+          : '正在下载安装包...';
+        progressText.textContent = info?.resumedFrom && info.resumedFrom > 0
+          ? `断点续传 · ${sizeLabel}`
+          : sizeLabel;
         triggerBtn.textContent = `下载中 ${percent}%`;
       });
       toast(`已下载 v${update.version}，正在调起安装器`, 3200);
@@ -201,15 +234,19 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     triggerBtn.setAttribute('aria-busy', 'true');
     setButtonsDisabled(true);
     progressBox.style.display = 'block';
-    progressFill.style.width = '100%';
-    progressDetail.textContent = '下载中';
+    progressFill.style.width = '0%';
+    progressDetail.textContent = '0%';
     triggerBtn.textContent = '正在下载更新...';
     progressText.textContent = '正在下载更新内容...';
 
     try {
-      await downloadAndApplyWebBundle(update, (status) => {
-        triggerBtn.textContent = status;
+      await downloadAndApplyWebBundle(update, (status, info) => {
+        triggerBtn.textContent = info?.reconnecting ? '断点重连中...' : status;
         progressText.textContent = status;
+        if (info && typeof info.percent === 'number') {
+          progressFill.style.width = `${info.percent}%`;
+          progressDetail.textContent = `${info.percent}%`;
+        }
       });
       toast(`已更新至 v${update.version}，正在刷新生效...`, 2500);
       setTimeout(() => {
@@ -233,21 +270,34 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     }
   };
 
-  // 双通道按钮渲染
+  // 双通道动态渲染：仅支持完整包时直接关闭秒级更新按钮；支持秒级时按推荐方式排序主次
   if (isIncremental) {
-    const incBtn = el('button', { class: 'btn ui-button ui-button-primary', text: '一键秒级更新' }) as HTMLButtonElement;
+    const incBtn = el('button', {
+      class: recommendFull ? 'btn tonal' : 'btn ui-button ui-button-primary',
+      text: '一键秒级更新',
+    }) as HTMLButtonElement;
     incBtn.onclick = () => void executeIncrementalInstall(incBtn);
     buttonsToDisable.push(incBtn);
     incBtnEl = incBtn;
-    actions.append(incBtn);
 
-    const fullBtn = el('button', { class: 'btn tonal', text: '下载完整包' }) as HTMLButtonElement;
+    const fullBtn = el('button', {
+      class: recommendFull ? 'btn ui-button ui-button-primary' : 'btn tonal',
+      text: '下载完整包',
+    }) as HTMLButtonElement;
     fullBtn.onclick = () => void executeFullInstall(fullBtn);
     buttonsToDisable.push(fullBtn);
     fullBtnEl = fullBtn;
-    actions.append(fullBtn);
+
+    if (recommendFull) {
+      fullBtn.dataset.recommended = 'true';
+      actions.append(fullBtn, incBtn);
+    } else {
+      incBtn.dataset.recommended = 'true';
+      actions.append(incBtn, fullBtn);
+    }
   } else {
     const fullBtn = el('button', { class: 'btn ui-button ui-button-primary', text: '下载完整包' }) as HTMLButtonElement;
+    fullBtn.dataset.recommended = 'true';
     fullBtn.onclick = () => void executeFullInstall(fullBtn);
     buttonsToDisable.push(fullBtn);
     fullBtnEl = fullBtn;

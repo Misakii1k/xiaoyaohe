@@ -112,8 +112,50 @@
 .home-update-meta {
   font-size: var(--fs-xs);
   color: var(--color-muted);
+  margin-bottom: var(--space-2);
+  flex: 0 0 auto;
+}
+
+/* 动态推荐理由条 */
+.home-update-recommend {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--color-text);
   margin-bottom: var(--space-3);
   flex: 0 0 auto;
+}
+
+.home-update-recommend.is-full {
+  border-color: color-mix(in srgb, var(--tint-blue-fg, #1a5f7a) 28%, var(--color-border));
+}
+
+.home-update-recommend-tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+}
+
+.home-update-recommend.is-full .home-update-recommend-tag {
+  background: var(--tint-blue-bg);
+  color: var(--tint-blue-fg);
+}
+
+.home-update-recommend-text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
 }
 
 /* 更新说明内容 */

@@ -75,6 +75,17 @@ export function saveAvailableUpdate(update: AvailableUpdate): void {
 }
 
 export type UpdateType = 'incremental' | 'full';
+export type UpdateScope = 'web' | 'native';
+
+export interface DownloadProgressInfo {
+  received: number;
+  total: number;
+  percent: number;
+  reconnecting?: boolean;
+  attempt?: number;
+  maxAttempts?: number;
+  resumedFrom?: number;
+}
 
 export interface AvailableUpdate {
   /** 更新版本号（如 "0.9.15"）。 */
@@ -85,6 +96,8 @@ export interface AvailableUpdate {
   source?: UpdateSource;
   /** 更新方式类型：增量热更新（秒级就地生效）或全量安装包更新。 */
   updateType?: UpdateType;
+  /** 更新内容范围：'web' 仅前端页面改动；'native' 包含系统底层/原生能力改动。 */
+  updateScope?: UpdateScope;
   /** 分发源 IPv4（局域网更新有效）。 */
   peerHost?: string;
   /** 分发源 TCP 端口（一般是 38473，局域网更新有效）。 */
@@ -107,6 +120,48 @@ export interface AvailableUpdate {
   sha256?: string;
   /** 发现时间戳（UTC ms）。 */
   discoveredAt: number;
+}
+
+function normalizeUpdateScope(raw: unknown): UpdateScope | undefined {
+  if (raw === 'native' || raw === 'web') return raw;
+  return undefined;
+}
+
+function parseReleaseBodyUpdateMetadata(body: string | undefined): {
+  versionCode?: number;
+  minNativeVersionCode?: number;
+  updateScope?: UpdateScope;
+} {
+  if (typeof body !== 'string' || !body) return {};
+  const codeMatch = body.match(/versionCode[:\s]+(\d+)/i);
+  const parsedCode = codeMatch?.[1] ? Number.parseInt(codeMatch[1], 10) : NaN;
+  const minMatch = body.match(/minNativeVersionCode[:\s]+(\d+)/i);
+  const parsedMin = minMatch?.[1] ? Number.parseInt(minMatch[1], 10) : NaN;
+  const scopeMatch = body.match(/updateScope[:\s]+(native|web)/i);
+  const parsedScope = scopeMatch?.[1]?.toLowerCase() as UpdateScope | undefined;
+  return {
+    versionCode: Number.isFinite(parsedCode) && parsedCode > 0 ? parsedCode : undefined,
+    minNativeVersionCode: Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : undefined,
+    updateScope: parsedScope,
+  };
+}
+
+function canApplyIncrementalOnLocal(params: {
+  bundleUrl?: string | null;
+  requireSha256?: boolean;
+  bundleSha256?: string;
+  minNativeVersionCode?: number;
+  updateScope?: UpdateScope;
+  targetVersionCode?: number;
+}): boolean {
+  if (!params.bundleUrl) return false;
+  if (params.requireSha256 && !params.bundleSha256) return false;
+  if (LOCAL_APP_VERSION_CODE <= 0) return false;
+  const baseThreshold = params.minNativeVersionCode ?? DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE;
+  const effectiveThreshold = params.updateScope === 'native'
+    ? Math.max(baseThreshold, params.targetVersionCode ?? 0)
+    : baseThreshold;
+  return LOCAL_APP_VERSION_CODE >= effectiveThreshold;
 }
 
 interface ApkDistributionPlugin {
@@ -202,17 +257,20 @@ export function getAvailableUpdate(): AvailableUpdate | null {
     const minNativeVersionCode = typeof parsed.minNativeVersionCode === 'number'
       ? parsed.minNativeVersionCode
       : undefined;
-    const canIncremental = Boolean(
-      bundleUrl
-      && LOCAL_APP_VERSION_CODE > 0
-      && LOCAL_APP_VERSION_CODE >= (minNativeVersionCode ?? DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE),
-    );
+    const updateScope = normalizeUpdateScope(parsed.updateScope);
+    const canIncremental = canApplyIncrementalOnLocal({
+      bundleUrl,
+      minNativeVersionCode,
+      updateScope,
+      targetVersionCode: parsed.versionCode,
+    });
     const updateType: UpdateType = parsed.updateType === 'incremental' && canIncremental ? 'incremental' : 'full';
     return {
       version: parsed.version,
       versionCode: parsed.versionCode,
       source,
       updateType,
+      updateScope,
       peerHost: parsed.peerHost,
       peerPort: parsed.peerPort,
       downloadUrl: parsed.downloadUrl,
@@ -368,7 +426,7 @@ export async function stopServingApk(): Promise<void> {
  */
 export async function downloadUpdate(
   update: AvailableUpdate,
-  onProgress?: (percent: number, received: number, total: number) => void,
+  onProgress?: (percent: number, received: number, total: number, info?: DownloadProgressInfo) => void,
 ): Promise<string> {
   if (!isApkDistributionAvailable()) {
     throw new Error('当前环境不支持 APK 自动更新');
@@ -376,15 +434,25 @@ export async function downloadUpdate(
   const destPath = await resolveApkCachePath(update.versionCode);
   let downloadedPath = '';
 
-  // 监听原生下载进度
+  // 监听原生下载进度（含断点续传与重连状态）
   let progressHandle: { remove: () => Promise<void> } | null = null;
   if (typeof plugin.addListener === 'function' && onProgress) {
     try {
       progressHandle = await plugin.addListener(
         'downloadProgress',
-        (data: { received: number; total: number; percent: number }) => {
+        (data: Partial<DownloadProgressInfo>) => {
           if (data && typeof data.percent === 'number') {
-            onProgress(data.percent, data.received || 0, data.total || 0);
+            const received = data.received || 0;
+            const total = data.total || 0;
+            onProgress(data.percent, received, total, {
+              received,
+              total,
+              percent: data.percent,
+              reconnecting: Boolean(data.reconnecting),
+              attempt: typeof data.attempt === 'number' ? data.attempt : undefined,
+              maxAttempts: typeof data.maxAttempts === 'number' ? data.maxAttempts : undefined,
+              resumedFrom: typeof data.resumedFrom === 'number' ? data.resumedFrom : undefined,
+            });
           }
         },
       );
@@ -483,7 +551,7 @@ export async function deleteApk(apkPath: string): Promise<void> {
  */
 export async function downloadAndApplyWebBundle(
   update: AvailableUpdate,
-  onProgress?: (status: string) => void,
+  onProgress?: (status: string, info?: DownloadProgressInfo) => void,
 ): Promise<boolean> {
   if (!isApkDistributionAvailable()) {
     throw new Error('当前环境不支持增量更新（仅 Android App 支持）');
@@ -504,11 +572,50 @@ export async function downloadAndApplyWebBundle(
   }
 
   onProgress?.('正在下载轻量更新包...');
-  const unpackResult = await plugin.downloadAndUnpackBundle({
-    url: target,
-    version: update.version,
-    sha256: update.bundleSha256.toLowerCase(),
-  });
+
+  let progressHandle: { remove: () => Promise<void> } | null = null;
+  if (typeof plugin.addListener === 'function' && onProgress) {
+    try {
+      progressHandle = await plugin.addListener(
+        'downloadProgress',
+        (data: Partial<DownloadProgressInfo>) => {
+          if (!data || typeof data.percent !== 'number') return;
+          const info: DownloadProgressInfo = {
+            received: data.received || 0,
+            total: data.total || 0,
+            percent: data.percent,
+            reconnecting: Boolean(data.reconnecting),
+            attempt: typeof data.attempt === 'number' ? data.attempt : undefined,
+            maxAttempts: typeof data.maxAttempts === 'number' ? data.maxAttempts : undefined,
+            resumedFrom: typeof data.resumedFrom === 'number' ? data.resumedFrom : undefined,
+          };
+          if (info.reconnecting) {
+            const attemptText = info.attempt && info.maxAttempts ? `（第 ${info.attempt}/${info.maxAttempts} 次）` : '';
+            onProgress(`网络波动，正在断点重连${attemptText}...`, info);
+          } else if (info.resumedFrom && info.resumedFrom > 0 && info.percent < 100) {
+            onProgress(`正在从断点续传 ${info.percent}%...`, info);
+          } else {
+            onProgress(`正在下载更新 ${info.percent}%...`, info);
+          }
+        },
+      );
+    } catch {
+      /* 忽略监听注册失败 */
+    }
+  }
+
+  let unpackResult: { success: boolean; version: string; basePath: string };
+  try {
+    unpackResult = await plugin.downloadAndUnpackBundle({
+      url: target,
+      version: update.version,
+      sha256: update.bundleSha256.toLowerCase(),
+    });
+  } finally {
+    if (progressHandle) {
+      void progressHandle.remove().catch(() => undefined);
+    }
+  }
 
   if (!unpackResult || !unpackResult.success || !unpackResult.basePath) {
     throw new Error('解压增量更新包失败');
@@ -782,6 +889,7 @@ export async function checkFastCloudVersion(): Promise<AvailableUpdate | null> {
       bundleSize?: number;
       bundleSha256?: string;
       minNativeVersionCode?: number;
+      updateScope?: string;
       releaseNotes?: string;
     };
     if (!json || typeof json.version !== 'string') return null;
@@ -799,19 +907,24 @@ export async function checkFastCloudVersion(): Promise<AvailableUpdate | null> {
       ? json.versionCode
       : (LOCAL_APP_VERSION_CODE + Math.max(1, compareVersion(remoteVersion, LOCAL_APP_VERSION)));
 
-    // 增量包校验与判断
+    // 增量包校验与动态更新范围判定
     const bundleUrl = resolveDownloadUrl(json.bundleUrl);
     const bundleSha256 = typeof json.bundleSha256 === 'string' && SHA256_RE.test(json.bundleSha256.toLowerCase())
       ? json.bundleSha256.toLowerCase()
       : undefined;
-    const minNativeCode = typeof json.minNativeVersionCode === 'number'
+    const updateScope = normalizeUpdateScope(json.updateScope);
+    const rawMinNativeCode = typeof json.minNativeVersionCode === 'number'
       ? json.minNativeVersionCode
       : DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE;
-    const canIncremental = Boolean(
-      bundleUrl
-      && LOCAL_APP_VERSION_CODE > 0
-      && LOCAL_APP_VERSION_CODE >= minNativeCode,
-    );
+    const minNativeCode = updateScope === 'native'
+      ? Math.max(rawMinNativeCode, estimatedCode)
+      : rawMinNativeCode;
+    const canIncremental = canApplyIncrementalOnLocal({
+      bundleUrl,
+      minNativeVersionCode: minNativeCode,
+      updateScope,
+      targetVersionCode: estimatedCode,
+    });
 
     // 元数据里的直链是 `/api/download?tag=v…`（同源代理），也兼容绝对地址。
     const downloadUrl = resolveDownloadUrl(json.downloadUrl)
@@ -825,6 +938,7 @@ export async function checkFastCloudVersion(): Promise<AvailableUpdate | null> {
       versionCode: estimatedCode,
       source: 'cloud',
       updateType: canIncremental ? 'incremental' : 'full',
+      updateScope,
       downloadUrl,
       bundleUrl: bundleUrl ?? undefined,
       bundleSize: typeof json.bundleSize === 'number' && json.bundleSize > 0 ? json.bundleSize : undefined,
@@ -917,26 +1031,28 @@ export async function checkGithubRelease(): Promise<AvailableUpdate | null> {
     ? rawApkDigest.slice(7).toLowerCase()
     : undefined;
 
-  const bodyCodeMatch = typeof releaseData.body === 'string'
-    ? releaseData.body.match(/versionCode[:\s]+(\d+)/i)
-    : null;
-  const parsedBodyCode = bodyCodeMatch?.[1] ? Number.parseInt(bodyCodeMatch[1], 10) : NaN;
-  const estimatedCode = Number.isFinite(parsedBodyCode) && parsedBodyCode > 0
-    ? parsedBodyCode
-    : LOCAL_APP_VERSION_CODE + 1;
-  const minNativeCode = DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE;
-  const canIncremental = Boolean(
-    bundleUrl
-    && bundleSha256
-    && LOCAL_APP_VERSION_CODE > 0
-    && LOCAL_APP_VERSION_CODE >= minNativeCode,
-  );
+  const bodyMeta = parseReleaseBodyUpdateMetadata(releaseData.body);
+  const estimatedCode = bodyMeta.versionCode ?? (LOCAL_APP_VERSION_CODE + 1);
+  const updateScope = bodyMeta.updateScope;
+  const rawMinNativeCode = bodyMeta.minNativeVersionCode ?? DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE;
+  const minNativeCode = updateScope === 'native'
+    ? Math.max(rawMinNativeCode, estimatedCode)
+    : rawMinNativeCode;
+  const canIncremental = canApplyIncrementalOnLocal({
+    bundleUrl,
+    requireSha256: true,
+    bundleSha256,
+    minNativeVersionCode: minNativeCode,
+    updateScope,
+    targetVersionCode: estimatedCode,
+  });
 
   return {
     version: remoteVersion,
     versionCode: estimatedCode,
     source: 'github',
     updateType: canIncremental ? 'incremental' : 'full',
+    updateScope,
     downloadUrl,
     bundleUrl: bundleUrl ?? undefined,
     bundleSize: typeof bundleAsset?.size === 'number' && bundleAsset.size > 0 ? bundleAsset.size : undefined,
@@ -970,18 +1086,30 @@ export async function checkOnlineRelease(): Promise<AvailableUpdate | null> {
   if (cloud && gh) {
     if (compareVersion(cloud.version, gh.version) === 0) {
       const mergedBundleSha256 = gh.bundleSha256 ?? cloud.bundleSha256;
+      const mergedScope: UpdateScope | undefined = (cloud.updateScope === 'native' || gh.updateScope === 'native')
+        ? 'native'
+        : (cloud.updateScope ?? gh.updateScope);
+      const mergedMinNativeCode = Math.max(
+        cloud.minNativeVersionCode ?? DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE,
+        gh.minNativeVersionCode ?? DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE,
+      );
+      const mergedCanIncremental = canApplyIncrementalOnLocal({
+        bundleUrl: cloud.bundleUrl ?? gh.bundleUrl,
+        requireSha256: true,
+        bundleSha256: mergedBundleSha256,
+        minNativeVersionCode: mergedMinNativeCode,
+        updateScope: mergedScope,
+        targetVersionCode: cloud.versionCode ?? gh.versionCode,
+      });
       return {
         ...cloud,
+        updateScope: mergedScope,
+        minNativeVersionCode: mergedMinNativeCode,
         bundleSha256: mergedBundleSha256,
         bundleSize: gh.bundleSize ?? cloud.bundleSize,
         sha256: gh.sha256 ?? cloud.sha256,
         fileSize: gh.fileSize ?? cloud.fileSize,
-        updateType: (
-          mergedBundleSha256
-          && (cloud.updateType === 'incremental' || gh.updateType === 'incremental')
-        )
-          ? 'incremental'
-          : 'full',
+        updateType: mergedCanIncremental ? 'incremental' : 'full',
       };
     }
     return compareVersion(cloud.version, gh.version) > 0 ? cloud : gh;

@@ -468,7 +468,7 @@ public final class ApkDistributionPlugin extends Plugin {
         }
     }
 
-    /** 删除 cache 中旧的 APK 文件（已安装或下载失败后清理）。 */
+    /** 删除 cache 中旧的 APK 文件及断点续传分片（已安装或校验失败后清理）。 */
     @PluginMethod
     public void deleteApk(PluginCall call) {
         String apkPath = call.getString("apkPath");
@@ -482,6 +482,7 @@ public final class ApkDistributionPlugin extends Plugin {
             return;
         }
         boolean deleted = apk.exists() && apk.delete();
+        ResumableHttpDownloader.cleanupPartialFiles(apk);
         JSObject result = new JSObject();
         result.put("deleted", deleted);
         call.resolve(result);
@@ -489,7 +490,7 @@ public final class ApkDistributionPlugin extends Plugin {
 
     /**
      * 下载并安全解压 Web 增量更新包到应用私有目录（context.getFilesDir() + "/bundles/" + version）。
-     * 全流程包含 SHA-256 完整性校验、Zip Slip 路径穿越防御以及 index.html 存在性断言。
+     * 支持断点续传与网络波动自动重连；全流程包含 SHA-256 完整性校验、Zip Slip 路径穿越防御以及 index.html 存在性断言。
      */
     @PluginMethod
     public void downloadAndUnpackBundle(PluginCall call) {
@@ -508,15 +509,20 @@ public final class ApkDistributionPlugin extends Plugin {
 
         ioExecutor.execute(() -> {
             File tempZip = null;
+            boolean shouldCleanupPartials = false;
             try {
                 Context context = getContext();
                 if (context == null) throw new IOException("Context is null");
                 File cacheDir = context.getCacheDir();
-                tempZip = new File(cacheDir, "bundle-temp-" + System.currentTimeMillis() + ".zip");
+                // 使用按版本确定的缓存文件名，使秒级更新包在弱网中断后也可断点续传
+                tempZip = new File(cacheDir, "bundle-v" + version + ".zip");
 
-                // 1. 通过既有安全 HTTP 客户端下载至临时 zip
+                // 1. 通过支持断点续传与自动重连的安全 HTTP 客户端下载至缓存 zip
                 long bytes = doDownloadHttp(urlString, tempZip.getAbsolutePath());
                 if (bytes <= 0) throw new IOException("Downloaded 0 bytes");
+
+                // 下载已完成并落盘，后续无论校验成功或失败都应清理临时包（损坏包不可复用）
+                shouldCleanupPartials = true;
 
                 // 2. 校验 SHA-256 完整性（若元数据提供）
                 if (expectedSha256 != null && !expectedSha256.isEmpty()) {
@@ -555,6 +561,9 @@ public final class ApkDistributionPlugin extends Plugin {
             } finally {
                 if (tempZip != null && tempZip.exists()) {
                     tempZip.delete();
+                }
+                if (shouldCleanupPartials && tempZip != null) {
+                    ResumableHttpDownloader.cleanupPartialFiles(tempZip);
                 }
             }
         });
@@ -911,14 +920,23 @@ public final class ApkDistributionPlugin extends Plugin {
                 // 1. 清理非活跃历史增量包解压目录
                 cleanupInactiveBundles(context);
 
-                // 2. 清理 cacheDir 下的历史 APK 安装包和临时 zip 文件
+                // 2. 清理 cacheDir 下的历史 APK 安装包和临时 zip 文件（保留 24 小时内的断点续传分片）
                 File cacheDir = context.getCacheDir();
                 if (cacheDir != null && cacheDir.exists()) {
                     File[] files = cacheDir.listFiles();
                     if (files != null) {
+                        long now = System.currentTimeMillis();
+                        long partRetentionMs = 24L * 60 * 60 * 1000;
                         for (File f : files) {
                             String name = f.getName().toLowerCase();
-                            if (name.endsWith(".apk") || (name.startsWith("bundle-temp-") && name.endsWith(".zip"))) {
+                            if (name.endsWith(".part") || name.endsWith(".part.meta")) {
+                                if (now - f.lastModified() > partRetentionMs) {
+                                    deleteRecursively(f);
+                                }
+                                continue;
+                            }
+                            if (name.endsWith(".apk")
+                                    || ((name.startsWith("bundle-temp-") || name.startsWith("bundle-v")) && name.endsWith(".zip"))) {
                                 deleteRecursively(f);
                             }
                         }
@@ -1157,89 +1175,18 @@ public final class ApkDistributionPlugin extends Plugin {
 
     private long doDownloadHttp(String initialUrl, String destPath) throws IOException {
         File destFile = new File(destPath);
-        File parent = destFile.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("Cannot create parent dir: " + parent.getAbsolutePath());
-        }
-
-        String currentUrl = initialUrl;
-        HttpURLConnection conn = null;
-        int redirects = 0;
-        final int MAX_REDIRECTS = 6;
-
-        while (redirects < MAX_REDIRECTS) {
-            URL url = new URL(currentUrl);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(15_000);
-            conn.setReadTimeout(60_000);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Xiaoyaohe/1.0.1");
-            conn.setRequestProperty("Accept", "*/*");
-            conn.connect();
-
-            int code = conn.getResponseCode();
-            if (code == HttpURLConnection.HTTP_MOVED_PERM
-                    || code == HttpURLConnection.HTTP_MOVED_TEMP
-                    || code == HttpURLConnection.HTTP_SEE_OTHER
-                    || code == 307
-                    || code == 308) {
-                String loc = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (loc == null || loc.isEmpty()) {
-                    throw new IOException("HTTP redirect without Location header (code " + code + ")");
-                }
-                URL base = url;
-                currentUrl = new URL(base, loc).toExternalForm();
-                redirects++;
-                continue;
-            }
-
-            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                conn.disconnect();
-                throw new IOException("HTTP error " + code + ": " + conn.getResponseMessage() + " (" + currentUrl + ")");
-            }
-            break;
-        }
-
-        if (redirects >= MAX_REDIRECTS) {
-            if (conn != null) conn.disconnect();
-            throw new IOException("Too many HTTP redirects");
-        }
-
-        long total = conn.getContentLengthLong();
-        long received = 0;
-        long lastProgressNotify = 0;
-
-        try (InputStream in = conn.getInputStream();
-             OutputStream out = new FileOutputStream(destFile)) {
-            byte[] buffer = new byte[BUFFER_SIZE];
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                out.write(buffer, 0, read);
-                received += read;
-                long now = System.currentTimeMillis();
-                if (now - lastProgressNotify > 150 || (total > 0 && received == total)) {
-                    lastProgressNotify = now;
-                    JSObject progress = new JSObject();
-                    progress.put("received", received);
-                    progress.put("total", total);
-                    progress.put("percent", total > 0 ? (int) (received * 100 / total) : 0);
-                    notifyListeners("downloadProgress", progress);
-                }
-            }
-            out.flush();
-        } catch (IOException error) {
-            destFile.delete();
-            throw error;
-        } finally {
-            conn.disconnect();
-        }
-
-        if (total > 0 && received != total) {
-            destFile.delete();
-            throw new IOException("APK download incomplete: expected " + total + " bytes, got " + received);
-        }
-        return received;
+        ResumableHttpDownloader downloader = new ResumableHttpDownloader();
+        return downloader.download(initialUrl, destFile, (received, total, percent, reconnecting, attempt, maxAttempts, resumedFrom) -> {
+            JSObject progress = new JSObject();
+            progress.put("received", received);
+            progress.put("total", total);
+            progress.put("percent", percent);
+            progress.put("reconnecting", reconnecting);
+            progress.put("attempt", attempt);
+            progress.put("maxAttempts", maxAttempts);
+            progress.put("resumedFrom", resumedFrom);
+            notifyListeners("downloadProgress", progress);
+        });
     }
 
     /**

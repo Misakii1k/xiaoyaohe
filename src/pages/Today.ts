@@ -271,8 +271,14 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   content.append(weekContainer);
 
   // 3. 今日用药进度卡片 (带 today-summary class)
+  const allTakenToday = total > 0 && pending === 0 && taken === total;
+  const allSkippedToday = total > 0 && pending === 0 && skipped === total;
+  const allHandledToday = total > 0 && pending === 0;
   const progressCard = el('section', { class: 'today-summary' });
   progressCard.classList.add('today-progress-card', 'summary');
+  if (allHandledToday) {
+    progressCard.classList.add('is-all-done');
+  }
   const summaryLeft = el('div', { class: 'summary-left' });
   const countLarge = el('div', { class: 'large' });
   countLarge.append(
@@ -282,10 +288,24 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   );
   const encourageText = total === 0
     ? (isViewingToday ? '今日没有用药计划' : `${currentViewDate} 没有用药计划`)
-    : pending === 0
-      ? (isViewingToday ? '今天已完成全部用药' : `${currentViewDate} 已完成全部用药`)
+    : allHandledToday
+      ? (isViewingToday
+        ? (allTakenToday
+          ? '今日用药已全部完成'
+          : allSkippedToday
+            ? '今日用药已全部跳过'
+            : `已完成 ${taken} 项，跳过 ${skipped} 项`)
+        : `${currentViewDate} 已全部处理`)
       : `已完成 ${taken} 次，剩余 ${pending} 次待服`;
   summaryLeft.append(countLarge, el('p', { text: encourageText }));
+  if (allHandledToday) {
+    summaryLeft.append(
+      el('span', {
+        class: 'today-summary-done-badge',
+        text: allTakenToday ? '全部完成' : allSkippedToday ? '全部跳过' : '全部处理',
+      })
+    );
+  }
 
   const ringWrap = el('div', { class: 'today-summary-progress today-progress-ring-wrap ring' });
   const sameMount = lastRingState?.root === root && lastRingState.signal === signal && lastRingState.date === currentViewDate;
@@ -297,188 +317,7 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   progressCard.append(summaryLeft, ringWrap);
   content.append(progressCard);
 
-  // 4. 下一次用药 / 待服聚焦大卡片 (仅当处于现实今天时置顶在进度卡片下方)
-  if (isViewingToday) {
-    const pendingActiveItems = activeItems.filter((i) => !i.log || i.log.status === 'pending');
-    pendingActiveItems.sort((a, b) => a.dueAt - b.dueAt);
-
-    if (pendingActiveItems.length > 0) {
-      const nextItem = pendingActiveItems[0]!;
-      const slotLabel = SLOT_LABEL[nextItem.revision.slot] || '计划用药';
-      const dose = nextItem.med.amountPerDose || nextItem.med.dosageText || '1片';
-      const meal = formatMealRels([...(nextItem.revision.mealRels || [])]);
-
-      const focusSection = el('section', { class: 'today-focus-section' });
-      const timeLabel = el('div', { class: 'time-label' });
-      timeLabel.append(
-        document.createTextNode(`下一次用药 · ${nextItem.revision.timeLocal} `),
-        el('span', { class: 'tag', text: slotLabel })
-      );
-      focusSection.append(timeLabel);
-
-      const doseCard = el('article', { class: 'dose today-focus-card' });
-      const doseInfo = el('div', { class: 'dose-info' });
-      const doseImage = el('div', { class: 'dose-image' });
-
-      const photoUrl = photoUrls.get(nextItem.med.id);
-      if (photoUrl) {
-        const img = el('img', { src: photoUrl, alt: nextItem.med.name, loading: 'lazy' }) as HTMLImageElement;
-        img.onerror = () => { doseImage.replaceChildren(parseSvg(renderBPackageSvg(nextItem.med))); };
-        doseImage.append(img);
-      } else {
-        const threeD = getOrCreateMed3DImage(nextItem.med.id, nextItem.med.name, nextItem.med.amountPerDose || nextItem.med.dosageText);
-        if (threeD && !threeD.startsWith('data:image/svg+xml')) {
-          const img = el('img', { src: threeD, alt: nextItem.med.name, loading: 'lazy' }) as HTMLImageElement;
-          img.onerror = () => { doseImage.replaceChildren(parseSvg(renderBPackageSvg(nextItem.med))); };
-          doseImage.append(img);
-        } else {
-          doseImage.replaceChildren(parseSvg(renderBPackageSvg(nextItem.med)));
-        }
-      }
-
-      const doseMeta = el('div', { class: 'dose-meta' });
-      doseMeta.append(
-        el('h3', { text: nextItem.med.name }),
-        el('p', { text: `${dose}${meal ? ' · ' + meal : ' · 饭后温水服用'}` })
-      );
-      doseInfo.append(doseImage, doseMeta);
-
-      const doseBottom = el('div', { class: 'dose-bottom' });
-      doseBottom.append(el('small', { id: 'doseStatus', text: '现在可以记录服药' }));
-
-      const takeBtn = el('button', {
-        class: 'primary today-primary-btn',
-        type: 'button',
-        id: 'takeDose',
-        text: '确认已服用',
-      });
-      takeBtn.onclick = async () => {
-        if (!nextItem.occurrence) return;
-        takeBtn.disabled = true;
-        try {
-          const occ = nextItem.occurrence;
-          const medName = nextItem.med.name;
-          const res = await setOccurrenceAction(occ, 'taken');
-          triggerHapticFeedback(12);
-          if (occ) {
-            closeNotificationsByTag(occ.id);
-            closeNotificationsByTag(occ.legacyLogId);
-          }
-          if (res.lowStock && res.lowStockMessage) {
-            toast(res.lowStockMessage);
-          } else {
-            toast(`已服用 ${medName}`, 5000, {
-              text: '撤销',
-              onClick: async () => {
-                try {
-                  await setOccurrenceAction(occ, undefined);
-                  triggerHapticFeedback(12);
-                  toast(`已撤销 ${medName} 服用记录`);
-                  await renderTodayPage(root, signal);
-                } catch {
-                  toast('撤销失败');
-                }
-              },
-            });
-          }
-          await renderTodayPage(root, signal);
-        } catch {
-          toast('记录失败');
-          takeBtn.disabled = false;
-        }
-      };
-
-      doseBottom.append(takeBtn);
-      doseCard.append(doseInfo, doseBottom);
-      focusSection.append(doseCard);
-      content.append(focusSection);
-    } else if (total > 0 && pending === 0) {
-      const handledItems = activeItems.filter((i) => i.log?.status === 'taken' || i.log?.status === 'skipped');
-      const lastHandledItem = handledItems[handledItems.length - 1];
-      const allTaken = taken === total;
-      const allSkipped = skipped === total;
-
-      const focusSection = el('section', { class: 'today-focus-section' });
-      const timeLabel = el('div', { class: 'time-label' });
-      timeLabel.append(
-        document.createTextNode('今日安排 '),
-        el('span', {
-          class: 'tag',
-          text: allTaken ? '已全部完成' : allSkipped ? '已全部跳过' : '已全部处理',
-        })
-      );
-      focusSection.append(timeLabel);
-
-      const doseCard = el('article', { class: 'dose today-focus-card today-focus-done' });
-      const doseInfo = el('div', { class: 'dose-info' });
-      const doseImage = el('div', { class: 'dose-image done-check' });
-      doseImage.append(icon(allSkipped ? 'info' : 'check'));
-
-      const doseMeta = el('div', { class: 'dose-meta' });
-      doseMeta.append(
-        el('h3', {
-          text: allTaken
-            ? '今日用药已全部完成'
-            : allSkipped
-              ? '今日用药已全部跳过'
-              : '今日安排已全部处理',
-        }),
-        el('p', {
-          text: allTaken
-            ? '照顾好自己，从每一件小事开始。'
-            : allSkipped
-              ? '今日用药已跳过，可随时按需恢复。'
-              : `已完成 ${taken} 项，跳过 ${skipped} 项。`,
-        })
-      );
-      doseInfo.append(doseImage, doseMeta);
-
-      const doseBottom = el('div', { class: 'dose-bottom' });
-      doseBottom.append(
-        el('small', {
-          id: 'doseStatus',
-          text: allSkipped
-            ? '如需服药，可撤销跳过记录'
-            : '今日计划已达成，状态随时可撤销',
-        })
-      );
-
-      if (lastHandledItem && lastHandledItem.occurrence) {
-        const isLastSkipped = lastHandledItem.log?.status === 'skipped';
-        const undoBtn = el('button', {
-          class: 'secondary today-secondary-btn',
-          type: 'button',
-          text: isLastSkipped
-            ? `撤销跳过 (${lastHandledItem.med.name})`
-            : `撤销最近记录 (${lastHandledItem.med.name})`,
-        });
-        undoBtn.onclick = async () => {
-          if (!lastHandledItem.occurrence) return;
-          undoBtn.disabled = true;
-          try {
-            await setOccurrenceAction(lastHandledItem.occurrence, undefined);
-            triggerHapticFeedback(12);
-            if (lastHandledItem.occurrence) {
-              closeNotificationsByTag(lastHandledItem.occurrence.id);
-              closeNotificationsByTag(lastHandledItem.occurrence.legacyLogId);
-            }
-            toast(`已撤销 ${lastHandledItem.med.name} 记录`);
-            await renderTodayPage(root, signal);
-          } catch {
-            toast('撤销失败');
-            undoBtn.disabled = false;
-          }
-        };
-        doseBottom.append(undoBtn);
-      }
-
-      doseCard.append(doseInfo, doseBottom);
-      focusSection.append(doseCard);
-      content.append(focusSection);
-    }
-  }
-
-  // 5. 今日用药计划
+  // 4. 今日用药计划（不再渲染重复的单药「下一次用药」大卡片，由下方时段分组置顶高亮「下一顿」并支持整组一键打卡）
   const sectionHeader = el('div', { class: 'today-section-header' });
   sectionHeader.append(el('h2', { class: 'today-section-title', text: isViewingToday ? '今日用药安排' : `${currentViewDate} 用药安排` }));
   content.append(sectionHeader);
@@ -531,12 +370,20 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
       }
     }
 
-    const sortedGroups = [...groupMap.values()].sort((a, b) => a.earliest - b.earliest);
-    if (sortedGroups.length === 0) {
+    const orderedGroups = sortTodaySlotGroups([...groupMap.values()], isViewingToday);
+    if (orderedGroups.length === 0) {
       content.append(banner('info', '该时段没有用药安排'));
     } else {
-      for (const group of sortedGroups) {
-        content.append(renderSlotGroup(group, photoUrls, () => void renderTodayPage(root, signal), !isViewingToday));
+      for (const entry of orderedGroups) {
+        content.append(
+          renderSlotGroup(
+            entry.group,
+            photoUrls,
+            () => void renderTodayPage(root, signal),
+            !isViewingToday,
+            entry.isNextFocus
+          )
+        );
       }
     }
   } else {
@@ -621,24 +468,83 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   return cleanup;
 }
 
+export interface OrderedSlotGroup {
+  group: SlotGroup;
+  pendingCount: number;
+  isCompleted: boolean;
+  isNextFocus: boolean;
+}
+
+/**
+ * 排序今日时段分组：
+ * - 当天视图：待服时段排前（按最早时间升序），已全部服完/处理的时段自动沉底；
+ *   排在最前的首个待服时段标记为「下一顿」焦点高亮。
+ * - 非当天视图：按时间先后自然排列，不标记「下一顿」。
+ */
+export function sortTodaySlotGroups(
+  groups: readonly SlotGroup[],
+  isViewingToday: boolean
+): OrderedSlotGroup[] {
+  const annotated = groups.map((group) => {
+    const activeGroupItems = group.items.filter((i) => i.occurrence && !i.isRest);
+    const pendingCount = activeGroupItems.filter((i) => !i.log || i.log.status === 'pending').length;
+    const isCompleted = activeGroupItems.length > 0 && pendingCount === 0;
+    return {
+      group,
+      pendingCount,
+      isCompleted,
+      isNextFocus: false,
+    };
+  });
+
+  annotated.sort((a, b) => {
+    if (isViewingToday) {
+      const aHasPending = a.pendingCount > 0 ? 0 : 1;
+      const bHasPending = b.pendingCount > 0 ? 0 : 1;
+      if (aHasPending !== bHasPending) return aHasPending - bHasPending;
+    }
+    return a.group.earliest - b.group.earliest;
+  });
+
+  if (isViewingToday) {
+    const firstPending = annotated.find((item) => item.pendingCount > 0);
+    if (firstPending) {
+      firstPending.isNextFocus = true;
+    }
+  }
+
+  return annotated;
+}
+
 function renderSlotGroup(
   group: SlotGroup,
   photoUrls: ReadonlyMap<string, string>,
   onRefresh: () => void,
-  isReadOnly = false
+  isReadOnly = false,
+  isNextFocus = false
 ): HTMLElement {
-  const container = el('div', { class: 'today-time-group today-slot' });
-
   const activeGroupItems = group.items.filter((i) => i.occurrence && !i.isRest);
   const pendingItems = activeGroupItems.filter((i) => !i.log || i.log.status === 'pending');
   const allTaken = activeGroupItems.length > 0 && activeGroupItems.every((i) => i.log?.status === 'taken');
+  const allHandled = activeGroupItems.length > 0 && activeGroupItems.every((i) => i.log?.status === 'taken' || i.log?.status === 'skipped');
   const slotName = SLOT_LABEL[group.slot] || '用药时段';
+
+  const groupClasses = ['today-time-group', 'today-slot'];
+  if (isNextFocus && !isReadOnly && pendingItems.length > 0) {
+    groupClasses.push('is-next-focus');
+  } else if (allHandled) {
+    groupClasses.push('is-completed-group');
+  }
+  const container = el('div', { class: groupClasses.join(' ') });
 
   const header = el('div', { class: 'today-time-header today-slot-actions' });
   const tag = el('div', { class: 'today-time-tag' });
   const slotBadge = el('div', { class: `today-slot-badge slot-${group.slot}` });
   slotBadge.append(icon(group.slot === 'morning' ? 'sun' : group.slot === 'noon' ? 'sun-high' : group.slot === 'evening' ? 'sunset' : 'moon'));
   tag.append(slotBadge, el('span', { class: 'today-slot-time-text', text: `${group.earliestTime} ${slotName}` }));
+  if (isNextFocus && !isReadOnly && pendingItems.length > 0) {
+    tag.append(el('span', { class: 'today-next-badge', text: '下一顿' }));
+  }
 
   if (allTaken) {
     const statusPill = el('span', {
@@ -653,15 +559,19 @@ function renderSlotGroup(
     });
     header.append(tag, statusPill);
   } else if (pendingItems.length > 0) {
+    const batchLabel = pendingItems.length > 1
+      ? `一键打卡 (${pendingItems.length}种)`
+      : '一键打卡';
     const batchBtn = el('button', {
-      class: 'today-batch-take-btn',
+      class: `today-batch-take-btn${isNextFocus ? ' is-primary' : ''}`,
       type: 'button',
-      'aria-label': `${slotName}一键打卡`,
+      'aria-label': `${slotName}${batchLabel}`,
     } as any);
-    batchBtn.append(icon('check'), el('span', { text: '一键打卡' }));
+    batchBtn.append(icon('check'), el('span', { text: batchLabel }));
     batchBtn.onclick = async (e) => {
       e.stopPropagation();
       if (pendingItems.length === 0) return;
+      batchBtn.disabled = true;
       const pendingOccurrences = pendingItems.map((i) => i.occurrence!);
       try {
         const results = await setOccurrenceActions(pendingOccurrences, 'taken');
@@ -689,13 +599,13 @@ function renderSlotGroup(
           },
         });
         onRefresh();
-      } catch {
-        toast('一键打卡失败');
+      } catch (error) {
+        batchBtn.disabled = false;
+        toast(error instanceof Error && error.message ? error.message : '一键打卡失败');
       }
     };
     header.append(tag, batchBtn);
   } else {
-    const allHandled = activeGroupItems.length > 0 && activeGroupItems.every((i) => i.log?.status === 'taken' || i.log?.status === 'skipped');
     if (allHandled) {
       const statusPill = el('span', {
         class: 'today-time-status-pill taken',

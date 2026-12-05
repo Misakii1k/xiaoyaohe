@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sortTodaySlotGroups } from '../src/pages/Today';
 
 const root = resolve(import.meta.dirname, '..');
 const source = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -72,9 +73,43 @@ describe('today page compact fullscreen contracts', () => {
     expect(styles).toContain('.today-return-btn');
     expect(styles).toContain('.week-container');
 
-    // 只读保护契约：非今天隐藏下一次用药，卡片受保护
+    // 只读保护契约：非今天展示只读状态，不再渲染冗余单药「下一次用药」大卡片
     expect(page).toContain('isViewingToday');
     expect(page).toContain('isReadOnly');
+    expect(page).not.toContain('today-focus-section');
+    expect(page).toContain('is-next-focus');
+    expect(page).toContain('today-next-badge');
+    expect(styles).toContain('.today-time-group.is-next-focus');
+    expect(styles).toContain('.today-batch-take-btn.is-primary');
+  });
+
+  it('orders pending slots first with next-focus highlight and sinks completed slots on today view', () => {
+    const mkItem = (id: string, status?: 'taken' | 'skipped' | 'pending') => ({
+      revision: { slot: 'morning', timeLocal: '08:00' },
+      med: { id, name: id },
+      rules: [],
+      dueAt: 100,
+      occurrence: { id: `occ-${id}`, legacyLogId: `leg-${id}` },
+      log: status ? { status } : undefined,
+      isRest: false,
+    }) as any;
+
+    const groups = [
+      { slot: 'morning' as const, earliest: 800, earliestTime: '08:00', items: [mkItem('a', 'taken')] },
+      { slot: 'noon' as const, earliest: 1200, earliestTime: '12:00', items: [mkItem('b'), mkItem('c')] },
+      { slot: 'evening' as const, earliest: 1900, earliestTime: '19:00', items: [mkItem('d')] },
+    ];
+
+    const orderedToday = sortTodaySlotGroups(groups, true);
+    expect(orderedToday.map((g) => g.group.slot)).toEqual(['noon', 'evening', 'morning']);
+    expect(orderedToday[0]?.isNextFocus).toBe(true);
+    expect(orderedToday[0]?.pendingCount).toBe(2);
+    expect(orderedToday[1]?.isNextFocus).toBe(false);
+    expect(orderedToday[2]?.isCompleted).toBe(true);
+
+    const orderedHistory = sortTodaySlotGroups(groups, false);
+    expect(orderedHistory.map((g) => g.group.slot)).toEqual(['morning', 'noon', 'evening']);
+    expect(orderedHistory.every((g) => !g.isNextFocus)).toBe(true);
   });
 
   it('contracts: progress ring adapts font sizing and styling for 100% full state to prevent overflow', () => {
