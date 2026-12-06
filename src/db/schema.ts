@@ -435,6 +435,13 @@ export interface IntakeLog {
   updatedAt: number;
 }
 
+/** 小助手工具执行步骤记录（用于恢复历史中的折叠步骤条） */
+export interface AssistantToolStepRecord {
+  name: string;
+  label: string;
+  ok: boolean;
+}
+
 /** 小助手聊天记录（本机 IndexedDB，随对话即时写入；附件不入库）。 */
 export interface AssistantChatRecord {
   id: string;
@@ -447,6 +454,10 @@ export interface AssistantChatRecord {
    */
   blocks?: unknown;
   createdAt: number;
+  /** 所属会话 ID（可选；旧记录缺失时由前端按时间间隔自动归组，不改动 IDB schema） */
+  sessionId?: string;
+  /** 本轮助手调用过的工具步骤摘要（仅 assistant 记录可选持久化） */
+  toolSteps?: AssistantToolStepRecord[];
 }
 
 export type MedicationScheduleReviewFlag = 'cycle-start-missing' | 'dose-unstructured';

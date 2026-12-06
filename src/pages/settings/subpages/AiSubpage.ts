@@ -1,4 +1,4 @@
-import { el } from '../../../ui/components';
+import { el, topbarAiPill } from '../../../ui/components';
 import { openBottomSheet } from '../../../ui/primitives/BottomSheet';
 import { createButton } from '../../../ui/primitives/Button';
 import { navigate } from '../../../router';
@@ -108,6 +108,7 @@ export async function renderAiSubpage(
     root,
     title: 'AI 助手',
     backFallback: '/settings',
+    topRight: topbarAiPill(),
     content,
   });
 

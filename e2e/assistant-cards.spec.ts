@@ -2,19 +2,16 @@ import { expect, test } from '@playwright/test';
 
 /**
  * 小助手面板的首次冷启动预算。
- *
- * `/?assistant-preview=1` 要先让 Vite dev server 现场转译 `assistantContent` 等
- * 懒加载分块，单跑实测约 13s（生产构建是预生成静态块，不存在这个问题）。
- * 原来的 15s 在并行门禁下（`--repeat-each`、四套视口并发）必然打满并超时，
- * 表现为 `.ai-root.is-open .ai-panel` 找不到 —— 是测试预算问题，不是面板缺陷。
- * 这里放宽到 25s，仍严格小于 playwright.config.ts 的 30s 单测超时。
  */
 const PANEL_BOOT_TIMEOUT = 25_000;
 
-test('renders assistant card variants without overflowing narrow panels', async ({ page }, testInfo) => {
+test('renders assistant card variants, tool trace and code copy without overflowing narrow panels', async ({ page }, testInfo) => {
   await page.goto('/?assistant-preview=1#/settings');
   const panel = page.locator('.ai-panel');
   await expect(page.locator('.ai-root.is-open .ai-panel')).toBeVisible({ timeout: PANEL_BOOT_TIMEOUT });
+  await expect(panel).toHaveClass(/is-fullscreen/);
+  await expect(panel.locator('.ai-trace')).toBeVisible();
+  await expect(panel.locator('.ai-code-copy-btn')).toBeVisible();
   await expect(panel.locator('.ai-content-card.is-medication')).toBeVisible();
   await expect(panel.locator('.ai-content-card.is-medication .ai-card-item')).toHaveCount(3);
   await expect(panel.locator('.ai-content-card.is-inventory')).toBeVisible();
@@ -46,7 +43,7 @@ test('renders assistant card variants without overflowing narrow panels', async 
   });
 });
 
-test('focuses the composer on the opening click and keeps it above an overlay keyboard', async ({ page }) => {
+test('focuses the composer on the opening click and keeps it above an overlay keyboard in pure full-screen mode', async ({ page }) => {
   await page.goto('/#/today');
   const opener = page.locator('.today-ai-btn');
   await opener.evaluate((button) => {
@@ -57,6 +54,7 @@ test('focuses the composer on the opening click and keeps it above an overlay ke
   await opener.click();
   const panel = page.locator('.ai-panel');
   const input = panel.locator('.ai-input');
+  await expect(panel).toHaveClass(/is-fullscreen/);
   await expect(opener).toHaveAttribute('data-focused-on-click', 'true');
   await expect(input).toBeFocused();
   await input.fill('过一会儿继续');
@@ -74,14 +72,6 @@ test('focuses the composer on the opening click and keeps it above an overlay ke
     el.getBoundingClientRect().bottom <= window.innerHeight - 240,
   )).toBe(true);
 
-  // Full-screen mode uses the visible viewport too.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await panel.getByRole('button', { name: '展开面板' }).click();
-  await expect(panel).toHaveClass(/is-fullscreen/);
-  await expect.poll(() => input.evaluate((el) =>
-    el.getBoundingClientRect().bottom <= window.innerHeight - 240,
-  )).toBe(true);
-
   await panel.getByRole('button', { name: '收起小助手' }).click();
   await expect(opener).toBeFocused();
   await opener.click();
@@ -90,17 +80,16 @@ test('focuses the composer on the opening click and keeps it above an overlay ke
 
 test('keeps the full-screen assistant inside injected system safe areas', async ({ page }) => {
   await page.goto('/?assistant-preview=1#/settings');
+  await expect(page.locator('.ai-root.is-open .ai-panel')).toBeVisible({ timeout: PANEL_BOOT_TIMEOUT });
   await page.evaluate(() => {
     document.documentElement.style.setProperty('--safe-area-inset-top', '32px');
     document.documentElement.style.setProperty('--safe-area-inset-right', '24px');
     document.documentElement.style.setProperty('--safe-area-inset-left', '20px');
   });
-  await page.getByRole('button', { name: '展开面板' }).click();
 
   const panel = page.locator('.ai-panel');
   const header = panel.locator('.ai-panel-header');
   await expect(panel).toHaveClass(/is-fullscreen/);
-  await expect(page.getByRole('button', { name: '收起面板' })).toBeVisible();
 
   const layout = await header.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -126,43 +115,67 @@ test('keeps the full-screen assistant inside injected system safe areas', async 
   expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth);
 });
 
-test('drags the panel header to morph between floating and full-screen', async ({ page }) => {
-  await page.goto('/?assistant-preview=1#/settings');
+test('places the unified AI assistant pill at the top-right across all primary tabs and AI settings, and shows dynamic welcome + history sheet', async ({ page }) => {
+  const routes: Array<{ hash: string; heading: RegExp }> = [
+    { hash: '/#/today', heading: /(早上好|中午好|下午好|晚上好)/ },
+    { hash: '/#/meds', heading: /^药品$/ },
+    { hash: '/#/scan', heading: /^分药$/ },
+    { hash: '/#/meds/inventory', heading: /^库存$/ },
+    { hash: '/#/settings', heading: /^我的$/ },
+    { hash: '/#/settings/ai', heading: /^AI 助手$/ },
+  ];
+  for (const { hash, heading } of routes) {
+    await page.goto(hash);
+    const activeHeading = page.getByRole('heading', { level: 1, name: heading });
+    await expect(activeHeading, `页面标题应在 ${hash} 可见`).toBeVisible({ timeout: 10_000 });
+    const activeTopbar = page.locator('.topbar', { has: activeHeading }).first();
+    const aiPill = activeTopbar.locator('.topbar-ai-pill');
+    await expect(aiPill, `AI 助手按钮应在 ${hash} 顶栏可见`).toBeVisible({ timeout: 10_000 });
+    // 等待子页推入转场动画落定后再测量真实落定坐标
+    await expect.poll(() => page.evaluate(() =>
+      document.getAnimations().every((anim) => anim.playState !== 'running'),
+    ), { timeout: 5_000 }).toBe(true);
+
+    const metrics = await activeTopbar.evaluate((topbar) => {
+      const pill = topbar.querySelector<HTMLElement>('.topbar-ai-pill');
+      if (!pill) return null;
+      const pillRect = pill.getBoundingClientRect();
+      const topbarRect = topbar.getBoundingClientRect();
+      const siblingButtons = [...topbar.querySelectorAll<HTMLElement>('button')]
+        .filter((el) => el.offsetParent !== null);
+      const maxRight = Math.max(...siblingButtons.map((b) => b.getBoundingClientRect().right));
+      return {
+        pillRight: pillRect.right,
+        pillTop: pillRect.top,
+        pillHeight: pillRect.height,
+        maxRight,
+        topbarRight: topbarRect.right,
+        viewportWidth: window.innerWidth,
+        bodyWidth: document.body.scrollWidth,
+        launcherCount: document.querySelectorAll('.ai-launcher').length,
+      };
+    });
+
+    expect(metrics).not.toBeNull();
+    // AI 助手必须是顶栏中最靠右的按钮，且无横向溢出、无旧悬浮球
+    expect(metrics!.pillRight).toBeGreaterThanOrEqual(metrics!.maxRight - 1);
+    expect(metrics!.pillRight).toBeLessThanOrEqual(metrics!.viewportWidth + 1);
+    expect(metrics!.pillHeight).toBeGreaterThanOrEqual(44);
+    expect(metrics!.bodyWidth).toBeLessThanOrEqual(metrics!.viewportWidth);
+    expect(metrics!.launcherCount).toBe(0);
+  }
+
+  // 在 AI 设置页点右上角 AI 助手，校验动态欢迎页 2×2 引导卡与历史会话抽屉
+  const aiSettingsHeading = page.getByRole('heading', { level: 1, name: /^AI 助手$/ });
+  const aiSettingsPill = page.locator('.topbar', { has: aiSettingsHeading }).first().locator('.topbar-ai-pill');
+  await aiSettingsPill.click();
   const panel = page.locator('.ai-panel');
-  await expect(page.locator('.ai-root.is-open .ai-panel')).toBeVisible({ timeout: PANEL_BOOT_TIMEOUT });
-  await expect(panel).not.toHaveClass(/is-fullscreen/);
-  await expect.poll(() => panel.evaluate((element) =>
-    element.getAnimations().every((animation) => animation.playState !== 'running'),
-  )).toBe(true);
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.ai-guide-card')).toHaveCount(4);
 
-  // 手势依赖 rAF 与过渡时序，四视口并行时偶发被拖慢；失败就再拖一次，最多两轮。
-  const dragUntil = async (dy: number, fullscreen: boolean): Promise<void> => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const header = panel.locator('.ai-panel-header');
-      const box = await header.boundingBox();
-      if (!box) throw new Error('panel header not measurable');
-      const cx = box.x + box.width / 2;
-      const cy = box.y + box.height / 2;
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
-      await page.mouse.move(cx, cy + dy, { steps: 12 });
-      // 停一下再松手：让落点由「拖过一半」决定，而不是被最后一帧的速度窗口左右。
-      await page.waitForTimeout(180);
-      await page.mouse.up();
-      const matched = await expect(panel)
-        .toHaveClass(fullscreen ? /is-fullscreen/ : /^(?!.*is-fullscreen).*$/, { timeout: 4000 })
-        .then(() => true)
-        .catch(() => false);
-      if (matched) return;
-    }
-    throw new Error(`drag ${dy}px did not reach ${fullscreen ? 'fullscreen' : 'floating'}`);
-  };
-
-  // 按住头部向上拖：浮动面板渐变进全屏
-  await dragUntil(-300, true);
-  await expect(page.getByRole('button', { name: '收起面板' })).toBeVisible();
-
-  // 全屏态按住头部向下拖：渐变还原回浮动面板
-  await dragUntil(300, false);
-  await expect(page.getByRole('button', { name: '展开面板' })).toBeVisible();
+  await panel.getByRole('button', { name: '历史对话' }).click();
+  const historyDialog = page.getByRole('dialog', { name: '历史对话' });
+  await expect(historyDialog).toBeVisible();
+  await historyDialog.getByRole('button', { name: '开启新对话' }).click();
+  await expect(historyDialog).toBeHidden();
 });

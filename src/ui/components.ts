@@ -95,17 +95,21 @@ export function topbarPill(options: {
   return btn;
 }
 
-/** 顶栏「✦ AI 助手」胶囊按钮 */
-export function topbarAiPill(onClick?: () => void): HTMLButtonElement {
+/** 顶栏右上角「✦ AI 助手」胶囊按钮（全站统一入口） */
+export function topbarAiPill(
+  options?: (() => void) | { onClick?: () => void; extraClass?: string },
+): HTMLButtonElement {
+  const opts = typeof options === 'function' ? { onClick: options } : (options ?? {});
+  const cls = opts.extraClass ? `topbar-pill topbar-ai-pill ${opts.extraClass}` : 'topbar-pill topbar-ai-pill';
   const btn = el('button', {
-    class: 'topbar-pill topbar-ai-pill',
+    class: cls,
     type: 'button',
     'aria-label': '打开 AI 助手',
     title: '打开 AI 助手',
   });
   btn.append(icon('sparkles'), el('span', { text: 'AI 助手' }));
   btn.onclick = () => {
-    if (onClick) onClick();
+    if (opts.onClick) opts.onClick();
     else openAssistantPanel(btn);
   };
   return btn;

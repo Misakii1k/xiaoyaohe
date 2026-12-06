@@ -137,6 +137,8 @@ export interface AssistantTurnResult {
 export interface AssistantTurnEvents {
   /** 工具开始执行时的提示，例如「正在看今天的吃药安排」 */
   onToolStart?: (name: string, label: string) => void;
+  /** 工具执行结束时的状态通知（成功/失败） */
+  onToolEnd?: (name: string, label: string, ok: boolean) => void;
   /** 模型流式输出文字片段；服务商不支持流式时不会调用。 */
   onText?: (text: string) => void;
   /** 会改数据的工具执行前先问用户，返回 false 表示取消 */
@@ -475,7 +477,10 @@ async function runExplicitWebSearch(
     const result = await tool.run({ query, numResults: 5 });
     const block = contentBlockOf(result);
     if (block) blocks.push(block);
+    const ok = !(result && typeof result === 'object' && 'ok' in result && (result as { ok?: unknown }).ok === false);
+    events.onToolEnd?.(tool.name, tool.label, ok);
   } catch (error) {
+    events.onToolEnd?.(tool.name, tool.label, false);
     blocks.push({
       type: 'card',
       eyebrow: '联网搜索',
@@ -646,12 +651,16 @@ async function executeToolCall(
   events.onToolStart?.(tool.name, tool.label);
   try {
     const attachments = resolveTurnAttachments(events);
-    return await tool.run(args, {
+    const result = await tool.run(args, {
       attachment: attachments[0],
       attachments,
       signal: events.signal,
     });
+    const ok = !(result && typeof result === 'object' && 'ok' in result && (result as { ok?: unknown }).ok === false);
+    events.onToolEnd?.(tool.name, tool.label, ok);
+    return result;
   } catch (e) {
+    events.onToolEnd?.(tool.name, tool.label, false);
     return { ok: false, error: `执行出了点问题：${e instanceof Error ? e.message : String(e)}` };
   }
 }

@@ -457,7 +457,6 @@
   white-space: nowrap;
 }
 
-body.camera-capture-active .ai-launcher,
 body.camera-capture-active .tabbar {
   display: none;
 }

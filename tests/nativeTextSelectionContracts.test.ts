@@ -23,10 +23,8 @@ describe('native text selection contracts', () => {
   });
 
   it('suppresses the system menu only on controls with dedicated hold gestures', () => {
-    const assistantStyles = read('src/ui/styles/pages/assistant.css');
     const medicationEditorStyles = read('src/ui/styles/pages/medication-editor.css');
 
-    expect(assistantStyles).toMatch(/\.ai-launcher\s*\{[^}]*touch-action:\s*none;[^}]*user-select:\s*none;/s);
     expect(medicationEditorStyles).toMatch(/\.box-photo-crop-stage\s*\{[^}]*touch-action:\s*none;[^}]*user-select:\s*none;/s);
   });
 });

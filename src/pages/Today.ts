@@ -1,5 +1,4 @@
 import '../ui/styles/pages/today.css';
-import { openAssistantPanel } from '../ui/assistantEntry';
 import {
   listMeds,
   listLogsByDay,
@@ -33,6 +32,7 @@ import {
   renderPage,
   toast,
   progressRing,
+  topbarAiPill,
   banner,
 } from '../ui/components';
 import { getMedPhotoUrls } from '../features/medPhotos';
@@ -145,14 +145,7 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   headerLeft.append(greetingEl, subtitleRow);
 
   const headerRight = el('div', { class: 'today-topbar-right' });
-  const aiBtn = el('button', {
-    class: 'topbar-pill topbar-ai-pill today-ai-btn',
-    type: 'button',
-    'aria-label': '打开 AI 助手',
-    title: '打开 AI 助手',
-  } as any);
-  aiBtn.append(icon('sparkles'), el('span', { text: 'AI 助手' }));
-  aiBtn.onclick = () => openAssistantPanel(aiBtn);
+  const aiBtn = topbarAiPill({ extraClass: 'today-ai-btn' });
   headerRight.append(aiBtn);
 
   todayHeader.append(headerLeft, headerRight);

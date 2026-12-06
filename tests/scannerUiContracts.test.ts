@@ -56,7 +56,6 @@ describe('scanner workbench visual contracts', () => {
     expect(cameraFlow).toContain("document.body.classList.remove('camera-capture-active')");
     expect(cameraFlow).toContain('capture.focus()');
     expect(cameraFlow).toContain("opts.box.querySelector<HTMLButtonElement>('button')?.focus()");
-    expect(styles).toContain('body.camera-capture-active .ai-launcher');
     expect(styles).toContain('body.camera-capture-active .tabbar');
   });
 

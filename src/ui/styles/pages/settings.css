@@ -1384,12 +1384,6 @@ fieldset.lan-sync-extras legend {
   line-height: 1.45;
 }
 
-body.lan-sync-panel-active .ai-launcher {
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .lan-sync-sheet-title {
   margin: 0 0 var(--space-3);
   font-size: var(--fs-title3);

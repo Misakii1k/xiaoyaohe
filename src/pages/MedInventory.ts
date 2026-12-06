@@ -105,7 +105,7 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
         [addBtn, scanBtn],
       ),
     );
-    renderPage({ root, title: '库存', activeTab: 'inventory', content });
+    renderPage({ root, title: '库存', activeTab: 'inventory', topRight: topbarAiPill(), content });
     return;
   }
 
@@ -205,7 +205,8 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
   });
 
   const topRight = el('div', { class: 'topbar-actions' });
-  topRight.append(topbarAiPill(), moreBtn);
+  // AI 助手入口统一置于最右上角，次级「更多」按钮排在其左侧
+  topRight.append(moreBtn, topbarAiPill());
 
   const activeRules = rules.filter((rule) => rule.enabled && !rule.deleted);
   const rulesByMedId = groupRulesByMedId(activeRules);

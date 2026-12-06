@@ -154,8 +154,8 @@
 }
 
 .topbar-ai-pill {
-  border-color: var(--color-border);
-  background: var(--color-surface);
+  border-color: color-mix(in srgb, var(--color-primary) 26%, var(--color-border));
+  background: var(--color-surface-solid);
   color: var(--color-primary);
   white-space: nowrap;
   flex-shrink: 0;
@@ -176,6 +176,20 @@
 .topbar-ai-pill:active {
   background: var(--color-primary-soft);
   border-color: var(--color-primary);
+}
+
+@media (max-width: 360px) {
+  .topbar {
+    padding-inline: max(14px, var(--safe-left)) max(14px, var(--safe-right));
+  }
+  .topbar-actions {
+    gap: 6px;
+  }
+  .topbar-pill {
+    padding: 0 10px;
+    gap: 4px;
+    font-size: var(--fs-caption-sm, 13px);
+  }
 }
 
 .app-main {

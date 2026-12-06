@@ -95,6 +95,34 @@ export function renderAssistantMarkdown(markdown: string): HTMLElement {
     anchor.rel = 'noopener noreferrer';
     if (/^https?:/i.test(anchor.href)) anchor.target = '_blank';
   }
+  for (const pre of container.querySelectorAll<HTMLElement>('pre.ai-code')) {
+    const codeEl = pre.querySelector('code');
+    if (!codeEl) continue;
+    let head = pre.querySelector<HTMLElement>('.ai-code-head');
+    if (!head) {
+      head = el('div', { class: 'ai-code-head' }, [el('span', { class: 'ai-code-lang', text: '文本' })]);
+      pre.prepend(head);
+    }
+    const copyBtn = el('button', {
+      class: 'ai-code-copy-btn',
+      type: 'button',
+      'aria-label': '复制代码',
+    }, [icon('copy'), el('span', { text: '复制' })]) as HTMLButtonElement;
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(codeEl.textContent ?? '');
+        const label = copyBtn.querySelector('span');
+        if (label) label.textContent = '已复制';
+        toast('已复制代码');
+        window.setTimeout(() => {
+          if (label && copyBtn.isConnected) label.textContent = '复制';
+        }, 1600);
+      } catch {
+        toast('复制失败');
+      }
+    };
+    head.append(copyBtn);
+  }
   return container;
 }
 

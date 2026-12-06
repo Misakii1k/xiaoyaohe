@@ -1,4 +1,4 @@
-import { el, renderPage } from '../../ui/components';
+import { el, renderPage, topbarAiPill } from '../../ui/components';
 import {
   listLogs,
   listMeds,
@@ -318,7 +318,7 @@ export async function renderSettingsPage(
     return cleanup;
   }
 
-  renderPage({ root, title: '我的', activeTab: 'settings', content });
+  renderPage({ root, title: '我的', activeTab: 'settings', topRight: topbarAiPill(), content });
   return cleanup;
 }
 

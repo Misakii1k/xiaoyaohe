@@ -54,8 +54,8 @@ test('keeps camera actions aligned with the app button hierarchy', async ({ page
       captureBackground: style(captureButton).backgroundColor,
       albumBackground: style(albumButton).backgroundColor,
       backBackground: style(backButton).backgroundColor,
-      // 悬浮球入口已整体废除（display:none），相机界面不得出现任何浮动助手入口
-      assistantDisplay: getComputedStyle(document.querySelector<HTMLElement>('.ai-launcher')!).display,
+      // 悬浮球入口已彻底移除，相机界面不得存在任何 .ai-launcher 节点
+      launcherCount: document.querySelectorAll('.ai-launcher').length,
       tokens,
     };
   });
@@ -70,7 +70,7 @@ test('keeps camera actions aligned with the app button hierarchy', async ({ page
   expect(layout.captureBackground).toBe(layout.tokens.primaryPressed);
   expect(layout.albumBackground).toBe(layout.tokens.primarySoft);
   expect(layout.backBackground).toBe('rgba(0, 0, 0, 0)');
-  expect(layout.assistantDisplay).toBe('none');
+  expect(layout.launcherCount).toBe(0);
 
   await page.keyboard.press('Tab');
   await expect(album).toBeFocused();

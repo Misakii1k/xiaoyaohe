@@ -98,44 +98,9 @@
   padding-top: 2px;
 }
 
+/* .today-ai-btn 复用全局 .topbar-ai-pill 样式，保证全站右上角 AI 入口视觉一致 */
 .today-ai-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: var(--tap, 44px);
-  padding: 0 14px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-primary);
-  font-size: var(--fs-caption, 12px);
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  white-space: nowrap;
   flex-shrink: 0;
-  min-width: max-content;
-  transition: transform 0.18s var(--ease-spring), background 0.18s ease, box-shadow 0.18s ease;
-}
-
-.today-ai-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
-}
-
-.today-ai-btn span {
-  white-space: nowrap;
-}
-
-.today-ai-btn svg {
-  inline-size: 15px;
-  block-size: 15px;
-  stroke: var(--color-primary);
-}
-
-.today-ai-btn:active {
-  transform: scale(0.93);
-  background: var(--color-surface-muted);
 }
 
 /* 本周日期胶囊条 (支持翻周与点击高亮) */
