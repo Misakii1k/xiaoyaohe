@@ -227,3 +227,97 @@ test.describe('关怀大字模式与分药播报交互回归', () => {
     });
   }
 });
+
+test.describe('设置分层页防截断与防重叠回归', () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  test('设置首页与家庭同步页标题不截断、设备 IP 与操作按钮不重叠、卡片有间距', async ({ page }: { page: Page }) => {
+    await page.goto('/#/settings');
+    await expect(page.getByRole('heading', { level: 1, name: '我的' })).toBeVisible({ timeout: 15_000 });
+
+    // 1. 设置首页 8 个入口标题均完整显示不被截断，且无横向溢出
+    const homeCheck = await page.evaluate(() => {
+      const truncated = Array.from(document.querySelectorAll<HTMLElement>('.settings-nav-title'))
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent);
+      return {
+        truncated,
+        docScroll: document.documentElement.scrollWidth,
+        docClient: document.documentElement.clientWidth,
+      };
+    });
+    expect(homeCheck.truncated).toEqual([]);
+    expect(homeCheck.docScroll).toBeLessThanOrEqual(homeCheck.docClient);
+
+    // 2. 注入两台已配对设备并打开家庭同步二级页
+    await page.evaluate(() => {
+      localStorage.setItem('medbox.lan-sync.peers.v1', JSON.stringify([
+        {
+          deviceId: 'peer-1',
+          deviceName: '我的手机',
+          ownerName: '爸爸',
+          ownerAvatarId: 'father',
+          host: '192.168.1.113',
+          port: 38472,
+          pairingSessionId: 'session-peer-000000001',
+          pairingSecretB64: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          shareInventory: true,
+          lastSeenAt: Date.now(),
+        },
+        {
+          deviceId: 'peer-2',
+          deviceName: '我的手机',
+          ownerName: '爸爸',
+          ownerAvatarId: 'father',
+          host: '192.168.1.107',
+          port: 38472,
+          pairingSessionId: 'session-peer-000000002',
+          pairingSecretB64: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+          shareInventory: true,
+          lastSeenAt: Date.now(),
+        },
+      ]));
+    });
+
+    await page.getByRole('button', { name: /家庭同步/ }).click();
+    await expect(page).toHaveURL(/#\/settings\/sync$/);
+    await expect(page.locator('.lan-sync-peer-row')).toHaveCount(2);
+
+    const syncCheck = await page.evaluate(() => {
+      // 左侧标题不可被右侧状态挤截断
+      const truncatedTitles = Array.from(document.querySelectorAll<HTMLElement>('.settings-nav-title'))
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent);
+
+      // 每台已配对设备：IP 地址与共用库存按钮不能相交重叠
+      const overlaps: string[] = [];
+      for (const row of Array.from(document.querySelectorAll<HTMLElement>('.lan-sync-peer-row'))) {
+        const addr = row.querySelector<HTMLElement>('.lan-sync-peer-addr')?.getBoundingClientRect();
+        const pill = row.querySelector<HTMLElement>('.lan-sync-share-pill')?.getBoundingClientRect();
+        if (addr && pill) {
+          const hitX = addr.right > pill.left - 2 && addr.left < pill.right;
+          const hitY = addr.bottom > pill.top && addr.top < pill.bottom;
+          if (hitX && hitY) overlaps.push(`addr.right=${addr.right} pill.left=${pill.left}`);
+        }
+      }
+
+      // 顶部说明文字与「显示连接码」按钮之间必须有 >= 8px 间距
+      const descRect = document.querySelector<HTMLElement>('.lan-sync-short-desc')?.getBoundingClientRect();
+      const actionsRect = document.querySelector<HTMLElement>('.lan-sync-actions')?.getBoundingClientRect();
+      const descToBtnGap = descRect && actionsRect ? actionsRect.top - descRect.bottom : 99;
+
+      return {
+        truncatedTitles,
+        overlaps,
+        descToBtnGap,
+        docScroll: document.documentElement.scrollWidth,
+        docClient: document.documentElement.clientWidth,
+      };
+    });
+
+    expect(syncCheck.truncatedTitles).toEqual([]);
+    expect(syncCheck.overlaps).toEqual([]);
+    expect(syncCheck.descToBtnGap).toBeGreaterThanOrEqual(8);
+    expect(syncCheck.docScroll).toBeLessThanOrEqual(syncCheck.docClient);
+  });
+});

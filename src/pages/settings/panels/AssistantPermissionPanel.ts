@@ -25,16 +25,7 @@ export function buildAssistantPermissionBody(
   onChipChange?: (chip: PanelChip) => void,
 ): void {
   const card = el('div', { class: 'settings-subcard' });
-  const header = el('div', { class: 'settings-subcard-header' });
-  const titleWrap = el('div', { class: 'settings-subcard-title-wrap' }, [
-    el('span', { class: 'settings-subcard-title', text: '修改执行档位' }),
-  ]);
   const currentOpt = getPermissionModeOption(getAssistantPermissionMode());
-  const badge = el('span', {
-    class: 'chip-pill chip-primary',
-    text: currentOpt.shortLabel,
-  });
-  header.append(titleWrap, badge);
 
   const desc = el('div', {
     class: 'settings-toggle-desc',
@@ -54,7 +45,6 @@ export function buildAssistantPermissionBody(
 
   const syncView = (mode: AssistantPermissionMode) => {
     const opt = getPermissionModeOption(mode);
-    badge.textContent = opt.shortLabel;
     desc.textContent = opt.description;
     const buttons = Array.from(control.querySelectorAll<HTMLButtonElement>('button'));
     buttons.forEach((btn, idx) => {
@@ -76,12 +66,7 @@ export function buildAssistantPermissionBody(
     syncView(mode);
   });
 
-  const redline = el('div', {
-    class: 'settings-toggle-desc mt-2',
-    text: '安全红线：密钥配置、外发授权、系统权限和备份覆盖导入始终只能由你在这里手动操作。',
-  });
-
-  card.append(header, control, desc, redline);
+  card.append(control, desc);
   body.append(card);
 }
 

@@ -105,19 +105,9 @@ export function buildBackupBody(
   counts?: { meds: number; rules: number; logs: number },
   onRerender?: (signal?: AbortSignal) => void | Promise<void | (() => void)>,
 ): () => void {
-  const countSummary = counts ? `${counts.meds} 药 · ${counts.logs} 记录` : '就绪';
   body.classList.add('settings-backup-panel-body');
 
   const card = el('div', { class: 'settings-subcard' });
-  const cardHead = el('div', { class: 'settings-subcard-header' });
-  const titleWrap = el('div', { class: 'settings-subcard-title-wrap' });
-  titleWrap.append(el('div', { class: 'settings-subcard-title', text: '数据归档与备份' }));
-  const badge = el('span', {
-    class: 'settings-subcard-badge is-primary',
-    text: countSummary,
-  });
-  cardHead.append(titleWrap, badge);
-  card.append(cardHead);
 
   if (counts) {
     card.append(el('div', {
@@ -127,7 +117,7 @@ export function buildBackupBody(
   }
   card.append(el('div', {
     class: 'muted settings-backup-note',
-    text: '导入只合并，不会清空本机数据。',
+    text: '导入只合并，不清空本机数据。',
   }));
 
   const exportBtn = el('button', { class: 'btn tonal', type: 'button', text: '导出备份文件' });

@@ -26,7 +26,6 @@ export function renderAboutSubpage(
   // 2. 底部紧凑入口：诊断记录（点击弹抽屉查看、复制与清空）
   const diagRow = createSettingsNavRow({
     title: '诊断记录',
-    subtitle: '仅记录脱敏后的后台出错摘要，方便排查问题',
     iconName: 'info',
     chip: diagnosticsChip(),
     testId: 'about-row-diagnostics',

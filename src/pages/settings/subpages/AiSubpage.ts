@@ -55,7 +55,6 @@ export async function renderAiSubpage(
   // 3. 更多 AI 设置（收拢长表单的生图模型 + 低频的外发授权）
   const imageGenRow = createSettingsNavRow({
     title: '药盒照片增强',
-    subtitle: '配置生图模型与画面规格',
     iconName: 'image',
     chip: getImageGenStatusChip(),
     testId: 'ai-row-image-gen',
@@ -64,7 +63,6 @@ export async function renderAiSubpage(
 
   const consentRow = createSettingsNavRow({
     title: 'AI 外发授权',
-    subtitle: '查看或撤销已授权的服务商域名',
     iconName: 'lock',
     chip: aiConsentChip(),
     testId: 'ai-row-consent',
@@ -72,7 +70,7 @@ export async function renderAiSubpage(
       const sheetBody = el('div', { class: 'settings-sheet-stack' });
       const desc = el('p', {
         class: 'muted settings-subcard-desc',
-        text: '每家服务商第一次发送数据前会询问你，之后可随时在这里撤销。',
+        text: '首次发送前会询问，可随时撤销。',
       });
       const controls = renderAiConsentControls(() => {
         consentRow.setStatus(aiConsentChip());

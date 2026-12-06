@@ -16,19 +16,19 @@ export const ASSISTANT_PERMISSION_MODES: readonly AssistantPermissionModeOption[
     value: 'balanced',
     label: '平衡模式（推荐）',
     shortLabel: '平衡模式',
-    description: '日常编辑、打卡、改库存和常规设置直接生效并可一键撤销；删药、批量改动与安全开关先弹窗确认。',
+    description: '日常记录直接生效，删药和批量改动前先确认。',
   },
   {
     value: 'strict',
     label: '谨慎确认',
     shortLabel: '谨慎确认',
-    description: '每次修改数据或设置前都先弹窗确认，展示改动明细。',
+    description: '每次修改数据或设置前都先弹窗确认。',
   },
   {
     value: 'readonly',
     label: '仅查不改',
     shortLabel: '仅查不改',
-    description: '只查计划、记录、库存和问答，不允许小助手修改任何数据或设置。',
+    description: '只查询和问答，不修改数据或设置。',
   },
 ] as const;
 

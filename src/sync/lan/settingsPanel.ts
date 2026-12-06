@@ -156,8 +156,8 @@ export function renderLanSyncSettingsPanel(
   }, [
     allowOverwrite,
     el('div', { class: 'lan-sync-toggle-copy' }, [
-      el('strong', { text: '允许多设备整库覆盖' }),
-      el('span', { text: '对方选择覆盖时，本机数据会被替换' }),
+      el('strong', { text: '允许整库覆盖' }),
+      el('span', { text: '对方选覆盖时替换本机数据' }),
     ]),
   ]);
 
@@ -169,7 +169,7 @@ export function renderLanSyncSettingsPanel(
   autoSyncToggle.onchange = () => {
     setAutoSyncEnabled(autoSyncToggle.checked);
     toast(autoSyncToggle.checked
-      ? '已开启：每 30 分钟自动同步（双方都需开启，且先手动配对一次）'
+      ? '已开启每 30 分钟自动同步'
       : '已关闭自动同步');
     renderPeersList();
   };
@@ -180,7 +180,7 @@ export function renderLanSyncSettingsPanel(
     autoSyncToggle,
     el('div', { class: 'lan-sync-toggle-copy' }, [
       el('strong', { text: '每 30 分钟自动同步' }),
-      el('span', { text: '需先扫码配对一次，两台都开启效果更好' }),
+      el('span', { text: '已配对设备自动保持同步' }),
     ]),
   ]);
 
@@ -190,13 +190,13 @@ export function renderLanSyncSettingsPanel(
   });
   silentToggle.checked = isLanAutoSyncSilent();
   const silentHint = el('span', {
-    text: '关闭时，需要覆盖的同步会留给你手动确认。',
+    text: '关闭时遇到覆盖需手动确认',
   });
   silentToggle.onchange = () => {
     setLanAutoSyncSilent(silentToggle.checked);
     toast(silentToggle.checked
-      ? '已开启静默处理：自动同步按推荐策略执行'
-      : '已关闭静默处理：整库覆盖将被跳过，请用手动同步确认');
+      ? '已开启冲突静默处理'
+      : '已关闭冲突静默处理');
   };
   const silentField = el('label', {
     class: 'lan-sync-toggle-card',
@@ -204,21 +204,26 @@ export function renderLanSyncSettingsPanel(
   }, [
     silentToggle,
     el('div', { class: 'lan-sync-toggle-copy' }, [
-      el('strong', { text: '自动同步冲突时静默处理' }),
+      el('strong', { text: '冲突时静默处理' }),
       silentHint,
     ]),
   ]);
 
+  const peersCountBadge = el('span', { class: 'settings-subcard-badge', text: '0 台' });
   const peersBox = el('div', { class: 'lan-sync-peers' });
   const renderPeersList = (): void => {
     peersBox.replaceChildren();
     const peers = listKnownPeers();
-    peersBox.append(el('div', {
-      class: 'muted lan-sync-peers-title',
-      text: peers.length ? `已配对 ${peers.length} 台设备` : '还没有配对设备，请先用连接码/扫一扫同步一次',
-    }));
+    peersCountBadge.textContent = `${peers.length} 台`;
+    if (!isSubpage || peers.length === 0) {
+      peersBox.append(el('div', {
+        class: 'muted lan-sync-peers-title',
+        text: peers.length ? `已配对 ${peers.length} 台设备` : '暂无已配对设备',
+      }));
+    }
     for (const peer of peers) {
       const row = el('div', { class: 'lan-sync-peer-row' });
+      const topLine = el('div', { class: 'lan-sync-peer-top' });
       const peerLead = el('div', { class: 'lan-sync-peer-lead' });
       if (peer.ownerAvatarId) {
         const avatar = getAvatarById(peer.ownerAvatarId);
@@ -228,18 +233,21 @@ export function renderLanSyncSettingsPanel(
           alt: peer.ownerName || peer.deviceName,
         }));
       }
-      const peerInfo = el('div', { class: 'lan-sync-peer-info' });
       const titleText = peer.ownerName
         ? `${peer.ownerName} · ${peer.deviceName}`
         : peer.deviceName;
-      peerInfo.append(
-        el('strong', { text: titleText }),
-        el('span', { class: 'muted', text: `${peer.host}:${peer.port}` }),
-      );
-      peerLead.append(peerInfo);
-      row.append(peerLead);
+      peerLead.append(el('strong', { class: 'lan-sync-peer-name', text: titleText }));
 
-      const peerActions = el('div', { class: 'lan-sync-peer-actions' });
+      const forget = el('button', { class: 'btn text small lan-sync-forget-btn', type: 'button', text: '忘记' });
+      forget.onclick = () => {
+        forgetPeer(peer.deviceId);
+        toast(`已忘记「${peer.deviceName}」`);
+        renderPeersList();
+      };
+      topLine.append(peerLead, forget);
+
+      const bottomLine = el('div', { class: 'lan-sync-peer-bottom' });
+      bottomLine.append(el('span', { class: 'muted lan-sync-peer-addr', text: `${peer.host}:${peer.port}` }));
       const shareBtn = el('button', {
         class: `lan-sync-share-pill ${peer.shareInventory ? 'is-shared' : ''}`,
         type: 'button',
@@ -252,14 +260,9 @@ export function renderLanSyncSettingsPanel(
         toast(next ? `已与「${peer.deviceName}」开启共用库存` : `已恢复与「${peer.deviceName}」独立库存`);
         renderPeersList();
       };
-      const forget = el('button', { class: 'btn text', type: 'button', text: '忘记' });
-      forget.onclick = () => {
-        forgetPeer(peer.deviceId);
-        toast(`已忘记「${peer.deviceName}」`);
-        renderPeersList();
-      };
-      peerActions.append(shareBtn, forget);
-      row.append(peerActions);
+      bottomLine.append(shareBtn);
+
+      row.append(topLine, bottomLine);
       peersBox.append(row);
     }
   };
@@ -312,19 +315,9 @@ export function renderLanSyncSettingsPanel(
   const syncAllBtn = actionButton('retry', '一键同步所有设备', 'tonal');
   const syncAllRow = el('div', { class: 'btn-row lan-sync-syncall-row' }, [syncAllBtn]);
 
-  const buildPreferenceSummary = (): string => {
-    const parts: string[] = [];
-    parts.push(autoSyncToggle.checked ? '自动同步开' : '手动同步');
-    if (allowOverwrite.checked) parts.push('允许覆盖');
-    const extrasCount = [
-      inventoryCheckbox.checked,
-      periodsCheckbox.checked,
-      photosCheckbox.checked,
-      apiCheckbox.checked,
-    ].filter(Boolean).length;
-    if (extrasCount > 0) parts.push(`含 ${extrasCount} 项附加`);
-    return parts.join(' · ');
-  };
+  const buildPreferenceSummary = (): string => (
+    autoSyncToggle.checked ? '自动同步' : '手动'
+  );
 
   if (isSubpage) {
     // 瘦身子页主屏：核心同步操作 + 已配对设备 + 紧凑单行「同步偏好设置」入口
@@ -339,7 +332,11 @@ export function renderLanSyncSettingsPanel(
         text: available ? '同 Wi-Fi 直连' : '仅 App 可用',
       }),
     );
-    transferCard.append(transferHead, info);
+    const shortNote = el('p', {
+      class: 'settings-subcard-desc lan-sync-short-desc',
+      text: '同一 Wi-Fi 下直接互传，不经过服务器。',
+    });
+    transferCard.append(transferHead, shortNote);
     if (!available) {
       showCode.disabled = true;
       scanCode.disabled = true;
@@ -357,10 +354,11 @@ export function renderLanSyncSettingsPanel(
       el('div', { class: 'settings-subcard-title-wrap' }, [
         el('span', { class: 'settings-subcard-title', text: '已配对设备' }),
       ]),
+      peersCountBadge,
     );
     peersCard.append(peersHead, peersBox);
 
-    // 同步偏好设置单行入口（点击弹出底部抽屉配置使用人、设备名、同步内容与策略）
+    // 同步偏好设置单行入口（极简单行：无冗余副标题，右侧状态短词）
     const prefRow = el('button', {
       class: 'settings-nav-row',
       type: 'button',
@@ -371,8 +369,7 @@ export function renderLanSyncSettingsPanel(
     prefIcon.append(icon('gear'));
     const prefCopy = el('span', { class: 'settings-nav-copy' });
     const prefTitle = el('span', { class: 'settings-nav-title', text: '同步偏好设置' });
-    const prefSub = el('span', { class: 'settings-nav-subtitle', text: '设备名、同步内容与自动同步策略' });
-    prefCopy.append(prefTitle, prefSub);
+    prefCopy.append(prefTitle);
     prefLead.append(prefIcon, prefCopy);
 
     const prefTrailing = el('span', { class: 'settings-nav-trailing' });
@@ -390,7 +387,6 @@ export function renderLanSyncSettingsPanel(
     const openPreferencesSheet = () => {
       const sheetTitle = el('h3', { class: 'lan-sync-sheet-title', text: '同步偏好设置' });
       const sheetBody = el('div', { class: 'settings-sheet-stack' }, [
-        inventoryNote,
         ownerRow,
         nameField,
         extrasFieldset,

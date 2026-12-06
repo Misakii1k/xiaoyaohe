@@ -30,19 +30,10 @@ export function buildDiagnosticsBody(
   };
 
   const card = el('div', { class: 'settings-subcard' });
-  const head = el('div', { class: 'settings-subcard-header' });
-  const titleWrap = el('div', { class: 'settings-subcard-title-wrap' });
-  titleWrap.append(el('div', { class: 'settings-subcard-title', text: '后台失败日志摘要' }));
-  const badge = el('span', {
-    class: 'settings-subcard-badge is-primary',
-    text: '安全脱敏',
-  });
-  head.append(titleWrap, badge);
-  card.append(head);
 
   const description = el('div', {
     class: 'muted settings-subcard-desc',
-    text: '最近 50 条出错记录，不含密钥和药品内容。',
+    text: '最近 50 条出错记录，不含密钥和药品信息。',
   });
   const output = el('pre', { class: 'diagnostics-log', tabIndex: 0 });
   const copyButton = el('button', { class: 'btn tonal', type: 'button', text: '复制' });

@@ -39,9 +39,12 @@ describe('layered settings home and subpage architecture', () => {
     expect(root.querySelector('.settings-about-card')).toBeNull();
     expect(root.querySelector('.panel-head')).toBeNull();
 
-    // 每个入口右侧都包含状态摘要节点
+    // 每个入口右侧都包含状态摘要节点，且不再堆砌冗余副标题
     const statusNodes = root.querySelectorAll('.settings-nav-status');
     expect(statusNodes.length).toBe(8);
+    const visibleSubtitles = Array.from(root.querySelectorAll<HTMLElement>('.settings-nav-subtitle'))
+      .filter((n) => !n.hidden && n.textContent?.trim());
+    expect(visibleSubtitles.length).toBe(0);
 
     if (typeof cleanup === 'function') cleanup();
   });

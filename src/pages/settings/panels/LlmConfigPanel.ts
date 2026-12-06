@@ -78,21 +78,6 @@ export function buildLlmBody(body: HTMLElement, onHealthChange: (h: LlmHealth) =
   }
 
   const providerCard = el('div', { class: 'settings-subcard' });
-  const cardHead = el('div', { class: 'settings-subcard-header' });
-  const titleWrap = el('div', { class: 'settings-subcard-title-wrap' });
-  titleWrap.append(el('div', { class: 'settings-subcard-title', text: '服务商列表' }));
-  const countBadge = el('span', {
-    class: 'settings-subcard-badge is-primary',
-    text: '自动切换',
-  });
-  cardHead.append(titleWrap, countBadge);
-  providerCard.append(
-    cardHead,
-    el('div', {
-      class: 'settings-subcard-desc',
-      text: '一句话描述药品，AI 帮你填好。可添加多家，连不上时自动换下一家。',
-    }),
-  );
 
   if (missingKey) {
     providerCard.append(

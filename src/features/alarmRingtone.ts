@@ -16,14 +16,14 @@ export interface AlarmRingtoneOption {
 export const ALARM_RINGTONE_OPTIONS: readonly AlarmRingtoneOption[] = [
   {
     id: 'morning_energy',
-    name: '晨间活力（专属推荐）',
-    desc: '轻快清晨旋律，温和唤醒服药，默认首选',
+    name: '晨间活力',
+    desc: '内置提醒音乐',
     isDefault: true,
   },
   {
     id: 'system',
     name: '系统默认闹钟',
-    desc: '使用手机系统设置中指定的闹钟铃声',
+    desc: '跟随手机闹钟铃声',
   },
 ] as const;
 

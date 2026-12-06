@@ -122,7 +122,6 @@ export async function renderSettingsPage(
   // 2. 分组 1：常用设置（高频优先）
   const remindersRow = createSettingsNavRow({
     title: '时段与提醒',
-    subtitle: '服药时间、铃声与防误触',
     iconName: 'bell-ring',
     chip: computeRemindersChip(periodSettings),
     testId: 'settings-entry-reminders',
@@ -131,7 +130,6 @@ export async function renderSettingsPage(
 
   const appearanceRow = createSettingsNavRow({
     title: '外观与播报',
-    subtitle: '深浅配色、关怀大字与语音',
     iconName: 'moon',
     chip: appearancePanelChip(),
     testId: 'settings-entry-appearance',
@@ -140,7 +138,6 @@ export async function renderSettingsPage(
 
   const aiRow = createSettingsNavRow({
     title: 'AI 助手',
-    subtitle: '助手权限、对话与照片增强',
     iconName: 'sparkles',
     chip: healthToChip(getLlmHealth()),
     testId: 'settings-entry-ai',
@@ -156,7 +153,6 @@ export async function renderSettingsPage(
   // 3. 分组 2：数据与同步
   const storageRow = createSettingsNavRow({
     title: '备份与存储',
-    subtitle: '导入导出数据与清理缓存',
     iconName: 'box',
     chip: { text: `${meds.length} 种药`, tone: 'muted' },
     testId: 'settings-entry-storage',
@@ -165,7 +161,6 @@ export async function renderSettingsPage(
 
   const syncRow = createSettingsNavRow({
     title: '家庭同步',
-    subtitle: '同 Wi-Fi 设备面对面互传',
     iconName: 'cloud',
     chip: getLanSyncSummaryChip(),
     testId: 'settings-entry-sync',
@@ -180,7 +175,6 @@ export async function renderSettingsPage(
   // 4. 分组 3：系统与维护（低频配置与信息收拢在底部）
   const keepAliveRow = createSettingsNavRow({
     title: '权限与后台保活',
-    subtitle: '通知、全屏权限与防系统清理',
     iconName: 'shield',
     chip: { text: '检查中', tone: 'muted' },
     testId: 'settings-entry-keep-alive',
@@ -189,7 +183,6 @@ export async function renderSettingsPage(
 
   const updateRow = createSettingsNavRow({
     title: '应用更新',
-    subtitle: `当前 v${__APP_VERSION__}`,
     iconName: 'cloud',
     chip: getUpdateSummaryChip(),
     testId: 'settings-entry-update',
@@ -198,7 +191,6 @@ export async function renderSettingsPage(
 
   const aboutRow = createSettingsNavRow({
     title: '关于与诊断',
-    subtitle: '应用介绍、健康声明与日志',
     iconName: 'info',
     chip: { text: `v${__APP_VERSION__}`, tone: 'muted' },
     testId: 'settings-entry-about',

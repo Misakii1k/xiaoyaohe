@@ -3018,6 +3018,7 @@ body.lan-sync-panel-active .ai-launcher {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  max-inline-size: 46%;
 }
 
 .settings-nav-status {
@@ -3031,6 +3032,9 @@ body.lan-sync-panel-active .ai-launcher {
   white-space: nowrap;
   flex-shrink: 0;
   min-width: max-content;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .settings-nav-status.tone-muted {
@@ -3306,4 +3310,121 @@ body.lan-sync-panel-active .ai-launcher {
 
 :root[data-care='on'] .settings-nav-status {
   font-size: calc(12px * var(--care-scale));
+}
+
+/* ============ 子页与抽屉内卡片防堆叠、防套娃、防重叠收口 ============ */
+.settings-subpage :is(.settings-subcard, .settings-scan-card, .settings-ringtone-card),
+.settings-sheet-stack :is(.settings-subcard, .settings-scan-card, .settings-ringtone-card) {
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--color-surface-solid, var(--color-surface));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: none;
+}
+
+.settings-subpage :is(.settings-subcard, .settings-scan-card, .settings-ringtone-card) > *,
+.settings-sheet-stack :is(.settings-subcard, .settings-scan-card, .settings-ringtone-card) > * {
+  padding-block: 0;
+  border-block-start: 0;
+}
+
+.settings-subpage :is(.settings-subcard, .settings-scan-card) > .banner,
+.settings-sheet-stack :is(.settings-subcard, .settings-scan-card) > .banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-block-start: 0;
+}
+
+.settings-subpage .settings-subcard .settings-toggle-row,
+.settings-sheet-stack .settings-subcard .settings-toggle-row,
+.settings-sheet-stack .settings-scan-card .settings-toggle-row {
+  margin: 0;
+  padding: 2px 0;
+  background: transparent;
+}
+
+/* 抽屉内卡片不再重复套一层外框 */
+.settings-sheet-stack > :is(.settings-subcard, .settings-scan-card, .settings-ringtone-card) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 家庭同步：去除三层套娃框，设备项改为上下两行防 IP 与按钮重叠 */
+.settings-subpage .lan-sync-peers {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-subpage .lan-sync-peers-title {
+  margin: 0;
+}
+
+.lan-sync-peer-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-block-end: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 12px);
+  background: var(--color-surface-muted);
+}
+
+.lan-sync-peer-top,
+.lan-sync-peer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.lan-sync-peer-name {
+  color: var(--color-text);
+  font-size: var(--fs-subheadline, 15px);
+  font-weight: 700;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-sync-peer-addr {
+  font-size: var(--fs-footnote, 13px);
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-sync-forget-btn {
+  flex: 0 0 auto;
+  min-block-size: 32px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+
+.lan-sync-peer-bottom .lan-sync-share-pill {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.lan-sync-short-desc {
+  margin: 0;
+}
+
+.settings-subpage .lan-sync-status {
+  margin-block-start: 0;
 }

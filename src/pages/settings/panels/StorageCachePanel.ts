@@ -12,12 +12,6 @@ export function buildCacheStorageBody(
   body.classList.add('settings-cache-panel-body');
 
   const card = el('div', { class: 'settings-subcard' });
-  const cardHead = el('div', { class: 'settings-subcard-header' });
-  cardHead.append(
-    el('div', { class: 'settings-subcard-title-wrap' }, [
-      el('span', { class: 'settings-subcard-title', text: '临时与缓存空间' }),
-    ]),
-  );
 
   const summaryEl = el('div', { class: 'settings-cache-summary-card' });
   const labelEl = el('div', { class: 'settings-cache-label', text: '当前缓存占用' });
@@ -26,7 +20,7 @@ export function buildCacheStorageBody(
 
   const noteEl = el('div', {
     class: 'settings-cache-note',
-    text: '只清理安装包和临时文件，药品与记录不受影响。',
+    text: '只清理安装包和临时文件，不影响药品和记录。',
   });
 
   const clearBtn = el('button', {
@@ -71,7 +65,7 @@ export function buildCacheStorageBody(
     }
   };
 
-  card.append(cardHead, summaryEl, noteEl, clearBtn);
+  card.append(summaryEl, noteEl, clearBtn);
   body.append(card);
   queueMicrotask(refreshSize);
 

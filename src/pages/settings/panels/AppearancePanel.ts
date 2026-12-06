@@ -59,27 +59,15 @@ export function buildAppearanceBody(
   );
   themeCard.append(themeHeader, control);
 
-  // 关怀模式（大字与高对比度）微卡片
+  // 关怀模式（大字与高对比度）
   const careCard = el('div', { class: 'settings-subcard' });
-  const careHeader = el('div', { class: 'settings-subcard-header' });
-  const careTitleWrap = el('div', { class: 'settings-subcard-title-wrap' }, [
-    el('span', { class: 'settings-subcard-title', text: '关怀大字模式' }),
-  ]);
-  const careBadge = el('span', {
-    class: isCareModeEnabled() ? 'chip-pill chip-primary' : 'chip-pill',
-    text: isCareModeEnabled() ? '已开启' : '标准大小',
-  });
-  careHeader.append(careTitleWrap, careBadge);
-
   const careDesc = el('div', {
     class: 'settings-toggle-desc',
-    text: isCareModeEnabled()
-      ? '已放大全站字号与按钮触控区，加粗药名并增强对比度'
-      : '放大字号、加粗关键文字与药名，增大按钮方便点按',
+    text: '放大字号与按钮',
   });
   const careRow = el('label', { class: 'settings-toggle-row' });
   const careCopy = el('div', { class: 'settings-toggle-copy' }, [
-    el('div', { class: 'settings-toggle-title', text: '大字与高对比度界面' }),
+    el('div', { class: 'settings-toggle-title', text: '关怀大字' }),
     careDesc,
   ]);
   const careToggle = el('input', {
@@ -91,11 +79,6 @@ export function buildAppearanceBody(
 
   const syncCareCardState = (enabled: boolean) => {
     careToggle.checked = enabled;
-    careBadge.className = enabled ? 'chip-pill chip-primary' : 'chip-pill';
-    careBadge.textContent = enabled ? '已开启' : '标准大小';
-    careDesc.textContent = enabled
-      ? '已放大全站字号与按钮触控区，加粗药名并增强对比度'
-      : '放大字号、加粗关键文字与药名，增大按钮方便点按';
     const host = body.closest('.panel');
     if (host) setChip(host as HTMLElement, appearancePanelChip());
     onChipChange?.(appearancePanelChip());
@@ -105,7 +88,7 @@ export function buildAppearanceBody(
     const next = careToggle.checked;
     void setCareModeEnabled(next);
     syncCareCardState(next);
-    toast(next ? '已开启关怀大字模式' : '已切换为标准字体');
+    toast(next ? '已开启关怀大字' : '已切换为标准字体');
   };
 
   if (typeof window !== 'undefined') {
@@ -123,7 +106,7 @@ export function buildAppearanceBody(
   }
 
   careRow.append(careCopy, careToggle);
-  careCard.append(careHeader, careRow);
+  careCard.append(careRow);
 
   body.append(themeCard, careCard);
 }

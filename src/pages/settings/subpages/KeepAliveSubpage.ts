@@ -78,7 +78,7 @@ function renderCheckItemCard(item: CheckItem, compact = false): HTMLElement {
   head.append(titleWrap, badge);
   card.append(head);
 
-  if (!compact || item.desc) {
+  if (!compact && item.desc) {
     card.append(el('div', { class: 'keepalive-check-desc', text: item.desc }));
   }
 
@@ -161,15 +161,11 @@ export async function renderKeepAliveSubpage(
       const notifReady = notifPerm === 'granted';
       items.push({
         id: 'notification',
-        title: '系统通知权限',
-        desc: notifReady
-          ? '已允许发送用药通知，到点可正常送达。'
-          : notifPerm === 'denied'
-            ? '通知权限被拒绝，请在系统设置中开启通知。'
-            : '开启后才能在到点时弹出服药提醒。',
+        title: '系统通知',
+        desc: notifPerm === 'denied' ? '请在系统设置中允许通知。' : '到点接收服药通知。',
         status: notifReady ? 'ready' : 'pending',
         badgeText: notifReady ? '已开启' : notifPerm === 'denied' ? '被拒绝' : '待开启',
-        actionLabel: notifReady ? undefined : notifPerm === 'denied' && native ? '前往系统设置' : '开启通知',
+        actionLabel: notifReady ? undefined : notifPerm === 'denied' && native ? '系统设置' : '开启通知',
         onAction: async () => {
           if (notifPerm === 'denied' && native) {
             await openAppSettings();
@@ -188,20 +184,18 @@ export async function renderKeepAliveSubpage(
       const exactReady = exactAlarm === 'granted';
       items.push({
         id: 'exact-alarm',
-        title: '精确闹钟权限',
-        desc: exactReady
-          ? '允许准点触发闹钟，不因省电延迟。'
-          : '未允许精确闹钟，提醒可能会晚几分钟才响。',
+        title: '精确闹钟',
+        desc: '防止提醒延迟。',
         status: exactReady ? 'ready' : 'pending',
         badgeText: exactReady ? '已开启' : '待开启',
-        actionLabel: exactReady || exactAlarm === 'unavailable' ? undefined : '允许精确闹钟',
+        actionLabel: exactReady || exactAlarm === 'unavailable' ? undefined : '允许',
         onAction: async () => {
           const cap = await requestExactAlarmCapability();
           if (cap === 'granted') {
             await runReminderOnce();
             toast('精确闹钟已开启');
           } else {
-            toast('未开启精确闹钟，将尽力按时提醒');
+            toast('未开启精确闹钟');
           }
           await refresh();
         },
@@ -212,15 +206,13 @@ export async function renderKeepAliveSubpage(
       items.push({
         id: 'full-screen',
         title: '锁屏全屏提醒',
-        desc: fullReady
-          ? '锁屏状态下到点可直接亮屏弹出提醒。'
-          : '未允许全屏提醒，到点只会出现在通知栏里。',
+        desc: '锁屏时直接亮屏弹出。',
         status: fullReady ? 'ready' : 'pending',
         badgeText: fullReady ? '已开启' : fullScreen === 'unavailable' ? '不支持' : '待开启',
-        actionLabel: fullScreen === 'denied' ? '允许全屏提醒' : undefined,
+        actionLabel: fullScreen === 'denied' ? '允许' : undefined,
         onAction: async () => {
           await requestFullScreenAlarmCapability();
-          toast('已打开系统设置，返回后会自动检查');
+          toast('已打开系统设置，返回后自动检查');
         },
       });
 
@@ -228,26 +220,22 @@ export async function renderKeepAliveSubpage(
       const overlayReady = overlay !== 'denied';
       items.push({
         id: 'overlay',
-        title: '悬浮窗弹出权限',
-        desc: overlayReady
-          ? '使用其他应用时也能及时弹出全屏提醒。'
-          : '未允许悬浮窗，玩手机时只会弹出顶部横幅。',
+        title: '悬浮窗权限',
+        desc: '亮屏使用其他应用时全屏弹出。',
         status: overlayReady ? 'ready' : 'pending',
         badgeText: overlayReady ? '已开启' : '待开启',
-        actionLabel: overlayReady ? undefined : '允许悬浮窗',
+        actionLabel: overlayReady ? undefined : '允许',
         onAction: async () => {
           await requestOverlayAlarmCapability();
-          toast('已打开悬浮窗设置，返回后会自动检查');
+          toast('已打开悬浮窗设置，返回后自动检查');
         },
       });
 
       // 5. 电池优化白名单
       items.push({
         id: 'battery',
-        title: '忽略电池优化（白名单）',
-        desc: ignoring
-          ? '已加入电池白名单，熄屏或省电模式下也能按时响铃。'
-          : '允许后台持续运行，防止长时间熄屏后漏掉提醒。',
+        title: '电池白名单',
+        desc: '熄屏省电时不断开后台。',
         status: ignoring ? 'ready' : 'pending',
         badgeText: ignoring ? '已允许' : '待开启',
         actionLabel: ignoring ? '应用设置' : '加入白名单',
@@ -267,10 +255,8 @@ export async function renderKeepAliveSubpage(
         // 6. 无障碍防退出保护（仅一份，不再与提醒页重复）
         items.push({
           id: 'accessibility',
-          title: '无障碍防退出保护',
-          desc: accEnabled
-            ? '已开启，扫码解除前可防止误触切回桌面并增强保活。'
-            : '扫码确认服药前阻断切回桌面，也更不容易被系统清理。',
+          title: '无障碍防退出',
+          desc: '扫码解除前防止退回桌面。',
           status: accEnabled ? 'ready' : 'pending',
           badgeText: accEnabled ? '已开启' : '未开启',
           actionLabel: accEnabled ? '管理' : '去开启',
@@ -288,17 +274,17 @@ export async function renderKeepAliveSubpage(
           id: 'oem-autostart',
           title: '自启动与后台加锁',
           desc: isDetectedOem
-            ? `已识别 ${BRAND_LABEL_MAP[deviceInfo.matchedOem]}：建议开启自启动并在最近任务中给小药盒加锁。`
-            : '请在手机管家里允许小药盒自启动，并在最近任务界面给卡片加锁。',
+            ? `${BRAND_LABEL_MAP[deviceInfo.matchedOem]}：允许自启动并在最近任务加锁。`
+            : '允许自启动，并在最近任务中给小药盒加锁。',
           status: 'manual',
-          badgeText: isDetectedOem ? matchedGuide?.name ?? '厂商设置' : '建议操作',
-          actionLabel: isDetectedOem && matchedGuide ? matchedGuide.jumpText : '打开应用设置',
+          badgeText: isDetectedOem ? matchedGuide?.name ?? '厂商设置' : '手动',
+          actionLabel: isDetectedOem && matchedGuide ? matchedGuide.jumpText : '应用设置',
           actionVariant: 'secondary',
           onAction: async () => {
             if (isDetectedOem) {
               const res = await openOemKeepAliveSettings(deviceInfo.matchedOem);
               if (res.openedAction === 'app_details_fallback') {
-                toast('未能直接拉起厂商专属页，已打开系统应用设置');
+                toast('已打开系统应用设置');
               }
             } else {
               await openAppSettings();
@@ -323,9 +309,9 @@ export async function renderKeepAliveSubpage(
         el('span', {
           class: 'settings-subcard-title',
           text: !native
-            ? '网页端提醒状态'
+            ? '网页端提醒'
             : allReady
-              ? '关键保护已全部就绪'
+              ? '权限与保活已就绪'
               : `还有 ${pendingItems.length} 项待开启`,
         }),
       ]),
@@ -334,15 +320,13 @@ export async function renderKeepAliveSubpage(
         text: !native ? '网页端' : allReady ? '已就绪' : '待处理',
       }),
     );
-    const summaryDesc = el('div', {
-      class: 'settings-subcard-desc',
-      text: !native
-        ? '网页端需保持页面打开才能准时提醒；每天要按时吃的药，建议安装 Android 手机 App。'
-        : allReady
-          ? '闹钟、通知与后台白名单都已配好，可以放心使用按时提醒。'
-          : '完成下面置顶的权限项，可以避免锁屏不响铃或后台被系统清理。',
-    });
-    summaryCard.append(summaryHead, summaryDesc);
+    summaryCard.append(summaryHead);
+    if (!native) {
+      summaryCard.append(el('div', {
+        class: 'settings-subcard-desc',
+        text: '页面关掉后可能延迟，建议安装手机 App。',
+      }));
+    }
     host.append(summaryCard);
 
     // 待开启项置顶高亮
@@ -354,7 +338,7 @@ export async function renderKeepAliveSubpage(
     // 手动建议项（厂商自启动与后台加锁）
     if (manualItems.length > 0) {
       const manualList = el('div', { class: 'keepalive-check-list' }, manualItems.map((item) => renderCheckItemCard(item)));
-      host.append(createSubpageSection('系统防清理建议', [manualList], { iconName: 'shield' }));
+      host.append(createSubpageSection('防清理设置', [manualList], { iconName: 'shield' }));
     }
 
     // 已就绪项紧凑折叠区
@@ -372,7 +356,6 @@ export async function renderKeepAliveSubpage(
         foldIcon,
         el('span', { class: 'settings-nav-copy' }, [
           el('span', { class: 'settings-nav-title', text: `已就绪保护（${readyItems.length} 项）` }),
-          el('span', { class: 'settings-nav-subtitle', text: readyItems.map((i) => i.title).join(' · ') }),
         ]),
       );
       const foldTrailing = el('span', { class: 'settings-nav-trailing' });
@@ -400,21 +383,13 @@ export async function renderKeepAliveSubpage(
     }
 
     // 底部防杀指南按钮
-    const guideCard = el('div', { class: 'settings-subcard' });
     const guideBtn = createButton({
-      label: '查看主流手机防杀指南',
+      label: '主流手机防杀指南',
       variant: 'secondary',
       icon: 'info',
       onClick: () => openKeepAliveGuideModal(deviceInfo.matchedOem),
     });
-    guideCard.append(
-      el('div', {
-        class: 'settings-subcard-desc',
-        text: '不同品牌手机（小米、华为、OPPO、vivo）的后台锁屏设置路径略有区别，可对照步骤检查。',
-      }),
-      guideBtn,
-    );
-    host.append(guideCard);
+    host.append(guideBtn);
   };
 
   renderSettingsSubpage({

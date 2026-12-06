@@ -44,11 +44,6 @@ export function renderImageGenSettingsContent(
     const current = getImageGenConfig();
     const effective = getEffectiveImageGenConfig();
 
-    const desc = el('div', {
-      class: 'settings-subcard-desc',
-      text: '拍药盒照片后，自动生成干净的白底图。',
-    });
-
     // 1. 开关行
     const toggleRow = el('label', { class: 'settings-toggle-row' });
     const toggleCopy = el('div', { class: 'settings-toggle-copy' });
@@ -56,7 +51,7 @@ export function renderImageGenSettingsContent(
       el('div', { class: 'settings-toggle-title', text: '启用药盒照片增强' }),
       el('div', {
         class: 'settings-toggle-desc',
-        text: '可随时切回原照片',
+        text: '拍药盒后生成白底图，可切回原图',
       }),
     );
     const toggleSwitch = el('input', {
@@ -75,15 +70,7 @@ export function renderImageGenSettingsContent(
     }
 
     const card = el('div', { class: 'settings-subcard' });
-    const cardHead = el('div', { class: 'settings-subcard-header' });
-    const titleWrap = el('div', { class: 'settings-subcard-title-wrap' });
-    titleWrap.append(el('div', { class: 'settings-subcard-title', text: '药盒照片增强' }));
-    const cardBadge = el('span', {
-      class: `settings-subcard-badge ${current.enabled ? 'is-primary' : ''}`,
-      text: current.enabled ? '已启用' : '未开启',
-    });
-    cardHead.append(titleWrap, cardBadge);
-    card.append(cardHead, desc, toggleRow, formWrap);
+    card.append(toggleRow, formWrap);
     body.append(card);
 
     toggleSwitch.onchange = async () => {
@@ -100,14 +87,10 @@ export function renderImageGenSettingsContent(
     const urlInput = el('input', {
       type: 'url',
       class: 'input',
-      placeholder: effective.baseUrl ? `留空自动复用：${effective.baseUrl}` : 'https://api.openai.com/v1',
+      placeholder: effective.baseUrl ? `留空复用：${effective.baseUrl}` : 'https://api.openai.com/v1',
       value: current.baseUrl,
     }) as HTMLInputElement;
-    const urlHint = el('div', {
-      class: 'muted text-xs mt-1',
-      text: '留空则复用「对话模型」地址',
-    });
-    urlField.append(urlLabel, urlInput, urlHint);
+    urlField.append(urlLabel, urlInput);
 
     // API Key
     const keyField = el('div', { class: 'field mt-2' });
@@ -118,14 +101,10 @@ export function renderImageGenSettingsContent(
       autocomplete: 'off',
       autocapitalize: 'none',
       spellcheck: false,
-      placeholder: effective.apiKey ? '留空自动复用当前对话模型密钥' : 'sk-...',
+      placeholder: effective.apiKey ? '留空复用对话模型密钥' : 'sk-...',
       value: current.apiKey,
     }) as HTMLInputElement;
-    const keyHint = el('div', {
-      class: 'muted text-xs mt-1',
-      text: '留空则复用「对话模型」密钥',
-    });
-    keyField.append(keyLabel, keyInput, keyHint);
+    keyField.append(keyLabel, keyInput);
 
     // 生图模型名
     const modelField = el('div', { class: 'field mt-2' });
@@ -144,14 +123,10 @@ export function renderImageGenSettingsContent(
     const chatInput = el('input', {
       type: 'text',
       class: 'input',
-      placeholder: effective.chatModel ? `留空复用：${effective.chatModel}` : '例如：gpt-4o-mini、agnes-chat',
+      placeholder: effective.chatModel ? `留空复用：${effective.chatModel}` : '例如：gpt-4o-mini',
       value: current.chatModel ?? '',
     }) as HTMLInputElement;
-    const chatHint = el('div', {
-      class: 'muted text-xs mt-1',
-      text: '填了就用生图服务商的地址和密钥看参考图；留空则用「对话模型」。',
-    });
-    chatField.append(chatLabel, chatInput, chatHint);
+    chatField.append(chatLabel, chatInput);
 
     // 画面比例与清晰度
     const specRow = el('div', { class: 'image-gen-spec-row mt-2' });
@@ -183,7 +158,7 @@ export function renderImageGenSettingsContent(
     specRow.append(aspectField, qualityField);
     const specHint = el('div', {
       class: 'muted text-xs mt-1',
-      text: '高清出图更大更清晰，等待也更久；原图修图始终跟随照片本身的比例。',
+      text: '高清耗时更长；原图修图保持原比例。',
     });
 
     // 接口模式选项：auto / edits / generations

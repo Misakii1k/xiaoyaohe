@@ -1423,18 +1423,18 @@ export async function renderPeriodEditor(
     {
       mode: 'strong',
       title: '持续全屏提醒',
-      desc: '全屏覆盖并持续响铃，直到您手动处理，防漏服最可靠。',
+      desc: '持续响铃，直到手动关闭。',
       isRecommend: true,
     },
     {
       mode: 'fullscreen-short',
       title: '10 秒全屏提醒',
-      desc: '全屏响铃展示 10 秒后，自动转为系统常驻静默通知。',
+      desc: '响铃 10 秒后转通知栏。',
     },
     {
       mode: 'fullscreen-persistent',
       title: '60 秒全屏提醒',
-      desc: '全屏响铃展示 60 秒后，自动转为系统常驻静默通知。',
+      desc: '响铃 60 秒后转通知栏。',
     },
   ];
 

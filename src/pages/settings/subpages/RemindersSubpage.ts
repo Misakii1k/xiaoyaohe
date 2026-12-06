@@ -73,10 +73,10 @@ export async function renderRemindersSubpage(
       el('span', {
         class: 'settings-perm-alert-text',
         text: summary.isNative
-          ? `还有 ${summary.missingCount} 项提醒权限未开启，可能影响准时响铃`
+          ? `还有 ${summary.missingCount} 项提醒权限未开启`
           : summary.notificationPerm === 'denied'
-            ? '浏览器已拦截通知，请在浏览器设置中允许提醒'
-            : '尚未开启通知权限，开启后才能按时提醒',
+            ? '通知权限被拦截'
+            : '通知权限未开启',
       }),
     );
     const cta = el('span', { class: 'settings-perm-alert-cta' });
@@ -112,11 +112,8 @@ export async function renderRemindersSubpage(
     switchCard.replaceChildren();
     const toggleRow = el('label', { class: 'settings-toggle-row settings-toggle-row-flush' });
     const toggleCopy = el('div', { class: 'settings-toggle-copy' }, [
-      el('div', { class: 'settings-toggle-title', text: '应用内用药提醒' }),
-      el('div', {
-        class: 'settings-toggle-desc',
-        text: appEnabled ? '到点发通知并弹出提醒' : '已暂停，到点不会响铃',
-      }),
+      el('div', { class: 'settings-toggle-title', text: '用药提醒' }),
+      ...(appEnabled ? [] : [el('div', { class: 'settings-toggle-desc', text: '已暂停，到点不提醒' })]),
     ]);
     const toggle = el('input', {
       type: 'checkbox',
@@ -173,7 +170,6 @@ export async function renderRemindersSubpage(
 
   const ringtoneRow = createSettingsNavRow({
     title: '提醒铃声',
-    subtitle: '选择闹钟音乐并试听',
     iconName: 'volume',
     chip: ringtoneChip(),
     testId: 'reminder-row-ringtone',
@@ -192,7 +188,6 @@ export async function renderRemindersSubpage(
       const sheet = openBottomSheet({
         label: '提醒铃声',
         content: [
-          el('h3', { class: 'settings-sheet-title', text: '提醒铃声' }),
           sheetBody,
           el('div', { class: 'btn-row mt-3' }, [closeBtn]),
         ],
@@ -206,7 +201,6 @@ export async function renderRemindersSubpage(
 
   const slideRow = createSettingsNavRow({
     title: '全屏防误触',
-    subtitle: '滑动解锁，防止在口袋里误关提醒',
     iconName: 'lock',
     chip: slideChip(),
     testId: 'reminder-row-slide',
@@ -225,7 +219,6 @@ export async function renderRemindersSubpage(
       const sheet = openBottomSheet({
         label: '全屏防误触',
         content: [
-          el('h3', { class: 'settings-sheet-title', text: '全屏防误触' }),
           sheetBody,
           el('div', { class: 'btn-row mt-3' }, [closeBtn]),
         ],
@@ -236,7 +229,6 @@ export async function renderRemindersSubpage(
 
   const scanRow = createSettingsNavRow({
     title: '扫码确认服药',
-    subtitle: '起身扫码解除强提醒，支持专属码或生活码',
     iconName: 'scan',
     chip: scanChip(),
     testId: 'reminder-row-scan',
@@ -255,7 +247,6 @@ export async function renderRemindersSubpage(
       const sheet = openBottomSheet({
         label: '扫码确认服药',
         content: [
-          el('h3', { class: 'settings-sheet-title', text: '扫码确认服药' }),
           sheetBody,
           el('div', { class: 'btn-row mt-3' }, [closeBtn]),
         ],
@@ -266,7 +257,6 @@ export async function renderRemindersSubpage(
 
   const testRow = createSettingsNavRow({
     title: '测试提醒',
-    subtitle: isNativeAlarm ? '验证通知、锁屏与全屏闹钟是否正常' : '发送一条测试通知或检查到点任务',
     iconName: 'bell-ring',
     chip: { text: isNativeAlarm ? '4 项' : '2 项', tone: 'muted' },
     testId: 'reminder-row-test',
@@ -279,7 +269,6 @@ export async function renderRemindersSubpage(
       const sheet = openBottomSheet({
         label: '测试提醒',
         content: [
-          el('h3', { class: 'settings-sheet-title', text: '测试提醒' }),
           renderTestReminderCard(),
           el('div', { class: 'btn-row mt-3' }, [closeBtn]),
         ],

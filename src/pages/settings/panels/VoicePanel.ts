@@ -36,25 +36,13 @@ export function buildVoiceBody(
 ): void {
   // 分药语音播报总开关
   const toggleCard = el('div', { class: 'settings-subcard' });
-  const toggleHeader = el('div', { class: 'settings-subcard-header' });
-  const toggleTitleWrap = el('div', { class: 'settings-subcard-title-wrap' }, [
-    el('span', { class: 'settings-subcard-title', text: '分药向导语音' }),
-  ]);
-  const statusBadge = el('span', {
-    class: isSortTtsEnabled() ? 'chip-pill chip-primary' : 'chip-pill',
-    text: isSortTtsEnabled() ? '已开启' : '已关闭',
-  });
-  toggleHeader.append(toggleTitleWrap, statusBadge);
-
   const toggleDesc = el('div', {
     class: 'settings-toggle-desc',
-    text: isSortTtsEnabled()
-      ? '打开分药向导或切换药品时，会自动读出药名与今天用量'
-      : '已静音，打开分药向导时仅看文字，可随时点“重听”临时听一遍',
+    text: '分药时读出药名和用量',
   });
   const toggleRow = el('label', { class: 'settings-toggle-row' });
   const toggleCopy = el('div', { class: 'settings-toggle-copy' }, [
-    el('div', { class: 'settings-toggle-title', text: '分药时自动语音播报' }),
+    el('div', { class: 'settings-toggle-title', text: '自动播报' }),
     toggleDesc,
   ]);
   const switchInput = el('input', {
@@ -65,7 +53,7 @@ export function buildVoiceBody(
   switchInput.checked = isSortTtsEnabled();
 
   toggleRow.append(toggleCopy, switchInput);
-  toggleCard.append(toggleHeader, toggleRow);
+  toggleCard.append(toggleRow);
 
   // 语速与试听卡片
   const rateCard = el('div', { class: 'settings-subcard' });
@@ -115,11 +103,6 @@ export function buildVoiceBody(
 
   const syncVoicePanelState = (enabled: boolean, rate: SortTtsRate) => {
     switchInput.checked = enabled;
-    statusBadge.className = enabled ? 'chip-pill chip-primary' : 'chip-pill';
-    statusBadge.textContent = enabled ? '已开启' : '已关闭';
-    toggleDesc.textContent = enabled
-      ? '打开分药向导或切换药品时，会自动读出药名与今天用量'
-      : '已静音，打开分药向导时仅看文字，可随时点“重听”临时听一遍';
     rateBadge.textContent = RATE_LABEL[rate];
     const segButtons = Array.from(rateControl.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
     segButtons.forEach((btn, idx) => {
