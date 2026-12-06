@@ -2,8 +2,14 @@
 
 Updated: 2026-12-06
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.9 (versionCode 101)
-Latest integration tag: v1.3.9
+Product version: 1.3.10 (versionCode 102)
+Latest integration tag: v1.3.10
+
+## Release v1.3.10 (versionCode 102, workspace/claude)
+
+- **设置页文案减法（oil-tone）**：清理「我的」首页 8 个入口及子页次级入口的冗余副标题；删掉外观、语音、助手权限、对话模型、生图、备份、缓存、诊断、保活与关于页里的重复卡片头、广告词和长段说教，已就绪保活折叠项只留标题与状态。
+- **窄屏防截断、防重叠与去套娃**：家庭同步「同步偏好设置」右侧状态收短为 `自动同步` / `手动` 并限制状态区最大宽度防左侧标题被挤截断；已配对设备去掉多层套娃外框并改为上下两行布局彻底消除 IP 与按钮重叠；恢复子页及抽屉卡片 `12px` 统一间距与内边距，清除横幅贴死按钮与多余细线。
+- **发布说明**：`docs/releases/1.3.10.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.3.9 (versionCode 101, workspace/claude)
 

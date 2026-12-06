@@ -4,9 +4,18 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-12-06
 Status: active
-Latest version: `1.3.9` (Android `versionCode: 101`, 随 `v1.3.9` 发布上线)
+Latest version: `1.3.10` (Android `versionCode: 102`, 随 `v1.3.10` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 103. 设置页文案去冗（oil-tone）与窄屏防截断/防重叠排版收口（`workspace/claude`，随 v1.3.10 / 102 发布）
+
+1. **文案减法（oil-tone）**：移除「我的」首页 8 个入口及子页次级入口（铃声、防误触、扫码确认、测试提醒、照片增强、外发授权、同步偏好、诊断记录）的全部冗余副标题；删掉各卡片内与小节标题重复的套娃头部及宣传/说教式长句（`index.ts`、`RemindersSubpage.ts`、`AiSubpage.ts`、`KeepAliveSubpage.ts`、`AboutSubpage.ts`、`AboutSection.ts`、`AppearancePanel.ts`、`VoicePanel.ts`、`AssistantPermissionPanel.ts`、`assistantPermissions.ts`、`LlmConfigPanel.ts`、`BackupPanel.ts`、`StorageCachePanel.ts`、`DiagnosticsPanel.ts`、`ReminderPanel.ts`、`alarmRingtone.ts`、`imageGenSettingsPanel.ts`、`lan/settingsPanel.ts`）。
+2. **窄屏防截断、防重叠与去套娃**（`src/ui/styles/pages/settings.css`、`src/sync/lan/settingsPanel.ts`）：
+   - 同步偏好入口右侧状态收短为 `自动同步` / `手动`，并限制 `.settings-nav-trailing` 上限为 `46%`，根治左侧标题被挤成「同步偏...」的问题；
+   - 家庭同步「已配对设备」去掉三层套娃外框，每台设备改为上下两行（上行头像+设备名+忘记，下行 IP:端口+共用/独立库存胶囊），彻底消除 IP 与按钮重叠；
+   - 恢复 `.settings-subpage` / `.settings-sheet-stack` 内卡片 `12px` 统一间距与 `14px 16px` 内边距，清除旧压平规则导致的横幅贴死按钮与多余细线。
+3. **验证**：`npm run typecheck` 0 错误；Vitest **113 文件 / 809 项**全过；新增 `e2e/viewport-overflow.spec.ts` 360px 窄屏防截断/防重叠/间距回归用例通过。
 
 ### 102. 设置页（「我的」）分层二级页与重型面板瘦身重构（`workspace/claude`，随 v1.3.9 / 101 发布）
 
