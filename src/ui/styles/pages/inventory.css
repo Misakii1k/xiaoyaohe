@@ -239,10 +239,7 @@
   color: var(--color-text);
   overflow-wrap: anywhere;
   word-break: break-word;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  /* 药名是安全信息：与药品列表一致，完整换行，不做行数截断 */
 }
 
 .inventory-card-spec {
@@ -1150,7 +1147,7 @@
 
 .inventory-main-search-wrap .inventory-search {
   inline-size: 100%;
-  min-block-size: 42px;
+  min-block-size: var(--tap, 44px);
   padding-inline-start: 40px;
   padding-inline-end: 36px;
   background: var(--color-surface);

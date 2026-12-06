@@ -2005,7 +2005,7 @@ textarea {
 .nlu-input:focus {
   outline: none;
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.20);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 22%, transparent);
 }
 .nlu-btn {
   margin-top: 12px;
@@ -2234,13 +2234,10 @@ textarea {
 /* 浅色主题下让 NLU 极光弱化一些，避免饱和度撞色 */
 .page-light .nlu-box::before { opacity: 0.32; }
 .nlu-box {
-  background: linear-gradient(
-    135deg,
-    rgba(0, 122, 255, 0.10) 0%,
-    rgba(175, 82, 222, 0.08) 100%
-  );
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-border);
 }
-.nlu-input { background: rgba(255, 255, 255, 0.88); }
+.nlu-input { background: var(--color-surface-solid); }
 
 /* ---------- 工具箱入口 ---------- */
 .tool-picker-page {

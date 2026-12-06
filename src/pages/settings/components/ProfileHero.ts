@@ -119,7 +119,7 @@ export function renderProfileHero(
     type: 'button',
     'aria-label': '修改使用人名称',
     title: '点击修改使用人名称',
-    style: 'display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;',
+    style: 'display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;text-align:left;cursor:pointer;',
   }, [nameText, icon('edit')]);
   nameBtn.onclick = () => {
     openProfileNameSheet((saved) => {

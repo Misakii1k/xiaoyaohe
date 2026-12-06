@@ -886,12 +886,12 @@ export function mountGlobalAssistant(): void {
     if (g.samples.length > 8) g.samples.shift();
   }
 
-  header.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary || panelGesture) return;
-    if (!root.classList.contains('is-open')) return;
-    // 头部按钮（更多/展开/收起）保持点击语义，不参与拖拽
-    if (e.target instanceof Element && e.target.closest('button')) return;
+  // 头部按钮上的按下先记为「待定」：位移超过阈值才升级为拖拽，没动就仍是点击。
+  // 这样按钮保住点击语义，同时头部任意位置（含按钮上）都能拖动面板。
+  let pendingHeaderDrag: { pointerId: number; startY: number } | null = null;
+  let suppressHeaderClickUntil = 0;
 
+  const beginPanelGesture = (e: PointerEvent, startY: number): void => {
     // 若弹簧动画正在进行，允许用户中途无缝抓住打断
     const wasAnimating = root.classList.contains('is-animating-panel');
     if (snapRafId) {
@@ -904,7 +904,7 @@ export function mountGlobalAssistant(): void {
       : (panel.classList.contains('is-fullscreen') ? 1 : 0);
     panelGesture = {
       pointerId: e.pointerId,
-      startY: e.clientY,
+      startY,
       startProgress,
       lastProgress: startProgress,
       moved: false,
@@ -912,9 +912,27 @@ export function mountGlobalAssistant(): void {
       samples: [{ t: performance.now(), p: startProgress }],
     };
     header.setPointerCapture(e.pointerId);
+  };
+
+  header.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || panelGesture) return;
+    if (!root.classList.contains('is-open')) return;
+    pendingHeaderDrag = null;
+    // 头部按钮（更多/展开/收起）保持点击语义：先待定，拖动超过阈值才让位给手势
+    if (e.target instanceof Element && e.target.closest('button')) {
+      pendingHeaderDrag = { pointerId: e.pointerId, startY: e.clientY };
+      return;
+    }
+    beginPanelGesture(e, e.clientY);
   });
 
   header.addEventListener('pointermove', (e) => {
+    if (pendingHeaderDrag && !panelGesture && e.pointerId === pendingHeaderDrag.pointerId) {
+      if (Math.abs(e.clientY - pendingHeaderDrag.startY) < 6) return;
+      const startY = pendingHeaderDrag.startY;
+      pendingHeaderDrag = null;
+      beginPanelGesture(e, startY);
+    }
     const g = panelGesture;
     if (!g || e.pointerId !== g.pointerId) return;
     // 支持高刷新率屏幕（90/120Hz）的合并指针事件，始终采样最新点
@@ -947,6 +965,8 @@ export function mountGlobalAssistant(): void {
     }
     panelGesture = null;
     if (!g.moved) return;
+    // 拖拽收尾后紧跟的 click 属于手势残留，吞掉避免误触头部按钮
+    suppressHeaderClickUntil = performance.now() + 350;
     if (cancelled) {
       snapToState(g.rects, g.startProgress >= 0.5, 0);
       return;
@@ -961,8 +981,21 @@ export function mountGlobalAssistant(): void {
     const target = Math.abs(velocity) > 0.55 ? velocity > 0 : g.lastProgress >= 0.5;
     snapToState(g.rects, target, velocity);
   };
-  header.addEventListener('pointerup', (e) => endPanelGesture(e));
-  header.addEventListener('pointercancel', (e) => endPanelGesture(e, true));
+  header.addEventListener('pointerup', (e) => {
+    if (pendingHeaderDrag?.pointerId === e.pointerId) pendingHeaderDrag = null;
+    endPanelGesture(e);
+  });
+  header.addEventListener('pointercancel', (e) => {
+    if (pendingHeaderDrag?.pointerId === e.pointerId) pendingHeaderDrag = null;
+    endPanelGesture(e, true);
+  });
+  // 捕获阶段吞掉手势残留的 click，按钮自身的 onclick 不会被误触发
+  header.addEventListener('click', (e) => {
+    if (performance.now() >= suppressHeaderClickUntil) return;
+    suppressHeaderClickUntil = 0;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 
   // 手势途中窗口尺寸变了（转屏/键盘），清缓存并回弹原态
   window.addEventListener('resize', () => {

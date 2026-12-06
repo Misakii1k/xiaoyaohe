@@ -98,16 +98,83 @@ export async function importBackupFileForRoute(
   }
 }
 
+export function buildBackupBody(
+  body: HTMLElement,
+  root: HTMLElement,
+  signal?: AbortSignal,
+  counts?: { meds: number; rules: number; logs: number },
+  onRerender?: (signal?: AbortSignal) => void | Promise<void | (() => void)>,
+): () => void {
+  const countSummary = counts ? `${counts.meds} 药 · ${counts.logs} 记录` : '就绪';
+  body.classList.add('settings-backup-panel-body');
+
+  const card = el('div', { class: 'settings-subcard' });
+  const cardHead = el('div', { class: 'settings-subcard-header' });
+  const titleWrap = el('div', { class: 'settings-subcard-title-wrap' });
+  titleWrap.append(el('div', { class: 'settings-subcard-title', text: '数据归档与备份' }));
+  const badge = el('span', {
+    class: 'settings-subcard-badge is-primary',
+    text: countSummary,
+  });
+  cardHead.append(titleWrap, badge);
+  card.append(cardHead);
+
+  if (counts) {
+    card.append(el('div', {
+      class: 'muted settings-backup-summary',
+      text: `${counts.meds} 种药品 · ${counts.rules} 条提醒 · ${counts.logs} 条记录`,
+    }));
+  }
+  card.append(el('div', {
+    class: 'muted settings-backup-note',
+    text: '导入只合并，不会清空本机数据。',
+  }));
+
+  const exportBtn = el('button', { class: 'btn tonal', type: 'button', text: '导出备份文件' });
+  exportBtn.onclick = async () => {
+    if (signal?.aborted) return;
+    const data = await buildBackup();
+    if (signal?.aborted) return;
+    downloadJson(data, `xiaoyaohe-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  };
+
+  const importBtn = el('button', { class: 'btn', type: 'button', text: '从备份恢复数据' });
+  const fileInput = el('input', {
+    type: 'file',
+    accept: 'application/json,.json',
+    style: 'display:none',
+  });
+  importBtn.onclick = () => {
+    if (!signal?.aborted) fileInput.click();
+  };
+  fileInput.onchange = async () => {
+    if (signal?.aborted) return;
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    await importBackupFileForRoute(root, file, signal, undefined, onRerender);
+  };
+
+  const row = el('div', { class: 'btn-row backup-actions' });
+  row.append(exportBtn, importBtn);
+  card.append(row);
+  body.append(card, fileInput);
+
+  return () => {
+    exportBtn.onclick = null;
+    importBtn.onclick = null;
+    fileInput.onchange = null;
+    fileInput.value = '';
+  };
+}
+
 export function renderBackupCard(
   root: HTMLElement,
   signal?: AbortSignal,
   counts?: { meds: number; rules: number; logs: number },
   onRerender?: (signal?: AbortSignal) => void | Promise<void | (() => void)>,
 ): SettingsRenderPart {
-  let fileInput: HTMLInputElement;
-  let exportBtn: HTMLElement;
-  let importBtn: HTMLElement;
-
+  let innerCleanup: (() => void) | null = null;
   const countSummary = counts ? `${counts.meds} 药 · ${counts.logs} 记录` : '就绪';
 
   const element = panel({
@@ -116,71 +183,15 @@ export function renderBackupCard(
     iconTone: 'teal',
     chip: { text: countSummary, tone: 'ok' },
     renderBody: (body) => {
-      body.classList.add('settings-backup-panel-body');
-
-      const card = el('div', { class: 'settings-subcard' });
-      const cardHead = el('div', { class: 'settings-subcard-header' });
-      const titleWrap = el('div', { class: 'settings-subcard-title-wrap' });
-      titleWrap.append(el('div', { class: 'settings-subcard-title', text: '数据归档与备份' }));
-      const badge = el('span', {
-        class: 'settings-subcard-badge is-primary',
-        text: countSummary,
-      });
-      cardHead.append(titleWrap, badge);
-      card.append(cardHead);
-
-      if (counts) {
-        card.append(el('div', {
-          class: 'muted settings-backup-summary',
-          text: `${counts.meds} 种药品 · ${counts.rules} 条提醒 · ${counts.logs} 条记录`,
-        }));
-      }
-      card.append(el('div', {
-        class: 'muted settings-backup-note',
-        text: '导入只合并，不会清空本机数据。',
-      }));
-
-      exportBtn = el('button', { class: 'btn tonal', type: 'button', text: '导出备份文件' });
-      exportBtn.onclick = async () => {
-        if (signal?.aborted) return;
-        const data = await buildBackup();
-        if (signal?.aborted) return;
-        downloadJson(data, `xiaoyaohe-backup-${new Date().toISOString().slice(0, 10)}.json`);
-      };
-
-      importBtn = el('button', { class: 'btn', type: 'button', text: '从备份恢复数据' });
-      fileInput = el('input', {
-        type: 'file',
-        accept: 'application/json,.json',
-        style: 'display:none',
-      });
-      importBtn.onclick = () => {
-        if (!signal?.aborted) fileInput.click();
-      };
-      fileInput.onchange = async () => {
-        if (signal?.aborted) return;
-        const file = fileInput.files?.[0];
-        fileInput.value = '';
-        if (!file) return;
-        await importBackupFileForRoute(root, file, signal, undefined, onRerender);
-      };
-
-      const row = el('div', { class: 'btn-row backup-actions' });
-      row.append(exportBtn, importBtn);
-      card.append(row);
-      body.append(card, fileInput);
+      innerCleanup = buildBackupBody(body, root, signal, counts, onRerender);
     },
   });
 
   return {
     element,
     cleanup: () => {
-      if (exportBtn) exportBtn.onclick = null;
-      if (importBtn) importBtn.onclick = null;
-      if (fileInput) {
-        fileInput.onchange = null;
-        fileInput.value = '';
-      }
+      innerCleanup?.();
+      innerCleanup = null;
     },
   };
 }

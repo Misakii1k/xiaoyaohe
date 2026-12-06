@@ -36,12 +36,13 @@ describe('settings information architecture contracts', () => {
 
   it('uses App-only local-network family sync with plain-language guidance', () => {
     const settings = readFileSync(join(root, 'src/pages/settings/index.ts'), 'utf8') +
+      readFileSync(join(root, 'src/pages/settings/subpages/SyncSubpage.ts'), 'utf8') +
       readFileSync(join(root, 'src/pages/settings/panels/ReminderPanel.ts'), 'utf8');
     const lanPanel = readFileSync(join(root, 'src/sync/lan/settingsPanel.ts'), 'utf8');
 
-    expect(settings).toContain("import { renderLanSyncSettingsPanel } from '../../sync/lan/settingsPanel';");
-    expect(settings).toContain('const lanSyncPanel = renderLanSyncSettingsPanel(signal);');
-    expect(settings).toContain('lanSyncPanel.cleanup();');
+    expect(settings).toContain("import { renderLanSyncSettingsPanel } from '../../../sync/lan/settingsPanel';");
+    expect(settings).toContain("renderLanSyncSettingsPanel(signal, { layout: 'subpage' })");
+    expect(settings).toContain('lanSyncPart.cleanup();');
     expect(lanPanel).toContain("text: '家庭同步'");
     expect(lanPanel).toContain('两台手机连着同一个 Wi-Fi 时，可以直接互相传。');
     expect(lanPanel).toContain("actionButton('send', '显示连接码')");
@@ -196,54 +197,60 @@ describe('settings information architecture contracts', () => {
     expect(styles).toContain('.keepalive-oem-step');
   });
 
-  it('unifies settings icons, hides header status chips, and aligns 4-char panel titles', () => {
+  it('organizes settings into frequency-ordered layered groups with compact status summaries', () => {
     const styles = readFileSync(join(root, 'src/ui/styles/pages/settings.css'), 'utf8');
     const settingsIndex = readFileSync(join(root, 'src/pages/settings/index.ts'), 'utf8');
-    const primitives = readFileSync(join(root, 'src/pages/settings/components/panelPrimitives.ts'), 'utf8');
-    const lanPanel = readFileSync(join(root, 'src/sync/lan/settingsPanel.ts'), 'utf8');
-    const imgPanel = readFileSync(join(root, 'src/ui/imageGenSettingsPanel.ts'), 'utf8');
-    const panelsBundle = [
-      readFileSync(join(root, 'src/pages/settings/panels/ReminderPanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/AppearancePanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/VoicePanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/KeepAlivePanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/BackupPanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/StorageCachePanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/AppUpdatePanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/LlmConfigPanel.ts'), 'utf8'),
-      readFileSync(join(root, 'src/pages/settings/panels/DiagnosticsPanel.ts'), 'utf8'),
-      lanPanel,
-      imgPanel,
-    ].join('\n');
+    const subpagePrimitives = readFileSync(join(root, 'src/pages/settings/components/subpagePrimitives.ts'), 'utf8');
+    const remindersSubpage = readFileSync(join(root, 'src/pages/settings/subpages/RemindersSubpage.ts'), 'utf8');
+    const aiSubpage = readFileSync(join(root, 'src/pages/settings/subpages/AiSubpage.ts'), 'utf8');
+    const keepAliveSubpage = readFileSync(join(root, 'src/pages/settings/subpages/KeepAliveSubpage.ts'), 'utf8');
 
-    // 1. 统一品牌青绿浅底图标，且不再在列表头展示五花八门的状态小胶囊
-    expect(styles).toContain('.settings-page .panel-head .panel-chip {\n  display: none;\n}');
-    expect(styles).toContain('.settings-about-tile.tone-blue .settings-about-tile-icon {\n  background: var(--color-primary-soft);\n  color: var(--color-primary);\n}');
-    expect(primitives).toContain("chip.hidden = true;");
-    expect(lanPanel).toContain("chip.hidden = true;");
-    expect(imgPanel).toContain("chip.hidden = true;");
+    // 1. 统一品牌青绿浅底图标，状态摘要禁止折行，严禁使用液态玻璃模糊
+    expect(styles).toContain('.settings-nav-row');
+    expect(styles).toContain('.settings-nav-status');
+    expect(styles).toContain('white-space: nowrap;\n  flex-shrink: 0;\n  min-width: max-content;');
+    expect(styles).toContain('.settings-nav-card');
+    expect(styles).toContain('backdrop-filter: none;');
 
-    // 2. 分组名与所有设置面板标题字数齐整
-    for (const groupTitle of ['提醒与外观', '数据与更新', '助手与诊断']) {
-      expect(settingsIndex).toContain(groupTitle);
+    // 2. 首页按使用频率分为 3 组共 8 个二级入口（常用优先，低频系统与关于在底部）
+    const groupOrder = ['常用设置', '数据与同步', '系统与维护'];
+    let lastGroupPos = -1;
+    for (const groupTitle of groupOrder) {
+      const pos = settingsIndex.indexOf(`'${groupTitle}'`);
+      expect(pos).toBeGreaterThan(lastGroupPos);
+      lastGroupPos = pos;
     }
-    for (const title of [
-      '系统通知',
-      '时段设置',
-      '界面外观',
-      '语音播报',
-      '后台保活',
+
+    const entryOrder = [
+      '时段与提醒',
+      '外观与播报',
+      'AI 助手',
+      '备份与存储',
       '家庭同步',
-      '数据备份',
-      '存储缓存',
+      '权限与后台保活',
       '应用更新',
-      '对话模型',
-      '生图模型',
-      '外发授权',
-      '诊断记录',
-    ]) {
-      expect(title.length).toBe(4);
-      expect(panelsBundle).toContain(`'${title}'`);
+      '关于与诊断',
+    ];
+    let lastEntryPos = -1;
+    for (const title of entryOrder) {
+      const pos = settingsIndex.indexOf(`title: '${title}'`);
+      expect(pos).toBeGreaterThan(lastEntryPos);
+      lastEntryPos = pos;
     }
+
+    // 3. 关于小药盒不再平铺在设置首页，已收拢到「关于与诊断」二级页
+    expect(settingsIndex).not.toContain('renderAboutSection()');
+
+    // 4. 重型子页已完成二次分层瘦身
+    expect(subpagePrimitives).toContain('export function renderSettingsSubpage');
+    expect(remindersSubpage).toContain("navigate('/settings/keep-alive')");
+    expect(remindersSubpage).toContain("title: '提醒铃声'");
+    expect(remindersSubpage).toContain("title: '全屏防误触'");
+    expect(remindersSubpage).toContain("title: '扫码确认服药'");
+    expect(remindersSubpage).toContain("title: '测试提醒'");
+    expect(aiSubpage).toContain("navigate('/settings/ai/image-gen')");
+    expect(aiSubpage).toContain("title: 'AI 外发授权'");
+    expect(keepAliveSubpage).toContain('已就绪保护');
+    expect(keepAliveSubpage).toContain('openKeepAliveGuideModal');
   });
 });

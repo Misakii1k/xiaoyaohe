@@ -114,10 +114,11 @@ test.describe('关怀大字模式与分药播报交互回归', () => {
 
         await seedVisualFixtures(page);
 
-        // 1. 进入设置页，开启关怀大字模式 & 检查语音播报面板控件
+        // 1. 进入设置页 -> 外观与播报二级页，开启关怀大字模式 & 检查语音播报控件同页直出
         await page.goto('/#/settings');
         await page.waitForTimeout(600);
-        await page.getByRole('button', { name: /外观/ }).click();
+        await page.getByRole('button', { name: /外观与播报/ }).click();
+        await expect(page).toHaveURL(/#\/settings\/appearance$/);
         const careSwitch = page.getByRole('switch', { name: '开启关怀大字模式' });
         await expect(careSwitch).toBeVisible();
         await careSwitch.click();
@@ -126,7 +127,6 @@ test.describe('关怀大字模式与分药播报交互回归', () => {
           page.evaluate(() => document.documentElement.dataset.care),
         ).toBe('on');
 
-        await page.getByRole('button', { name: /语音播报/ }).click();
         await expect(page.getByRole('switch', { name: '分药时自动语音播报' })).toBeVisible();
         await expect(page.getByRole('button', { name: '试听示例' })).toBeVisible();
 

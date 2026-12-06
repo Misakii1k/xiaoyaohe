@@ -223,6 +223,314 @@ export function renderAlarmRingtoneCard(onRingtoneChanged: () => void): HTMLElem
   return card;
 }
 
+/** 复用卡片：测试提醒（2x2 网格） */
+export function renderTestReminderCard(): HTMLElement {
+  const testCard = el('div', { class: 'settings-subcard' });
+  const testHeader = el('div', { class: 'settings-subcard-header' });
+  const testTitleWrap = el('div', { class: 'settings-subcard-title-wrap' }, [
+    el('span', { class: 'settings-subcard-title', text: '测试提醒' }),
+  ]);
+  testHeader.append(testTitleWrap);
+
+  const isNativeAlarm = isNativeReminderPlatform() && nativeMedicationAlarmAvailable();
+  const row = el('div', { class: isNativeAlarm ? 'settings-test-grid' : 'btn-row mt-3' });
+  const testBtn = el('button', { class: 'btn tonal', html: '测试通知' });
+  testBtn.onclick = async () => {
+    const ok = await showNotification('测试提醒', {
+      body: '看到这条说明当前通知通道可用',
+      tag: 'medbox-test',
+    });
+    toast(ok ? '已发送测试通知' : '发送失败');
+  };
+  const tickBtn = el('button', { class: 'btn tonal', html: '检查到点' });
+  tickBtn.onclick = async () => {
+    await runReminderOnce();
+    toast('已扫描一次到点任务');
+  };
+  row.append(testBtn, tickBtn);
+  if (isNativeAlarm) {
+    const strongTest = el('button', { class: 'btn tonal', html: '锁屏提醒' });
+    strongTest.onclick = async () => {
+      try {
+        await fireNativeMedicationAlarmNow('strong', { forceScanVerify: false });
+        toast('已触发强提醒（如未弹出全屏页，请看通知栏/锁屏）');
+      } catch {
+        toast('触发失败');
+      }
+    };
+    const fullTest = el('button', { class: 'btn tonal', html: '全屏提醒' });
+    fullTest.onclick = async () => {
+      try {
+        await fireNativeMedicationAlarmNow('strong', { forceScanVerify: false });
+        toast('已触发全屏提醒');
+      } catch {
+        toast('触发失败，请先允许全屏权限');
+      }
+    };
+    row.append(strongTest, fullTest);
+  }
+  testCard.append(testHeader, row);
+  return testCard;
+}
+
+/** 复用卡片：全屏防误触（滑动解锁） */
+export function renderSlideUnlockCard(onChanged: () => void): HTMLElement {
+  const isNativeAlarm = isNativeReminderPlatform() && nativeMedicationAlarmAvailable();
+  const slideUnlockEnabled = isAlarmSlideUnlockEnabled();
+  const slideRow = el('label', { class: 'settings-toggle-row' });
+  const slideCopy = el('div', { class: 'settings-toggle-copy' });
+
+  const slideTitleRow = el('div', {
+    class: 'settings-toggle-title',
+    style: 'display: flex; align-items: center; gap: 8px; flex-wrap: wrap;',
+  });
+  slideTitleRow.append(el('span', { text: '滑动解锁' }));
+  if (!isNativeAlarm) {
+    slideTitleRow.append(
+      el('span', {
+        class: 'settings-subcard-badge',
+        text: '仅 Android App 生效',
+      }),
+    );
+  }
+
+  slideCopy.append(
+    slideTitleRow,
+    el('div', { class: 'settings-toggle-desc', text: '防止在口袋里误触关掉提醒' }),
+  );
+  const slideToggle = el('input', {
+    type: 'checkbox',
+    role: 'switch',
+    'aria-label': '全屏提醒滑动解锁',
+  });
+  slideToggle.checked = slideUnlockEnabled;
+  slideToggle.onchange = async () => {
+    setAlarmSlideUnlockEnabled(slideToggle.checked);
+    toast(slideToggle.checked ? '已开启全屏滑动解锁防误触' : '已关闭滑动解锁，到点直接显示按钮');
+    await rescheduleMedicationReminders().catch(() => {});
+    onChanged();
+  };
+  slideRow.append(slideCopy, slideToggle);
+
+  const slideCard = el('div', { class: 'settings-scan-card mt-2' });
+  const slideHeader = el('div', { class: 'settings-subcard-header' });
+  slideHeader.append(
+    el('div', { class: 'settings-subcard-title-wrap' }, [
+      el('span', { class: 'settings-subcard-title', text: '全屏防误触' }),
+    ]),
+    el('span', {
+      class: `settings-subcard-badge ${slideUnlockEnabled ? 'is-primary' : ''}`,
+      text: slideUnlockEnabled ? '已开启' : '未开启',
+    }),
+  );
+  slideCard.append(slideHeader);
+
+  const needsApkUpgrade = isNativeAlarm && LOCAL_APP_VERSION_CODE > 0 && LOCAL_APP_VERSION_CODE < 56;
+  if (needsApkUpgrade) {
+    slideCard.append(
+      el('div', { class: 'banner warn' }, [
+        el('span', { text: '需在「应用更新」里安装一次完整包才能生效。' }),
+      ]),
+    );
+  }
+
+  const slideCardGrid = el('div', { class: 'settings-scan-grid' });
+  const testSlideBtn = el('button', {
+    class: 'btn tonal',
+    text: '试一下',
+  });
+  testSlideBtn.onclick = async () => {
+    if (!isNativeAlarm) {
+      toast('全屏闹钟滑动解锁需在 Android App 中体验');
+      return;
+    }
+    if (needsApkUpgrade) {
+      toast('当前底层安装包版本未包含滑动解锁，请前往「应用更新」安装完整包');
+      return;
+    }
+    try {
+      await fireNativeMedicationAlarmNow('strong', { forceScanVerify: false, slideUnlock: true });
+      toast('已触发全屏提醒，请体验向右滑动解锁');
+    } catch {
+      toast('触发失败，请先允许全屏权限');
+    }
+  };
+  slideCardGrid.append(testSlideBtn);
+  slideCard.append(slideRow, slideCardGrid);
+  return slideCard;
+}
+
+/** 复用卡片：扫码确认服药 */
+export function renderScanVerifyCard(onChanged: () => void): HTMLElement {
+  const isNativeAlarm = isNativeReminderPlatform() && nativeMedicationAlarmAvailable();
+  const scanPref = getAlarmScanVerifyPreference();
+  const scanRow = el('label', { class: 'settings-toggle-row' });
+  const scanCopy = el('div', { class: 'settings-toggle-copy' });
+  const isCustom = scanPref.mode === 'custom';
+
+  const titleRow = el('div', {
+    class: 'settings-toggle-title',
+    style: 'display: flex; align-items: center; gap: 8px; flex-wrap: wrap;',
+  });
+  titleRow.append(el('span', { text: '扫码关闭提醒' }));
+  if (!isNativeAlarm) {
+    titleRow.append(
+      el('span', {
+        class: 'settings-subcard-badge',
+        text: '仅 Android App 生效',
+      }),
+    );
+  }
+
+  const descText = isCustom
+    ? formatCustomScanCodeSummary(scanPref.customLabel, scanPref.token)
+    : '起身扫码才能关掉，防止睡迷糊随手关';
+
+  scanCopy.append(
+    titleRow,
+    el('div', { class: 'settings-toggle-desc', text: descText }),
+  );
+  const scanToggle = el('input', {
+    type: 'checkbox',
+    role: 'switch',
+    'aria-label': '扫码解除强制提醒',
+  });
+  scanToggle.checked = scanPref.enabled;
+  scanToggle.onchange = async () => {
+    if (scanToggle.checked) {
+      if (scanPref.mode === 'custom' && scanPref.token) {
+        enableAlarmScanVerify('custom');
+        toast('已开启扫码验证（已绑定生活码）');
+        await rescheduleMedicationReminders().catch(() => {});
+        if (isNativeAlarm) {
+          void Promise.all([
+            checkAccessibilityGuardEnabled().catch(() => false),
+            isIgnoringBatteryOptimizations().catch(() => false),
+          ]).then(([accEnabled, ignoring]) => {
+            if (!accEnabled || !ignoring) {
+              openKeepAlivePromptSheet(onChanged, { accEnabled, ignoring });
+            }
+          });
+        }
+      } else {
+        enableAlarmScanVerify('generated');
+        toast('已开启，请查看专属二维码或扫描已有码绑定');
+        openUnlockQrSheet(onChanged, true);
+      }
+    } else {
+      disableAlarmScanVerify();
+      toast('已关闭扫码验证');
+      await rescheduleMedicationReminders().catch(() => {});
+    }
+    onChanged();
+  };
+  scanRow.append(scanCopy, scanToggle);
+
+  const scanCard = el('div', { class: 'settings-scan-card mt-2' });
+  const scanHeader = el('div', { class: 'settings-subcard-header' });
+  scanHeader.append(
+    el('div', { class: 'settings-subcard-title-wrap' }, [
+      el('span', { class: 'settings-subcard-title', text: '扫码确认服药' }),
+    ]),
+    el('span', {
+      class: `settings-subcard-badge ${scanPref.enabled ? 'is-primary' : ''}`,
+      text: scanPref.enabled ? '已开启' : '未开启',
+    }),
+  );
+  scanCard.append(scanHeader, scanRow);
+
+  const qrGrid = el('div', { class: 'settings-scan-grid mt-2' });
+  const testUnlockBtn = el('button', { class: 'btn tonal', html: '试验扫码解锁' });
+  testUnlockBtn.onclick = async () => {
+    if (!isNativeAlarm) {
+      toast('全屏闹钟扫码解锁需在 Android App 中体验');
+      return;
+    }
+    if (!scanPref.enabled) {
+      toast('请先开启上方「扫码解除强制提醒」开关');
+      return;
+    }
+    try {
+      await fireNativeMedicationAlarmNow('strong', { forceScanVerify: true });
+      toast('已触发全屏提醒，请体验扫码解锁');
+    } catch {
+      toast('触发失败，请先允许全屏权限');
+    }
+  };
+
+  if (isCustom) {
+    const rebindBtn = el('button', { class: 'btn tonal', html: '重新扫码绑定' });
+    rebindBtn.onclick = () => openBindCustomCodeSheet(onChanged);
+    const switchQrBtn = el('button', { class: 'btn tonal', html: '切换为专属二维码' });
+    switchQrBtn.onclick = () => {
+      openUnlockQrSheet(onChanged, true);
+      toast('已切换为专属二维码并开启');
+    };
+    qrGrid.append(rebindBtn, switchQrBtn, testUnlockBtn);
+  } else {
+    const showQrBtn = el('button', { class: 'btn tonal', html: '查看专属二维码' });
+    showQrBtn.onclick = () => openUnlockQrSheet(onChanged, scanPref.enabled);
+    const bindCustomBtn = el('button', { class: 'btn tonal', html: '扫描生活中的码绑定' });
+    bindCustomBtn.onclick = () => openBindCustomCodeSheet(onChanged);
+    qrGrid.append(showQrBtn, bindCustomBtn, testUnlockBtn);
+  }
+  scanCard.append(qrGrid);
+  return scanCard;
+}
+
+/** 汇总检测是否存在缺失的关键提醒权限（供时段与提醒顶部按需提示条及首页状态共用） */
+export async function checkReminderPermissionSummary(): Promise<{
+  isNative: boolean;
+  notificationsSupported: boolean;
+  notificationPerm: NotificationPermission;
+  exactAlarm: ReturnType<typeof getExactAlarmCapability>;
+  fullScreen: ReturnType<typeof getFullScreenAlarmCapability>;
+  overlay: ReturnType<typeof getOverlayAlarmCapability>;
+  ignoringBattery: boolean;
+  accessibilityEnabled: boolean;
+  missingCount: number;
+  hasCriticalMissing: boolean;
+}> {
+  const native = isNativeReminderPlatform();
+  const isNativeAlarm = native && nativeMedicationAlarmAvailable();
+  const supported = notificationsSupported();
+  const notificationPerm = supported ? getPermission() : 'denied';
+  const exactAlarm = native ? getExactAlarmCapability() : 'granted';
+  const fullScreen = native ? getFullScreenAlarmCapability() : 'granted';
+  const overlay = native ? getOverlayAlarmCapability() : 'granted';
+  const [ignoringBattery, accessibilityEnabled] = await Promise.all([
+    native ? isIgnoringBatteryOptimizations().catch(() => false) : Promise.resolve(true),
+    isNativeAlarm ? checkAccessibilityGuardEnabled().catch(() => false) : Promise.resolve(true),
+  ]);
+
+  let missingCount = 0;
+  if (supported && notificationPerm !== 'granted') missingCount += 1;
+  if (native) {
+    if (exactAlarm !== 'granted') missingCount += 1;
+    if (fullScreen === 'denied') missingCount += 1;
+    if (overlay === 'denied') missingCount += 1;
+    if (!ignoringBattery) missingCount += 1;
+    if (isNativeAlarm && !accessibilityEnabled) missingCount += 1;
+  }
+
+  const hasCriticalMissing =
+    (supported && notificationPerm !== 'granted') ||
+    (native && (exactAlarm !== 'granted' || fullScreen === 'denied' || overlay === 'denied' || !ignoringBattery));
+
+  return {
+    isNative: native,
+    notificationsSupported: supported,
+    notificationPerm,
+    exactAlarm,
+    fullScreen,
+    overlay,
+    ignoringBattery,
+    accessibilityEnabled,
+    missingCount,
+    hasCriticalMissing,
+  };
+}
+
 export function buildReminderBody(body: HTMLElement, rerender: () => void): void {
   const native = isNativeReminderPlatform();
   if (!notificationsSupported()) {
@@ -332,52 +640,7 @@ export function buildReminderBody(body: HTMLElement, rerender: () => void): void
   body.append(basicCard);
 
   if (perm === 'granted') {
-    const testCard = el('div', { class: 'settings-subcard' });
-    const testHeader = el('div', { class: 'settings-subcard-header' });
-    const testTitleWrap = el('div', { class: 'settings-subcard-title-wrap' }, [
-      el('span', { class: 'settings-subcard-title', text: '测试提醒' }),
-    ]);
-    testHeader.append(testTitleWrap);
-
-    const isNativeAlarm = isNativeReminderPlatform() && nativeMedicationAlarmAvailable();
-    const row = el('div', { class: isNativeAlarm ? 'settings-test-grid' : 'btn-row mt-3' });
-    const testBtn = el('button', { class: 'btn tonal', html: '测试通知' });
-    testBtn.onclick = async () => {
-      const ok = await showNotification('测试提醒', {
-        body: '看到这条说明当前通知通道可用',
-        tag: 'medbox-test',
-      });
-      toast(ok ? '已发送测试通知' : '发送失败');
-    };
-    const tickBtn = el('button', { class: 'btn tonal', html: '检查到点' });
-    tickBtn.onclick = async () => {
-      await runReminderOnce();
-      toast('已扫描一次到点任务');
-    };
-    row.append(testBtn, tickBtn);
-    if (isNativeAlarm) {
-      const strongTest = el('button', { class: 'btn tonal', html: '锁屏提醒' });
-      strongTest.onclick = async () => {
-        try {
-          await fireNativeMedicationAlarmNow('strong', { forceScanVerify: false });
-          toast('已触发强提醒（如未弹出全屏页，请看通知栏/锁屏）');
-        } catch {
-          toast('触发失败');
-        }
-      };
-      const fullTest = el('button', { class: 'btn tonal', html: '全屏提醒' });
-      fullTest.onclick = async () => {
-        try {
-          await fireNativeMedicationAlarmNow('strong', { forceScanVerify: false });
-          toast('已触发全屏提醒');
-        } catch {
-          toast('触发失败，请先允许全屏权限');
-        }
-      };
-      row.append(strongTest, fullTest);
-    }
-    testCard.append(testHeader, row);
-    body.append(testCard);
+    body.append(renderTestReminderCard());
   }
 
   if (perm === 'granted' && isNativeReminderPlatform()) {
@@ -486,207 +749,10 @@ export function buildReminderBody(body: HTMLElement, rerender: () => void): void
 
   // ── 全屏提醒滑动解锁（防误触设置）──
   const isNativeAlarm = isNativeReminderPlatform() && nativeMedicationAlarmAvailable();
-  const slideUnlockEnabled = isAlarmSlideUnlockEnabled();
-  const slideRow = el('label', { class: 'settings-toggle-row' });
-  const slideCopy = el('div', { class: 'settings-toggle-copy' });
-
-  const slideTitleRow = el('div', {
-    class: 'settings-toggle-title',
-    style: 'display: flex; align-items: center; gap: 8px; flex-wrap: wrap;',
-  });
-  slideTitleRow.append(el('span', { text: '滑动解锁' }));
-  if (!isNativeAlarm) {
-    slideTitleRow.append(
-      el('span', {
-        class: 'settings-subcard-badge',
-        text: '仅 Android App 生效',
-      }),
-    );
-  }
-
-  const slideDescText = '防止在口袋里误触关掉提醒';
-
-  slideCopy.append(
-    slideTitleRow,
-    el('div', { class: 'settings-toggle-desc', text: slideDescText }),
-  );
-  const slideToggle = el('input', {
-    type: 'checkbox',
-    role: 'switch',
-    'aria-label': '全屏提醒滑动解锁',
-  });
-  slideToggle.checked = slideUnlockEnabled;
-  slideToggle.onchange = async () => {
-    setAlarmSlideUnlockEnabled(slideToggle.checked);
-    toast(slideToggle.checked ? '已开启全屏滑动解锁防误触' : '已关闭滑动解锁，到点直接显示按钮');
-    await rescheduleMedicationReminders().catch(() => {});
-    rerender();
-  };
-  slideRow.append(slideCopy, slideToggle);
-
-  // 滑动解锁：开关行 + 一个测试按钮
-  const slideCard = el('div', { class: 'settings-scan-card mt-2' });
-  const slideHeader = el('div', { class: 'settings-subcard-header' });
-  slideHeader.append(
-    el('div', { class: 'settings-subcard-title-wrap' }, [
-      el('span', { class: 'settings-subcard-title', text: '全屏防误触' }),
-    ]),
-    el('span', {
-      class: `settings-subcard-badge ${slideUnlockEnabled ? 'is-primary' : ''}`,
-      text: slideUnlockEnabled ? '已开启' : '未开启',
-    }),
-  );
-  slideCard.append(slideHeader);
-
-  const needsApkUpgrade = isNativeAlarm && LOCAL_APP_VERSION_CODE > 0 && LOCAL_APP_VERSION_CODE < 56;
-  if (needsApkUpgrade) {
-    const upgradeNotice = el('div', { class: 'banner warn' }, [
-      el('span', { text: '需在「应用更新」里安装一次完整包才能生效。' }),
-    ]);
-    slideCard.append(upgradeNotice);
-  }
-
-  const slideCardGrid = el('div', { class: 'settings-scan-grid' });
-  const testSlideBtn = el('button', {
-    class: 'btn tonal',
-    text: '试一下',
-  });
-  testSlideBtn.onclick = async () => {
-    if (!isNativeAlarm) {
-      toast('全屏闹钟滑动解锁需在 Android App 中体验');
-      return;
-    }
-    if (needsApkUpgrade) {
-      toast('当前底层安装包版本未包含滑动解锁，请前往「应用更新」安装完整包');
-      return;
-    }
-    try {
-      await fireNativeMedicationAlarmNow('strong', { forceScanVerify: false, slideUnlock: true });
-      toast('已触发全屏提醒，请体验向右滑动解锁');
-    } catch {
-      toast('触发失败，请先允许全屏权限');
-    }
-  };
-  slideCardGrid.append(testSlideBtn);
-  slideCard.append(slideRow, slideCardGrid);
-  body.append(slideCard);
+  body.append(renderSlideUnlockCard(rerender));
 
   // ── 扫码解除强制提醒（全屏响铃仅 Android 原生生效，配置与绑定全局常驻）──
-  const scanPref = getAlarmScanVerifyPreference();
-  const scanRow = el('label', { class: 'settings-toggle-row' });
-  const scanCopy = el('div', { class: 'settings-toggle-copy' });
-  const isCustom = scanPref.mode === 'custom';
-
-  const titleRow = el('div', {
-    class: 'settings-toggle-title',
-    style: 'display: flex; align-items: center; gap: 8px; flex-wrap: wrap;',
-  });
-  titleRow.append(el('span', { text: '扫码关闭提醒' }));
-  if (!isNativeAlarm) {
-    titleRow.append(
-      el('span', {
-        class: 'settings-subcard-badge',
-        text: '仅 Android App 生效',
-      }),
-    );
-  }
-
-  // 副标题只说「扫什么」；开关本身已表示开 / 关
-  const descText = isCustom
-    ? formatCustomScanCodeSummary(scanPref.customLabel, scanPref.token)
-    : '起身扫码才能关掉，防止睡迷糊随手关';
-
-  scanCopy.append(
-    titleRow,
-    el('div', { class: 'settings-toggle-desc', text: descText }),
-  );
-  const scanToggle = el('input', {
-    type: 'checkbox',
-    role: 'switch',
-    'aria-label': '扫码解除强制提醒',
-  });
-  scanToggle.onchange = async () => {
-    if (scanToggle.checked) {
-      if (scanPref.mode === 'custom' && scanPref.token) {
-        enableAlarmScanVerify('custom');
-        toast('已开启扫码验证（已绑定生活码）');
-        await rescheduleMedicationReminders().catch(() => {});
-        if (isNativeAlarm) {
-          void Promise.all([
-            checkAccessibilityGuardEnabled().catch(() => false),
-            isIgnoringBatteryOptimizations().catch(() => false),
-          ]).then(([accEnabled, ignoring]) => {
-            if (!accEnabled || !ignoring) {
-              openKeepAlivePromptSheet(rerender, { accEnabled, ignoring });
-            }
-          });
-        }
-      } else {
-        enableAlarmScanVerify('generated');
-        toast('已开启，请查看专属二维码或扫描已有码绑定');
-        openUnlockQrSheet(rerender, true);
-      }
-    } else {
-      disableAlarmScanVerify();
-      toast('已关闭扫码验证');
-      await rescheduleMedicationReminders().catch(() => {});
-    }
-    rerender();
-  };
-  scanRow.append(scanCopy, scanToggle);
-
-  // ── 绑定操作按钮常驻（无论开关开闭均可见）──
-  const scanCard = el('div', { class: 'settings-scan-card mt-2' });
-  const scanHeader = el('div', { class: 'settings-subcard-header' });
-  scanHeader.append(
-    el('div', { class: 'settings-subcard-title-wrap' }, [
-      el('span', { class: 'settings-subcard-title', text: '扫码确认服药' }),
-    ]),
-    el('span', {
-      class: `settings-subcard-badge ${scanPref.enabled ? 'is-primary' : ''}`,
-      text: scanPref.enabled ? '已开启' : '未开启',
-    }),
-  );
-  scanCard.append(scanHeader, scanRow);
-
-  // 操作按钮网格（双列排列，保证移动端自适应舒展）
-  const qrGrid = el('div', { class: 'settings-scan-grid mt-2' });
-  const testUnlockBtn = el('button', { class: 'btn tonal', html: '试验扫码解锁' });
-  testUnlockBtn.onclick = async () => {
-    if (!isNativeAlarm) {
-      toast('全屏闹钟扫码解锁需在 Android App 中体验');
-      return;
-    }
-    if (!scanPref.enabled) {
-      toast('请先开启上方「扫码解除强制提醒」开关');
-      return;
-    }
-    try {
-      await fireNativeMedicationAlarmNow('strong', { forceScanVerify: true });
-      toast('已触发全屏提醒，请体验扫码解锁');
-    } catch {
-      toast('触发失败，请先允许全屏权限');
-    }
-  };
-
-  if (isCustom) {
-    const rebindBtn = el('button', { class: 'btn tonal', html: '重新扫码绑定' });
-    rebindBtn.onclick = () => openBindCustomCodeSheet(rerender);
-    const switchQrBtn = el('button', { class: 'btn tonal', html: '切换为专属二维码' });
-    switchQrBtn.onclick = () => {
-      openUnlockQrSheet(rerender, true);
-      toast('已切换为专属二维码并开启');
-    };
-    qrGrid.append(rebindBtn, switchQrBtn, testUnlockBtn);
-  } else {
-    const showQrBtn = el('button', { class: 'btn tonal', html: '查看专属二维码' });
-    showQrBtn.onclick = () => openUnlockQrSheet(rerender, scanPref.enabled);
-    const bindCustomBtn = el('button', { class: 'btn tonal', html: '扫描生活中的码绑定' });
-    bindCustomBtn.onclick = () => openBindCustomCodeSheet(rerender);
-    qrGrid.append(showQrBtn, bindCustomBtn, testUnlockBtn);
-  }
-  scanCard.append(qrGrid);
-  body.append(scanCard);
+  body.append(renderScanVerifyCard(rerender));
 
   if (isNativeAlarm) {
     const accCard = el('div', { class: 'settings-subcard' });

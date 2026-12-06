@@ -190,7 +190,15 @@ function handleSystemBack(event: Event): void {
     event.preventDefault();
     return;
   }
-  const fallback = path === '/history' ? '/settings' : path.startsWith('/meds/') ? '/meds' : defaultPath;
+  const fallback = path === '/history'
+    ? '/settings'
+    : path === '/settings/ai/image-gen'
+      ? '/settings/ai'
+      : path.startsWith('/settings/')
+        ? '/settings'
+        : path.startsWith('/meds/')
+          ? '/meds'
+          : defaultPath;
   if (goBack(fallback)) event.preventDefault();
 }
 

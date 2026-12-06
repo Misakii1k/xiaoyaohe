@@ -36,6 +36,60 @@ export const appModules: readonly AppModule[] = [
           runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
             page.renderSettingsPage(root, context.signal)),
       },
+      {
+        path: '/settings/reminders',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('reminders', root, context.signal)),
+      },
+      {
+        path: '/settings/appearance',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('appearance', root, context.signal)),
+      },
+      {
+        path: '/settings/ai',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('ai', root, context.signal)),
+      },
+      {
+        path: '/settings/ai/image-gen',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('ai-image-gen', root, context.signal)),
+      },
+      {
+        path: '/settings/storage',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('storage', root, context.signal)),
+      },
+      {
+        path: '/settings/sync',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('sync', root, context.signal)),
+      },
+      {
+        path: '/settings/keep-alive',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('keep-alive', root, context.signal)),
+      },
+      {
+        path: '/settings/update',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('update', root, context.signal)),
+      },
+      {
+        path: '/settings/about',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>
+            page.renderSettingsSubpageRoute('about', root, context.signal)),
+      },
     ],
     navItem: { label: '设置', icon: 'gear', href: '/settings', order: 5 },
   },

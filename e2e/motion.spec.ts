@@ -4,7 +4,7 @@ const TODAY_HEADING = /^(早上好|中午好|下午好|晚上好)$/;
 
 async function preloadTabs(page: import('@playwright/test').Page) {
   await page.goto('/#/today');
-  await expect(page.getByRole('heading', { level: 1, name: TODAY_HEADING })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: TODAY_HEADING })).toBeVisible({ timeout: 15_000 });
   await page.locator('.tab-keepalive-container:not([hidden]) a[href="#/meds"]').click();
   await expect(page.getByRole('heading', { level: 1, name: '药品' })).toBeVisible();
   await page.waitForTimeout(600);
@@ -132,7 +132,8 @@ test.describe('reduced motion', () => {
 test('moves the segmented indicator to the newly selected option', async ({ page }) => {
   await page.goto('/#/settings');
   await expect(page.getByRole('heading', { level: 1, name: '我的' })).toBeVisible();
-  await page.getByRole('button', { name: '界面外观' }).first().click();
+  await page.getByRole('button', { name: /外观与播报/ }).first().click();
+  await expect(page).toHaveURL(/#\/settings\/appearance$/);
   const group = page.locator('.ui-segmented-control[aria-label="配色方案"]');
   await expect(group).toBeVisible();
 

@@ -147,8 +147,7 @@
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.78);
   color: #ffffff;
   font-size: var(--fs-caption, 11px);
   font-weight: 600;
@@ -434,8 +433,8 @@
 .med-wizard-step-item {
   display: flex;
   align-items: center;
-  /* 细进度条本身只有 5px，上下留足热区方便点按跳步 */
-  min-block-size: 32px;
+  /* 细进度条本身只有 5px，上下留足热区方便点按跳步（≥44px） */
+  min-block-size: var(--tap, 44px);
   padding: 4px 0;
   background: none;
   border: none;

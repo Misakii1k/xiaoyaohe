@@ -202,7 +202,7 @@
   color: var(--color-text);
 }
 .section-label small {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 400;
   color: var(--color-text-muted);
 }
@@ -277,23 +277,21 @@
   max-width: 100%;
 }
 
-/* 药品文本：强化药名第一主角地位，适老化字阶提档 */
+/* 药品文本：强化药名第一主角地位，适老化字阶提档。
+   药名是安全信息，按 design.md 不做强制单行省略，允许完整换行。 */
 .med-item-name,
 .medication-batch-name {
   font-size: 15px;
   font-weight: 650;
   color: var(--color-text);
   margin: 8px 0 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   line-height: 1.3;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 .med-item-card .med-item-name {
   text-align: start;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   display: block;
 }
 .med-item-spec {
@@ -301,9 +299,8 @@
   color: var(--color-text-muted);
   line-height: 1.4;
   margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* 余量与标签 */
@@ -335,8 +332,9 @@
 }
 .tag.low,
 .med-stock-pill.low {
-  background: #fbf0e4;
-  color: #98652e;
+  /* 走语义色板：#98652e 在浅底只有 4.41:1，低于 AA，改用 --tone-warn-fg（5.96:1） */
+  background: var(--tone-warn-bg);
+  color: var(--tone-warn-fg);
 }
 
 /* 空状态 */
@@ -447,7 +445,7 @@
     padding: 8px;
   }
   .med-item-name {
-    font-size: 12px;
+    font-size: 14px;
   }
 }
 

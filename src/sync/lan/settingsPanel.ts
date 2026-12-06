@@ -51,10 +51,28 @@ export interface LanSyncSettingsPart {
 
 let panelSequence = 0;
 
-export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSettingsPart {
+export interface LanSyncPanelOptions {
+  layout?: 'panel' | 'subpage';
+}
+
+export function getLanSyncSummaryChip(): { text: string; tone: 'ok' | 'warn' | 'muted' } {
+  const available = isLanSyncAvailable();
+  if (!available) return { text: '仅 App', tone: 'muted' };
+  const peers = listKnownPeers();
+  if (peers.length > 0) return { text: `已配对 ${peers.length} 台`, tone: 'ok' };
+  const lastResult = getLastLanSyncResult();
+  if (lastResult) return { text: '已同步', tone: 'ok' };
+  return { text: '未连接', tone: 'muted' };
+}
+
+export function renderLanSyncSettingsPanel(
+  routeSignal?: AbortSignal,
+  options?: LanSyncPanelOptions,
+): LanSyncSettingsPart {
+  const isSubpage = options?.layout === 'subpage';
   const available = isLanSyncAvailable();
   const lastResult = getLastLanSyncResult();
-  const panel = el('section', { class: 'panel lan-sync-panel' });
+  const panel = el('section', { class: isSubpage ? 'lan-sync-subpage' : 'panel lan-sync-panel' });
   const bodyId = `lan-sync-panel-body-${++panelSequence}`;
   const head = el('button', {
     class: 'panel-head',
@@ -76,10 +94,12 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
   trailing.append(chip, icon('chevron-right', 'panel-chevron'));
   head.append(lead, trailing);
 
-  const body = el('div', { class: 'panel-body' });
+  const body = el('div', { class: isSubpage ? 'lan-sync-subpage-body' : 'panel-body' });
   body.id = bodyId;
-  body.hidden = true;
-  body.setAttribute('inert', '');
+  if (!isSubpage) {
+    body.hidden = true;
+    body.setAttribute('inert', '');
+  }
   const info = el('div', { class: 'banner info' }, [
     el('span', { text: '两台手机连着同一个 Wi-Fi 时，可以直接互相传。数据不经过网上的服务器。' }),
   ]);
@@ -292,48 +312,156 @@ export function renderLanSyncSettingsPanel(routeSignal?: AbortSignal): LanSyncSe
   const syncAllBtn = actionButton('retry', '一键同步所有设备', 'tonal');
   const syncAllRow = el('div', { class: 'btn-row lan-sync-syncall-row' }, [syncAllBtn]);
 
-  const introCard = el('div', { class: 'settings-subcard' });
-  const introHead = el('div', { class: 'settings-subcard-header' });
-  introHead.append(
-    el('div', { class: 'settings-subcard-title-wrap' }, [
-      el('span', { class: 'settings-subcard-title', text: '本机与连接说明' }),
-    ]),
-    el('span', {
-      class: `settings-subcard-badge ${available ? 'is-primary' : 'is-warn'}`,
-      text: available ? '局域网直连' : '仅 App 可用',
-    }),
-  );
-  introCard.append(introHead, info, inventoryNote, ownerRow, nameField);
-  if (!available) {
-    showCode.disabled = true;
-    scanCode.disabled = true;
-    syncAllBtn.disabled = true;
-    introCard.append(el('div', {
-      class: 'banner warn',
-      text: '请在 Android App 里使用家庭同步。',
-    }));
+  const buildPreferenceSummary = (): string => {
+    const parts: string[] = [];
+    parts.push(autoSyncToggle.checked ? '自动同步开' : '手动同步');
+    if (allowOverwrite.checked) parts.push('允许覆盖');
+    const extrasCount = [
+      inventoryCheckbox.checked,
+      periodsCheckbox.checked,
+      photosCheckbox.checked,
+      apiCheckbox.checked,
+    ].filter(Boolean).length;
+    if (extrasCount > 0) parts.push(`含 ${extrasCount} 项附加`);
+    return parts.join(' · ');
+  };
+
+  if (isSubpage) {
+    // 瘦身子页主屏：核心同步操作 + 已配对设备 + 紧凑单行「同步偏好设置」入口
+    const transferCard = el('div', { class: 'settings-subcard' });
+    const transferHead = el('div', { class: 'settings-subcard-header' });
+    transferHead.append(
+      el('div', { class: 'settings-subcard-title-wrap' }, [
+        el('span', { class: 'settings-subcard-title', text: '面对面同步' }),
+      ]),
+      el('span', {
+        class: `settings-subcard-badge ${available ? 'is-primary' : 'is-warn'}`,
+        text: available ? '同 Wi-Fi 直连' : '仅 App 可用',
+      }),
+    );
+    transferCard.append(transferHead, info);
+    if (!available) {
+      showCode.disabled = true;
+      scanCode.disabled = true;
+      syncAllBtn.disabled = true;
+      transferCard.append(el('div', {
+        class: 'banner warn',
+        text: '请在 Android App 里使用家庭同步。',
+      }));
+    }
+    transferCard.append(actions, syncAllRow, status);
+
+    const peersCard = el('div', { class: 'settings-subcard' });
+    const peersHead = el('div', { class: 'settings-subcard-header' });
+    peersHead.append(
+      el('div', { class: 'settings-subcard-title-wrap' }, [
+        el('span', { class: 'settings-subcard-title', text: '已配对设备' }),
+      ]),
+    );
+    peersCard.append(peersHead, peersBox);
+
+    // 同步偏好设置单行入口（点击弹出底部抽屉配置使用人、设备名、同步内容与策略）
+    const prefRow = el('button', {
+      class: 'settings-nav-row',
+      type: 'button',
+      'data-testid': 'lan-sync-preferences-row',
+    });
+    const prefLead = el('span', { class: 'settings-nav-lead' });
+    const prefIcon = el('span', { class: 'settings-nav-icon', 'aria-hidden': 'true' });
+    prefIcon.append(icon('gear'));
+    const prefCopy = el('span', { class: 'settings-nav-copy' });
+    const prefTitle = el('span', { class: 'settings-nav-title', text: '同步偏好设置' });
+    const prefSub = el('span', { class: 'settings-nav-subtitle', text: '设备名、同步内容与自动同步策略' });
+    prefCopy.append(prefTitle, prefSub);
+    prefLead.append(prefIcon, prefCopy);
+
+    const prefTrailing = el('span', { class: 'settings-nav-trailing' });
+    const prefStatus = el('span', {
+      class: 'settings-nav-status tone-muted',
+      text: buildPreferenceSummary(),
+    });
+    const prefChevron = el('span', { class: 'settings-nav-chevron', 'aria-hidden': 'true' });
+    prefChevron.append(icon('chevron-right'));
+    prefTrailing.append(prefStatus, prefChevron);
+    prefRow.append(prefLead, prefTrailing);
+
+    const prefCard = el('div', { class: 'settings-group-card settings-nav-card' }, [prefRow]);
+
+    const openPreferencesSheet = () => {
+      const sheetTitle = el('h3', { class: 'lan-sync-sheet-title', text: '同步偏好设置' });
+      const sheetBody = el('div', { class: 'settings-sheet-stack' }, [
+        inventoryNote,
+        ownerRow,
+        nameField,
+        extrasFieldset,
+        allowField,
+        autoSyncField,
+        silentField,
+      ]);
+      const doneBtn = createButton({
+        label: '完成',
+        variant: 'primary',
+        onClick: () => sheet.close(),
+      });
+      const sheet = openBottomSheet({
+        label: '同步偏好设置',
+        content: [sheetTitle, sheetBody, el('div', { class: 'btn-row mt-3' }, [doneBtn])],
+        onClose: () => {
+          prefStatus.textContent = buildPreferenceSummary();
+          if (activeSheet === sheet) activeSheet = null;
+        },
+      });
+      activeSheet = sheet;
+    };
+    prefRow.onclick = openPreferencesSheet;
+
+    body.append(transferCard, peersCard, prefCard);
+    panel.append(body);
+    document.body.classList.add('lan-sync-panel-active');
+  } else {
+    const introCard = el('div', { class: 'settings-subcard' });
+    const introHead = el('div', { class: 'settings-subcard-header' });
+    introHead.append(
+      el('div', { class: 'settings-subcard-title-wrap' }, [
+        el('span', { class: 'settings-subcard-title', text: '本机与连接说明' }),
+      ]),
+      el('span', {
+        class: `settings-subcard-badge ${available ? 'is-primary' : 'is-warn'}`,
+        text: available ? '局域网直连' : '仅 App 可用',
+      }),
+    );
+    introCard.append(introHead, info, inventoryNote, ownerRow, nameField);
+    if (!available) {
+      showCode.disabled = true;
+      scanCode.disabled = true;
+      syncAllBtn.disabled = true;
+      introCard.append(el('div', {
+        class: 'banner warn',
+        text: '请在 Android App 里使用家庭同步。',
+      }));
+    }
+
+    const policyCard = el('div', { class: 'settings-subcard' });
+    const policyHead = el('div', { class: 'settings-subcard-header' });
+    policyHead.append(
+      el('div', { class: 'settings-subcard-title-wrap' }, [
+        el('span', { class: 'settings-subcard-title', text: '同步策略' }),
+      ]),
+    );
+    policyCard.append(policyHead, allowField, autoSyncField, silentField);
+
+    const transferCard = el('div', { class: 'settings-subcard' });
+    const transferHead = el('div', { class: 'settings-subcard-header' });
+    transferHead.append(
+      el('div', { class: 'settings-subcard-title-wrap' }, [
+        el('span', { class: 'settings-subcard-title', text: '设备与传输' }),
+      ]),
+    );
+    transferCard.append(transferHead, peersBox, extrasFieldset, actions, syncAllRow, status);
+
+    body.append(introCard, policyCard, transferCard);
+    panel.append(head, body);
   }
-
-  const policyCard = el('div', { class: 'settings-subcard' });
-  const policyHead = el('div', { class: 'settings-subcard-header' });
-  policyHead.append(
-    el('div', { class: 'settings-subcard-title-wrap' }, [
-      el('span', { class: 'settings-subcard-title', text: '同步策略' }),
-    ]),
-  );
-  policyCard.append(policyHead, allowField, autoSyncField, silentField);
-
-  const transferCard = el('div', { class: 'settings-subcard' });
-  const transferHead = el('div', { class: 'settings-subcard-header' });
-  transferHead.append(
-    el('div', { class: 'settings-subcard-title-wrap' }, [
-      el('span', { class: 'settings-subcard-title', text: '设备与传输' }),
-    ]),
-  );
-  transferCard.append(transferHead, peersBox, extrasFieldset, actions, syncAllRow, status);
-
-  body.append(introCard, policyCard, transferCard);
-  panel.append(head, body);
 
   let disposed = false;
   let activeSheet: BottomSheetHandle | null = null;

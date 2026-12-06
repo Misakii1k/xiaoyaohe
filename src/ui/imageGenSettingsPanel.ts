@@ -23,59 +23,20 @@ export interface ImageGenPanelResult {
   cleanup: () => void;
 }
 
-export function renderImageGenSettingsPanel(): ImageGenPanelResult {
-  let panelSeq = 0;
-  const wrap = el('div', { class: 'panel' });
-  const head = el('button', { class: 'panel-head', type: 'button' });
-  const bodyId = `settings-panel-image-gen-${++panelSeq}`;
-  head.setAttribute('aria-expanded', 'false');
-  head.setAttribute('aria-controls', bodyId);
+export function getImageGenStatusChip(): { text: string; tone: 'ok' | 'warn' | 'muted' } {
+  const eff = getEffectiveImageGenConfig();
+  if (!eff.enabled) return { text: '未开启', tone: 'muted' };
+  if (!eff.isConfigured) return { text: '未配置', tone: 'muted' };
+  if (eff.isDerivedFromMain) return { text: '复用主服务商', tone: 'ok' };
+  return { text: '已启用', tone: 'ok' };
+}
 
-  const lead = el('span', { class: 'panel-lead' });
-  const iconWrap = el('span', { class: 'panel-icon panel-icon-rose' });
-  iconWrap.append(icon('image'));
-  lead.append(iconWrap, el('span', { class: 'panel-title', text: '生图模型' }));
-  head.append(lead);
-
-  const right = el('span', { class: 'panel-right' });
-  const chip = el('span', { class: 'panel-chip tone-muted', text: '检测中' });
-  chip.hidden = true;
-  chip.setAttribute('aria-hidden', 'true');
-  const chevron = el('span', { class: 'panel-chevron' });
-  chevron.append(icon('chevron-right'));
-  right.append(chip, chevron);
-  head.append(right);
-
-  const body = el('div', { class: 'panel-body', id: bodyId });
-  body.hidden = true;
-
-  head.onclick = () => {
-    const open = wrap.classList.toggle('open');
-    head.setAttribute('aria-expanded', String(open));
-    body.hidden = !open;
-  };
-
-  wrap.append(head, body);
-
+export function renderImageGenSettingsContent(
+  body: HTMLElement,
+  onChipChange?: (chip: { text: string; tone: 'ok' | 'warn' | 'muted' }) => void,
+): ImageGenPanelResult {
   function refreshChip(): void {
-    const eff = getEffectiveImageGenConfig();
-    if (!eff.enabled) {
-      chip.className = 'panel-chip tone-muted';
-      chip.textContent = '已停用';
-      return;
-    }
-    if (!eff.isConfigured) {
-      chip.className = 'panel-chip tone-muted';
-      chip.textContent = '未配置';
-      return;
-    }
-    if (eff.isDerivedFromMain) {
-      chip.className = 'panel-chip tone-ok';
-      chip.textContent = '复用主服务商';
-      return;
-    }
-    chip.className = 'panel-chip tone-ok';
-    chip.textContent = '独立配置';
+    onChipChange?.(getImageGenStatusChip());
   }
 
   function renderContent(): void {
@@ -438,12 +399,10 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
         const res = await pingImageGenService(testCfg);
         if (res.state === 'ok') {
           toast(`连接成功：${res.message}`);
-          chip.className = 'panel-chip tone-ok';
-          chip.textContent = '已连接';
+          onChipChange?.({ text: '已连接', tone: 'ok' });
         } else {
           toast(`连接失败：${res.message}`);
-          chip.className = 'panel-chip tone-warn';
-          chip.textContent = '不通';
+          onChipChange?.({ text: '不通', tone: 'warn' });
         }
       } catch (e) {
         toast('测试出错：' + String(e instanceof Error ? e.message : e));
@@ -484,9 +443,54 @@ export function renderImageGenSettingsPanel(): ImageGenPanelResult {
   renderContent();
 
   return {
-    element: wrap,
+    element: body,
     cleanup: () => {
       // no background listeners needed
     },
+  };
+}
+
+export function renderImageGenSettingsPanel(): ImageGenPanelResult {
+  let panelSeq = 0;
+  const wrap = el('div', { class: 'panel' });
+  const head = el('button', { class: 'panel-head', type: 'button' });
+  const bodyId = `settings-panel-image-gen-${++panelSeq}`;
+  head.setAttribute('aria-expanded', 'false');
+  head.setAttribute('aria-controls', bodyId);
+
+  const lead = el('span', { class: 'panel-lead' });
+  const iconWrap = el('span', { class: 'panel-icon panel-icon-rose' });
+  iconWrap.append(icon('image'));
+  lead.append(iconWrap, el('span', { class: 'panel-title', text: '生图模型' }));
+  head.append(lead);
+
+  const right = el('span', { class: 'panel-right' });
+  const chip = el('span', { class: 'panel-chip tone-muted', text: '检测中' });
+  chip.hidden = true;
+  chip.setAttribute('aria-hidden', 'true');
+  const chevron = el('span', { class: 'panel-chevron' });
+  chevron.append(icon('chevron-right'));
+  right.append(chip, chevron);
+  head.append(right);
+
+  const body = el('div', { class: 'panel-body', id: bodyId });
+  body.hidden = true;
+
+  head.onclick = () => {
+    const open = wrap.classList.toggle('open');
+    head.setAttribute('aria-expanded', String(open));
+    body.hidden = !open;
+  };
+
+  wrap.append(head, body);
+
+  const inner = renderImageGenSettingsContent(body, (next) => {
+    chip.className = `panel-chip tone-${next.tone}`;
+    chip.textContent = next.text;
+  });
+
+  return {
+    element: wrap,
+    cleanup: inner.cleanup,
   };
 }

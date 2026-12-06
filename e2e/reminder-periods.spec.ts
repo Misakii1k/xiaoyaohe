@@ -84,7 +84,8 @@ async function seedMorningMedication(
 async function openPeriodSettingsPanel(page: import('@playwright/test').Page): Promise<void> {
   await page.goto('/#/settings');
   await expect(page.getByRole('heading', { level: 1, name: /设置|我的/ })).toBeVisible();
-  await page.getByRole('button', { name: /时段设置/ }).click();
+  await page.getByRole('button', { name: /时段与提醒/ }).click();
+  await expect(page).toHaveURL(/#\/settings\/reminders$/);
   await expect(page.locator('.period-setting-card')).toHaveCount(4);
 }
 

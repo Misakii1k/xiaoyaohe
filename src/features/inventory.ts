@@ -216,14 +216,16 @@ export function describeStock(med: Medication, rules: ReminderRule[] = []): Stoc
     tone,
   });
 
+  // 「约 N 天用量」内部用不换行空格，避免窄屏把数字和单位拆到两行
+  const daysPhrase = (days: number) => `约\u00A0${days}\u00A0天用量`;
   if (remaining <= 0) return build(`剩余 0${displayUnit}`, '已缺药', 'danger');
   if (daysLeft == null) {
     return build(`剩余 ${amountWithPkg}`, countLow ? '不足' : '充足', countLow ? 'warn' : 'ok');
   }
-  if (daysLeft <= 0) return build(`剩余 ${amountWithPkg} · 不足 1 天用量`, '不足 1 天', 'danger');
-  if (daysLeft <= 3) return build(`剩余 ${amountWithPkg} · 约 ${daysLeft} 天用量`, `剩 ${daysLeft} 天`, 'danger');
-  if (daysLeft <= 7) return build(`剩余 ${amountWithPkg} · 约 ${daysLeft} 天用量`, `剩 ${daysLeft} 天`, 'warn');
-  return build(`剩余 ${amountWithPkg} · 约 ${daysLeft} 天用量`, countLow ? '不足' : '充足', countLow ? 'warn' : 'ok');
+  if (daysLeft <= 0) return build(`剩余 ${amountWithPkg} · 不足\u00A01\u00A0天用量`, '不足 1 天', 'danger');
+  if (daysLeft <= 3) return build(`剩余 ${amountWithPkg} · ${daysPhrase(daysLeft)}`, `剩 ${daysLeft} 天`, 'danger');
+  if (daysLeft <= 7) return build(`剩余 ${amountWithPkg} · ${daysPhrase(daysLeft)}`, `剩 ${daysLeft} 天`, 'warn');
+  return build(`剩余 ${amountWithPkg} · ${daysPhrase(daysLeft)}`, countLow ? '不足' : '充足', countLow ? 'warn' : 'ok');
 }
 
 function formatStockNumber(value: number): string {

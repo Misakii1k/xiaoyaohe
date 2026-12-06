@@ -108,11 +108,9 @@
 .topbar .icon-btn {
   inline-size: var(--tap);
   block-size: var(--tap);
-  border: 0;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--color-surface-solid);
   box-shadow: var(--shadow-sm);
   color: var(--color-text);
   transition: transform 0.18s var(--ease-spring), background 0.18s ease;
@@ -137,9 +135,7 @@
   padding: 0 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
-  background: var(--color-surface-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--color-surface-solid);
   color: var(--color-text);
   font-size: var(--fs-footnote);
   font-weight: 600;
@@ -206,19 +202,18 @@
   min-inline-size: 0;
   padding: var(--space-2) max(var(--space-3), var(--safe-right)) var(--space-2) max(var(--space-3), var(--safe-left));
   border-radius: var(--radius-xl);
-  background: var(--color-surface-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid);
   box-shadow: var(--shadow-md);
 }
 
 .action-dock:empty { display: none; }
 
-/* 极简原生通栏底栏（iOS 18 / 微信原生质感）：满宽贴底 + 0.5px 精致顶边线 + 超薄毛玻璃 */
+/* 极简原生通栏底栏：满宽贴底 + 1px 顶边线 + 纯实色底（毛玻璃已按规范下线） */
 .tabbar.app-navigation {
   transform: none;
   inline-size: 100%;
-  min-block-size: calc(52px + var(--safe-bottom));
+  min-block-size: calc(56px + var(--safe-bottom));
   height: auto;
   margin: 0;
   padding-block-start: 6px;
@@ -229,9 +224,7 @@
   border-right: none;
   border-bottom: none;
   border-radius: 0;
-  background: var(--color-surface);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: var(--color-surface-solid);
   box-shadow: 0 -1px 3px rgba(0, 0, 0, 0.02);
   display: flex;
   align-items: center;
@@ -239,7 +232,7 @@
 }
 
 [data-theme='dark'] .tabbar.app-navigation {
-  background: rgba(22, 23, 30, 0.88);
+  background: var(--color-surface-solid);
   border-top-color: rgba(255, 255, 255, 0.08);
   box-shadow: 0 -1px 4px rgba(0, 0, 0, 0.3);
 }
@@ -260,10 +253,10 @@
   border-radius: var(--radius-sm);
   /* #8e8e93 在白底仅 3.26:1，加深至 4.6:1 满足小字号 AA */
   color: #6b6b70;
-  font-size: 11px;
+  font-size: var(--fs-caption, 14px);
   font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.1px;
+  line-height: 1.15;
+  letter-spacing: 0;
   text-decoration: none;
   transition: color var(--duration-fast) var(--ease-out), transform var(--duration-press) var(--ease-out);
 }
@@ -417,15 +410,13 @@
     border-left: none;
     border-radius: 0;
     box-shadow: none;
-    background: rgba(255, 255, 255, 0.88);
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    background: var(--color-surface-solid);
     z-index: 10;
   }
 
   [data-theme='dark'] .app-shell > .tabbar.app-navigation,
   [data-theme='dark'] .tabbar.app-navigation {
-    background: rgba(22, 23, 30, 0.88);
+    background: var(--color-surface-solid);
     border-inline-end-color: var(--color-border);
     border-top: none;
   }
@@ -437,7 +428,7 @@
     align-items: center;
     justify-content: flex-start;
     gap: 12px;
-    min-block-size: auto;
+    min-block-size: var(--tap, 44px);
     padding: 10px 16px;
     border-radius: var(--radius-md);
     color: var(--color-text-muted);
