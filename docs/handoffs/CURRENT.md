@@ -1,9 +1,16 @@
 # Current Integration State
 
-Updated: 2026-12-05
+Updated: 2026-12-06
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.8 (versionCode 100)
-Latest integration tag: v1.3.8
+Product version: 1.3.9 (versionCode 101)
+Latest integration tag: v1.3.9
+
+## Release v1.3.9 (versionCode 101, workspace/claude)
+
+- **设置页（「我的」）分层二级页与重型面板瘦身重构**：重构 `/settings` 首页为按使用频率排序的 3 组 8 项入口（常用设置：时段与提醒、外观与播报、AI 助手 → 数据与同步：备份与存储、家庭同步 → 系统与维护：权限与后台保活、应用更新、关于与诊断），每项右侧展示防折行实时状态摘要，并将「关于小药盒」大卡片移入「关于与诊断」二级页；注册 9 条二级/三级子页路由与系统返回键兜底。
+- **重型子页二次分层与去重**：时段与提醒顶栏按需展示权限缺失单行跳转条，主屏直出提醒开关与时段列表，铃声/滑动解锁/扫码确认服药/测试提醒收进底部抽屉（顺带修复 `scanToggle.checked` 初值未同步问题）；AI 助手主屏直出权限与对话模型，生图配置拆为三级页 `/settings/ai/image-gen`，外发授权收进抽屉；家庭同步主屏直出同步操作与已配对设备，同步偏好收进抽屉；权限与后台保活合并系统权限与保活项并去重，采用待开启置顶高亮 + 已就绪紧凑折叠清单。
+- **细节与交互优化**：小助手头部任意位置（含按钮区域）支持按阈值区分点击与拖拽手势；库存剩余天数改用不换行空格防窄屏折行；全站调优最小字号与点击热区。
+- **发布说明**：`docs/releases/1.3.9.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.3.8 (versionCode 100, workspace/claude)
 

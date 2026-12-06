@@ -2,11 +2,29 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-05
+Updated: 2026-12-06
 Status: active
-Latest version: `1.3.8` (Android `versionCode: 100`, 正在随 `v1.3.8` 发布上线)
+Latest version: `1.3.9` (Android `versionCode: 101`, 随 `v1.3.9` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 102. 设置页（「我的」）分层二级页与重型面板瘦身重构（`workspace/claude`，随 v1.3.9 / 101 发布）
+
+1. **整体导航架构改为分层二级页**：
+   - 在 `src/app/moduleRegistry.ts` 注册 9 条设置二级/三级路由（`/settings/reminders`、`/settings/appearance`、`/settings/ai`、`/settings/ai/image-gen`、`/settings/storage`、`/settings/sync`、`/settings/keep-alive`、`/settings/update`、`/settings/about`），在 `src/router.ts` 补齐系统返回键回退路径；
+   - 新增通用子页壳层与导航行组件 `src/pages/settings/components/subpagePrimitives.ts`（`createSettingsNavRow`、`createSettingsNavGroup`、`createSubpageSection`、`renderSettingsSubpage`）。
+2. **设置首页（「我的」）常用优先重排与实时状态摘要**（`src/pages/settings/index.ts`）：
+   - 保留顶部个人卡片 (`ProfileHero`) 与 1×3 我的数据统计栏 (`StatsGrid`)，移除首页平铺的「关于小药盒」大卡片（移入「关于与诊断」二级页）；
+   - 按使用频率拆分为 **3 组共 8 个清爽入口**：**常用设置**（时段与提醒、外观与播报、AI 助手）→ **数据与同步**（备份与存储、家庭同步）→ **系统与维护**（权限与后台保活、应用更新、关于与诊断），右侧展示防折行状态摘要并在 `tab:activated` 及配置事件时自动刷新。
+3. **重型子页二次分层瘦身与去重**（`src/pages/settings/subpages/*`、`src/pages/settings/panels/*`、`src/sync/lan/settingsPanel.ts`、`src/ui/imageGenSettingsPanel.ts`）：
+   - **时段与提醒**：顶部按需权限缺失单行提醒条（全就绪时零占地，缺失时一键跳保活页），主屏直出提醒总开关与时段列表，将提醒铃声、全屏防误触、扫码确认服药、测试提醒收为 4 条紧凑单行入口弹抽屉，并修复原 `scanToggle.checked` 初值未同步的问题；
+   - **AI 助手**：主屏直出助手权限与对话模型，将超长「药盒照片增强（生图模型）」表单拆为 `/settings/ai/image-gen` 三级页，「AI 外发授权」收进单行抽屉；
+   - **家庭同步**：主屏直出面对面同步按钮与已配对设备列表，使用人、设备名、同步内容勾选与自动同步/覆盖等策略收进「同步偏好设置」底部抽屉；
+   - **权限与后台保活**：合并原分散在系统通知与后台保活的全部权限和保活项并消除无障碍重复项，改为「待开启置顶高亮 + 已就绪紧凑折叠 + 厂商防杀指南弹窗」体检清单；
+   - **外观与播报 / 备份与存储 / 应用更新 / 关于与诊断**：独立二级页直出核心内容，诊断记录收进关于页底部抽屉；完整保留原有 `render*Panel` 等向后兼容导出。
+4. **样式与验证**（`src/ui/styles/pages/settings.css`、`tests/settingsUiContracts.test.ts`、`tests/settingsLayeredSubpages.test.ts`、`e2e/reminder-periods.spec.ts`、`e2e/motion.spec.ts`、`e2e/viewport-overflow.spec.ts`）：
+   - 新增分层列表与子页样式遵循纯净实色微质感、防折行与关怀大字模式规范；
+   - `npm run typecheck` 0 错误；Vitest **113 文件 / 809 项** 100% 通过；`npm run build:web` 664 modules 通过；Playwright 设置/动效/返回/小屏防溢出 4 视口 116/116 全过。
 
 ### 101. 今日页「下一顿」整组一键打卡优化 + 原生断点续传自动重连更新 + 动态轻/完整更新门控（`workspace/claude`，随 v1.3.8 / 100 发布）
 
@@ -2078,3 +2096,18 @@ Latest version: `1.3.8` (Android `versionCode: 100`, 正在随 `v1.3.8` 发布�
 - **门禁验证**：`tsc --noEmit` 0 错误；Vitest 95 套件 624 项测试通过；Playwright `--workers=2` 108/108 PASS；Gradle `assembleRelease` 两遍构建完成并由 `publishReleaseArtifacts` 校验内嵌资源与清单哈希自洽。
 
 
+
+### 80. 全站 UI 走查与规范整改（未提交，workspace/claude）
+
+- 起因：用户要求按 oil-ui 走查现有界面并直接改进。走「存量项目优化」路径：注入真实感数据（含超长药名）→ 7 个路由 + 助手面板 × 390/320/768 三档截图 + 自动审计（横向溢出 / 离屏 / <12px 字号 / <44px 热区 / 对比度 / 控制台错误）→ 从源头改 → 截图复看。
+- 整改内容：
+  - 彻底下线残留液态玻璃：顶栏图标按钮、顶栏胶囊、操作坞、底部导航、平板侧栏 5 处 `backdrop-filter` 全部改实色；分药页横幅与「说一句话 AI 帮你填」卡从旧靛蓝/紫渐变改主色浅绿实色；`.nlu-box` 改 `--color-primary-soft` + 边框。
+  - 字号：底部导航 11→14px、「下一顿」徽章与状态胶囊 11→12px、`.section-label small` 11→13px、320 宽日期条 10→12/13px、`.scan-quick-desc` / `.profile-stat-sub` / `.settings-about-tile-desc` / `.settings-about-disclaimer` 11→12px、`.ai-code-lang` 11→12px。
+  - 药名不再强制省略：`.med-item-name`、`.today-card-name`、`.inventory-card-name` 改为完整换行（小屏药名 14px）；库存卡「约 N 天用量」改不换行空格，避免被拆行。
+  - 热区补齐 44px：时段筛选胶囊（并改为可换行，320 宽不再裁切）、助手面板三个头部圆钮 36→44px、工具/发送按钮、输入框、复制按钮、来源胶囊、库存搜索框、向导步骤段、768 侧栏导航项、设置用户名按钮。
+  - 对比度：`.med-stock-pill.low` 改走 `--tone-warn-*`（4.41:1 → 5.96:1）；`--color-code-lang` `#6b7088` → `#a0a6bd`（深色代码底 5.74:1）。
+- 助手头部拖拽与按钮点击的兼容改造（`src/ui/AiAssistant.ts`）：三个圆钮放大到 44px 后，320 宽下头部中点落在按钮上，原「按钮上按下不参与拖拽」导致拖拽失效（`assistant-cards` 拖拽用例在 phone-320 失败）。改为「按下先待定、位移 ≥6px 才升级为手势」，并在手势收尾后 350ms 内吞掉残留 click。实测：按钮点击语义不变（更多菜单/展开/收起均正常）、从按钮上起手拖拽可进全屏且不误触菜单、拖拽后立刻点击不被吞。
+- 门禁：`npm run typecheck` 0 错误；Vitest 112 文件 / 806 项全过；Playwright `assistant-cards` 16/16、`viewport-overflow` 56/56、`fullscreen` 单跑 3/3。
+- **并行抖动说明（非回归）**：默认并行度下全量 E2E 稳定有 12~13 项失败（集中在 phone-320 各 spec 与 motion/page-motion）。已用 `git stash push -- src` 跑基线对照：基线同样 13 项失败且集合基本一致，单独重跑全部通过。属第 77 节记录的首个用例冷启动超时问题，建议 `--workers=2`。
+- 未提交、未推送、未升版本号。改动 13 个文件（12 个样式/组件 + `src/ui/AiAssistant.ts`）。临时脚本 `scripts/_ui-*.mjs` 与证据 `output/ui-review/` 均被 gitignore。
+- 遗留：320 宽用药日历 7 列日期格宽 37~39px，无法在不引入横向滚动的前提下到 44px；审计脚本对已有伪元素外扩的元素（`.week-nav-btn`、`.today-radio-btn`、来源胶囊）与白字压渐变按钮会报假阳性，已核对非真实问题。
