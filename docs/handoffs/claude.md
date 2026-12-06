@@ -4,9 +4,22 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-12-06
 Status: active
-Latest version: `1.3.10` (Android `versionCode: 102`, 随 `v1.3.10` 发布上线)
+Latest version: `1.3.11` (Android `versionCode: 103`, 随 `v1.3.11` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 104. AI 助手纯全屏深度优化、2 小时自动开启新对话与全站右上角入口统一（`workspace/claude`）
+
+1. **全站右上角 AI 助手入口统一与旧悬浮球清理**（`src/ui/components.ts`、`src/pages/Today.ts`、`src/ui/styles/pages/today.css`、`src/pages/MedInventory.ts`、`src/pages/settings/index.ts`、`src/pages/settings/subpages/AiSubpage.ts`、`src/ui/styles/shell.css`、`src/ui/styles/pages/scanner.css`、`src/ui/styles/pages/settings.css`）：
+   - 五大主 Tab（今日 / 药品 / 分药 / 库存含空态 / 我的）及 AI 助手设置页（`/settings/ai`）统一复用 `topbarAiPill()` 且固定位于顶栏最右侧（修复库存页 `moreBtn` 在右导致 AI 入口左偏、库存空态/我的页/AI 设置页缺入口、今日页手写重复样式不一致等问题）；
+   - 彻底清理旧右下角悬浮球 `.ai-launcher` 的 DOM、130 行拖拽/边缘吸附/`MutationObserver` 逻辑与样式；补充 320px 超窄屏防挤压排版。
+2. **AI 助手纯全屏重构与模块化拆分**（`src/ui/AiAssistant.ts`、`src/ui/assistant/{sessionManager,welcomeView,toolTrace,composerController}.ts`、`src/ui/assistantContent.ts`、`src/ui/styles/pages/assistant.css`、`src/ai/assistant.ts`、`src/db/schema.ts`、`src/db/repositories/assistantRepo.ts`、`design/design.md`）：
+   - 取消半屏浮动与 GPU 拖拽变形，打开即纯全屏对话页（宽屏自动居中 780px 阅读列，遵循纯净实色微质感，无 `backdrop-filter`）；
+   - **空闲 2 小时自动开启新对话 + 多会话历史管理**：`AssistantChatRecord` 扩展向后兼容的可选字段 `sessionId` / `toolSteps`（零 IDB schema 迁移），空闲 ≥ 2 小时自动开启新会话，旧会话归档保留在顶栏「历史对话」抽屉支持随时切换或单段删除；
+   - **动态场景欢迎页**：实时读取本地今日待服数与低库存数，呈现 2×2 场景引导卡与未配置模型直达 `/settings/ai` 的快捷卡，取代底部截断横滑条；
+   - **顶栏状态透明化与对话流升级**：顶栏直显「当前模型 · 权限模式」可点击直切，右侧设新对话/历史/更多；新增 `onToolEnd` 驱动多步工具执行折叠进度条、消息时间分隔、回到底部浮钮、回复复制/重试与错误一键重试、Markdown 代码块一键复制；
+   - **输入区重做与修 Bug**：采用 22px 圆角自适应多行输入盒，支持剪贴板粘贴图片，修复生成中按回车误清空吞字 Bug 与未配置模型误跳 `/settings` 问题。
+3. **验证**：`npm run typecheck` 0 错误；Vitest **115 文件 / 815 项** 100% 通过（含新增 `tests/assistantSession.test.ts` 与 `tests/assistantUiContracts.test.ts`）；`npm run build` 成功；Playwright 四视口（`phone-320` / `phone-390` / `tablet-landscape` / `desktop`）52/52 全过。
 
 ### 103. 设置页文案去冗（oil-tone）与窄屏防截断/防重叠排版收口（`workspace/claude`，随 v1.3.10 / 102 发布）
 

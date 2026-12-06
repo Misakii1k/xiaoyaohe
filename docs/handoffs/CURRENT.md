@@ -2,8 +2,15 @@
 
 Updated: 2026-12-06
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.10 (versionCode 102)
-Latest integration tag: v1.3.10
+Product version: 1.3.11 (versionCode 103)
+Latest integration tag: v1.3.11
+
+## Release v1.3.11 (versionCode 103, workspace/claude)
+
+- **全站右上角 AI 助手入口统一**：五大主 Tab（今日 / 药品 / 分药 / 库存含空态 / 我的）及 `/settings/ai` 全部统一复用 `topbarAiPill()` 且固定位于顶栏最右侧（修正库存页顺序倒置与空态/我的/AI 设置页缺入口、今日页样式分叉），彻底清除旧 `.ai-launcher` 悬浮球 DOM、拖拽与样式死代码。
+- **AI 助手纯全屏对话页与 2 小时自动新对话**：取消半屏浮动与拖拽变形，改为纯全屏实色微质感对话页（宽屏居中 780px 阅读列）；`AssistantChatRecord` 扩展向后兼容的可选 `sessionId` / `toolSteps`（零 schema 变更），空闲 ≥ 2 小时自动开启新会话且旧记录完整归档于顶栏「历史对话」抽屉可随时切回或删除。
+- **动态欢迎页、顶栏直切与对话流打磨**：拆分 `src/ui/assistant/{sessionManager,welcomeView,toolTrace,composerController}.ts`；欢迎页结合本地今日待服与低库存动态展示 2×2 能力引导卡；顶栏直显并直切模型/权限；新增 `onToolEnd` 驱动多步工具折叠步骤条、消息时间分隔、回到底部浮钮、回复复制/重试与报错一键重试、代码块一键复制、22px 圆角自适应多行输入盒与剪贴板贴图，修复生成中回车吞字与未配置模型跳 `/settings` 问题。
+- **发布说明**：`docs/releases/1.3.11.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.3.10 (versionCode 102, workspace/claude)
 
