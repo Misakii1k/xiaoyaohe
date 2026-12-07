@@ -2,11 +2,24 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-06
+Updated: 2026-12-07
 Status: active
-Latest version: `1.3.11` (Android `versionCode: 103`, 随 `v1.3.11` 发布上线)
+Latest version: `1.3.12` (Android `versionCode: 104`, 随 `v1.3.12` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 105. 全端文案全面去 AI 化（oil-tone）与 AI 助手运行态思考/工具进度卡升级（`workspace/claude`）
+
+1. **全端用户可见文案全面去 AI 化**：
+   - 主页面与表单（`Today.ts`、`MedList.ts`、`ScanSort.ts`、`MedEdit.ts`、`dosageHelper.ts`、`photoStudioHelper.ts`、`MedInventory.ts`、`stockInFlows.ts`）：清理抒情/宣传副标题（「规律的小事，也值得认真对待。」「每一份照顾，都井井有条。」「药箱里的日常」「轻松管理每日用药」），「一键打卡」→「全部已服」，「智能录入」→「拍照录入」，「拍照秒级清点」→「拍照清点药片」，去掉「AI 帮你填 / 猜您每次吃」等口水与客服腔；
+   - 设置、更新与同步（`AppUpdatePanel.ts`、`HomeUpdateBottomSheet.ts`、`updateRecommendation.ts`、`ReminderPanel.ts`、`RemindersSubpage.ts`、`StorageCachePanel.ts`、`KeepAlivePanel.ts`、`LlmConfigPanel.ts`、`ProfileHero.ts`、`lan/{settingsPanel,policy,session}.ts`、`AvatarPicker.ts`、`SortWizard.ts`、`TakeMedModal.ts`、`consent.ts`）：「一键秒级更新 / 秒级更新」→「轻量更新」，「专属音乐 / 专属二维码」→「内置铃声 / 解锁二维码」，「智能合并 / 一键同步所有设备」→「按条目合并 / 同步所有设备」，人称能省则省、必要时统一用「您」；
+   - Android 原生文案与文档（`MedicationAlarmContract.java`、`strings.xml`、`README.md`）：清理原生通知与无障碍说明中的「专属」「守护」与冗余 emoji；按 `oil-tone` 重写 `README.md` 并修正技术栈（移除不存在的 React），经 `tone_lint.py` 零报错通过；
+   - AI 助手 System Prompt 与工具标签（`src/ai/assistant.ts`、`src/ai/tools/*.ts`、`src/ui/assistant/welcomeView.ts`）：写入明确 `oil-tone` 说话准则（直给结论、禁客套话/套话/滥用表情与标题列表、说完即止），工具标签统一为规范动宾词组。
+2. **AI 助手加载/思考/工具态进度卡升级（杜绝不明显与偶发空白）**（`src/ai/assistant.ts`、`src/ui/assistant/toolTrace.ts`、`src/ui/AiAssistant.ts`、`src/ui/styles/pages/assistant.css`）：
+   - 流式解析补齐 Chat Completions（`reasoning_content` / `reasoning`）与 Responses API（`reasoning*.delta`）思考流及工具准备阶段回调（`onPhase` / `onReasoning` / `onRoundReset`）；
+   - `toolTrace.ts` 升级为醒目实色运行态进度卡，分阶段显示「正在连接模型 / 正在思考 / 准备执行 / 正在执行 / 操作已完成，正在整理回答 / 正在输出回答」，附实时已耗时秒数与慢响应提示；运行中默认展开步骤列表，支持折叠查看实时思考过程，结束后自动收起为紧凑摘要；
+   - `AiAssistant.ts` 杜绝纯空白增量提前渲染空泡，工具调用前自动清理过渡草稿避免终态覆写跳变，纯卡片回复不留空白气泡。
+3. **验证与发布**：新增 `tests/assistantToolTrace.test.ts`，同步更新受影响单测与 E2E 断言；全量 Typecheck、Vitest（116 文件 / 820 项）、Playwright E2E、双遍 Web 构建、Gradle 签名 APK 构建与线上冒烟门禁验证。
 
 ### 104. AI 助手纯全屏深度优化、2 小时自动开启新对话与全站右上角入口统一（`workspace/claude`）
 

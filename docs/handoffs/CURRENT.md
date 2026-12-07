@@ -1,9 +1,15 @@
 # Current Integration State
 
-Updated: 2026-12-06
+Updated: 2026-12-07
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.11 (versionCode 103)
-Latest integration tag: v1.3.11
+Product version: 1.3.12 (versionCode 104)
+Latest integration tag: v1.3.12
+
+## Release v1.3.12 (versionCode 104, workspace/claude)
+
+- **全端文案全面去 AI 化（oil-tone）**：清理今日、药品、分药、编药、库存、设置/更新/提醒/保活/缓存、局域网同步、Android 原生通知与无障碍说明以及 `README.md` 中的抒情鸡汤、营销修饰（「一键 / 智能 / 秒级 / 专属 / 轻松 / 一目了然」等）与客服讨好腔；核心按钮改回直白动作名（「全部已服」「拍照录入」「轻量更新」「按条目合并」「内置铃声」「解锁二维码」等）；人称统一能省则省、必要时用「您」；同步重写 AI 助手 System Prompt 为明确的 oil-tone 说话规则与工具标准动宾标签。
+- **AI 助手加载、思考与工具进度卡升级（防空白/防假卡死）**：`src/ai/assistant.ts` 扩展 `onPhase` / `onReasoning` / `onRoundReset` 事件并解析 Chat Completions `reasoning_content` 与 Responses API `reasoning` 增量及工具参数准备阶段；`src/ui/assistant/toolTrace.ts` 改为醒目实色运行态进度卡，分阶段展示「连接模型 / 思考中 / 准备执行 / 正在执行 / 整理回答 / 输出回答」、实时已耗时秒数、慢响应提示、运行中默认展开步骤列表与可折叠思考过程区；`src/ui/AiAssistant.ts` 修复纯空白增量提前挂空泡与多轮工具切换覆盖跳变问题，结束后自动折叠为紧凑摘要。
+- **发布说明**：`docs/releases/1.3.12.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.3.11 (versionCode 103, workspace/claude)
 

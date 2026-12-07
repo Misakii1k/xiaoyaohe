@@ -16,11 +16,11 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('若更新的内容通过增量更新无法落实 (updateType === full)，只提供全量更新按钮', () => {
     const fullOnlyUpdate: AvailableUpdate = {
-      version: '1.3.25',
-      versionCode: 104,
+      version: '1.3.26',
+      versionCode: 105,
       source: 'cloud',
       updateType: 'full',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26',
       minNativeVersionCode: 58,
       releaseNotes: '包含全屏滑动解锁原生组件升级',
       discoveredAt: Date.now(),
@@ -31,18 +31,18 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
     const buttons = Array.from(body.querySelectorAll('button')).map((b) => b.textContent?.trim());
     expect(buttons).toContain('下载并安装');
-    expect(buttons).not.toContain('一键秒级更新');
+    expect(buttons).not.toContain('轻量更新');
     expect(buttons).not.toContain('下载完整包');
   });
 
   it('反之若支持增量更新 (updateType === incremental)，则两个按钮都提供 (一键秒级更新 + 下载完整包)', () => {
     const incrementalUpdate: AvailableUpdate = {
-      version: '1.3.25',
-      versionCode: 104,
+      version: '1.3.26',
+      versionCode: 105,
       source: 'cloud',
       updateType: 'incremental',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26&asset=bundle',
       bundleSize: 1800000,
       bundleSha256: 'a'.repeat(64),
       minNativeVersionCode: 58,
@@ -54,17 +54,17 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
     buildAppUpdateBody(body, panelEl, true);
 
     const buttons = Array.from(body.querySelectorAll('button')).map((b) => b.textContent?.trim());
-    expect(buttons).toContain('一键秒级更新');
+    expect(buttons).toContain('轻量更新');
     expect(buttons).toContain('下载完整包');
   });
 
   it('只能完整安装时，推荐行指向「下载并安装」并给出一句大白话理由', () => {
     saveAvailableUpdate({
-      version: '1.3.25',
-      versionCode: 104,
+      version: '1.3.26',
+      versionCode: 105,
       source: 'cloud',
       updateType: 'full',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26',
       fileSize: 20 * 1024 * 1024,
       discoveredAt: Date.now(),
     });
@@ -82,12 +82,12 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('展示的更新说明剥掉注释元数据与黑话行', () => {
     saveAvailableUpdate({
-      version: '1.3.25',
-      versionCode: 104,
+      version: '1.3.26',
+      versionCode: 105,
       source: 'cloud',
       updateType: 'full',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25',
-      releaseNotes: '# 小药盒 v1.3.25 更新说明\n\n1. 打卡更顺手。\n2. 优化 DOM 渲染。\n\n<!-- versionCode: 104 -->',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26',
+      releaseNotes: '# 小药盒 v1.3.26 更新说明\n\n1. 打卡更顺手。\n2. 优化 DOM 渲染。\n\n<!-- versionCode: 105 -->',
       discoveredAt: Date.now(),
     });
     buildAppUpdateBody(body, panelEl, true);
@@ -101,13 +101,13 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('底层原生更新（updateScope === native）即使带有轻量资源地址也关闭秒级更新按钮', () => {
     const nativeUpdate: AvailableUpdate = {
-      version: '1.3.25',
-      versionCode: 104,
+      version: '1.3.26',
+      versionCode: 105,
       source: 'cloud',
       updateType: 'incremental',
       updateScope: 'native',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26&asset=bundle',
       bundleSize: 1800000,
       bundleSha256: 'a'.repeat(64),
       fileSize: 21 * 1024 * 1024,
@@ -121,7 +121,7 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
     const buttons = Array.from(body.querySelectorAll('button')).map((b) => b.textContent?.trim());
     expect(buttons).toContain('下载并安装');
-    expect(buttons).not.toContain('一键秒级更新');
+    expect(buttons).not.toContain('轻量更新');
     const badge = body.querySelector('.app-update-badge')?.textContent?.trim();
     expect(badge).toBe('需完整安装');
     const rec = body.querySelector('.app-update-recommend') as HTMLElement;
@@ -131,13 +131,13 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('首页更新弹窗在原生底层更新时同样关闭秒级更新按钮并展示推荐理由', () => {
     const nativeUpdate: AvailableUpdate = {
-      version: '1.3.25',
-      versionCode: 104,
+      version: '1.3.26',
+      versionCode: 105,
       source: 'cloud',
       updateType: 'full',
       updateScope: 'native',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.25&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.26&asset=bundle',
       fileSize: 21 * 1024 * 1024,
       minNativeVersionCode: 100,
       releaseNotes: '升级更新下载断点重连能力',
@@ -150,7 +150,7 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
       expect(sheet).not.toBeNull();
       const buttons = Array.from(sheet.querySelectorAll('button')).map((b) => b.textContent?.trim());
       expect(buttons).toContain('下载完整包');
-      expect(buttons).not.toContain('一键秒级更新');
+      expect(buttons).not.toContain('轻量更新');
       expect(sheet.querySelector('.home-update-badge')?.textContent?.trim()).toBe('需完整安装');
       const rec = sheet.querySelector('.home-update-recommend') as HTMLElement;
       expect(rec?.dataset.recommend).toBe('full');
