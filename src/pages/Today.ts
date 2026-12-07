@@ -121,9 +121,11 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   const headerLeft = el('div', { class: 'today-topbar-left' });
   const greetingEl = el('h1', { class: 'today-greeting', text: greeting });
   const subtitleRow = el('div', { class: 'today-subtitle-row' });
+  const weekDayNames = ['日', '一', '二', '三', '四', '五', '六'];
+  const todayDateLabel = `${now.getMonth() + 1} 月 ${now.getDate()} 日 · 星期${weekDayNames[now.getDay()]}`;
   const subtitleText = el('p', {
     class: 'today-subtitle',
-    text: isViewingToday ? '规律的小事，也值得认真对待。' : `正在查看 ${currentViewDate} 安排`,
+    text: isViewingToday ? todayDateLabel : `正在查看 ${currentViewDate} 安排`,
   });
   subtitleRow.append(subtitleText);
 
@@ -553,8 +555,8 @@ function renderSlotGroup(
     header.append(tag, statusPill);
   } else if (pendingItems.length > 0) {
     const batchLabel = pendingItems.length > 1
-      ? `一键打卡 (${pendingItems.length}种)`
-      : '一键打卡';
+      ? `全部已服 (${pendingItems.length}种)`
+      : '全部已服';
     const batchBtn = el('button', {
       class: `today-batch-take-btn${isNextFocus ? ' is-primary' : ''}`,
       type: 'button',
@@ -594,7 +596,7 @@ function renderSlotGroup(
         onRefresh();
       } catch (error) {
         batchBtn.disabled = false;
-        toast(error instanceof Error && error.message ? error.message : '一键打卡失败');
+        toast(error instanceof Error && error.message ? error.message : '批量打卡失败');
       }
     };
     header.append(tag, batchBtn);

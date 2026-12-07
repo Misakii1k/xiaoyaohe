@@ -531,7 +531,7 @@ async function runHostSession(
     }
     const effectiveShareInventory = Boolean(shareInventory);
     if (policy === 'overwrite-local' && !joinPayload.allowOverwrite) {
-      throw new Error('对方未开启「允许被覆盖」。请对方打开该开关，或改用智能合并。');
+      throw new Error('对方未开启「允许被覆盖」。请对方打开该开关，或改用按条目合并。');
     }
     // overwrite-remote: host takes remote data — host always consents by choosing it.
     const merged = await mergeLanSnapshotsWithPolicy(localSnapshot, remoteSnapshot, policy);

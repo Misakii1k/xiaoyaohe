@@ -464,7 +464,7 @@ async function applyMedicationPatch(
 
 export const listMyMedications: AssistantTool = {
   name: 'list_my_medications',
-  label: '翻翻药品清单',
+  label: '查询药品清单',
   risk: 'read',
   description: '查询登记过的所有药：名字、规格、每次用量、提醒时段与精确时间、餐前餐后、服药星期、周期用药、日均消耗、剩余库存与预警线、过期日，以及各时段整体提醒的设置。默认静默返回数据不弹卡片，方便回答单药问答、计算或改药前核对；只有用户明确要浏览「全部药品」或「全部库存列表」时，才传 showCard=true 展示「我的药物」卡片。',
   parameters: {
@@ -528,7 +528,7 @@ export const listMyMedications: AssistantTool = {
         tone: attentionCount > 0 ? 'warning' : 'neutral',
         body: medicationRows.length > 0
           ? `每张药物条目显示规格、提醒时间和库存状态。${hiddenMedicationCount > 0 ? ` 还有 ${hiddenMedicationCount} 种药物未展开。` : ''}${needsReview.length > 0 ? ` 另有 ${needsReview.length} 个时段整体提醒待复核。` : ''}`
-          : '可以先添加药物，再让小助手帮你整理服药安排。',
+          : '可以先添加药物，再通过助手整理服药安排。',
         items: medicationRows.slice(0, 8),
         facts: [
           { label: '药物数', value: `${medicationRows.length} 种` },
@@ -589,7 +589,7 @@ export const listMyMedications: AssistantTool = {
 
 export const listDeletedMedications: AssistantTool = {
   name: 'list_deleted_medications',
-  label: '看看已删除的药品',
+  label: '查看已删除药品',
   risk: 'read',
   description: '查询回收站里已软删除的药品列表，方便确认并恢复误删的药品。',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -611,7 +611,7 @@ export const listDeletedMedications: AssistantTool = {
       badge: `${deleted.length} 种`,
       tone: 'neutral',
       body: deleted.length > 0
-        ? '告诉我药名，我可以帮你把误删的药和它的提醒一起恢复回来。'
+        ? '提供药名后，可将误删的药品及提醒一并恢复。'
         : '目前没有已删除的药品记录。',
       items,
     };
@@ -626,7 +626,7 @@ export const listDeletedMedications: AssistantTool = {
 
 export const restoreMedication: AssistantTool = {
   name: 'restore_medication',
-  label: '帮忙恢复误删的药品',
+  label: '恢复已删除药品',
   risk: 'low',
   description: '把已软删除的药品及其原提醒规则恢复回药箱，并重新安排闹钟提醒。',
   parameters: {
@@ -679,7 +679,7 @@ export const restoreMedication: AssistantTool = {
 
 export const addMedication: AssistantTool = {
   name: 'add_medication',
-  label: '帮忙新增一种药',
+  label: '新增药品',
   risk: 'low',
   description: '在药箱里新增一种药。必填药名；可填规格、每次用量、提醒时段、各时段自定义时间、餐前餐后、服药星期、周期用药、过期日、提醒方式、初始库存、单盒数量与低库存预警线。',
   parameters: {
@@ -850,7 +850,7 @@ export const addMedication: AssistantTool = {
 
 export const updateMedication: AssistantTool = {
   name: 'update_medication',
-  label: '帮忙改一下药品信息',
+  label: '修改药品信息',
   risk: 'low',
   description: '修改一种已存在药品的任意档案或计划字段：药名、规格、每次用量与结构化剂量、备注、过期日、服药时段（覆盖/增/删）、各时段提醒时间、餐前/餐中/餐后、服药星期、周期用药、提醒方式、单时段规则启停，以及库存单位/单盒数量/低库存预警线。支持一键撤销。',
   parameters: {
@@ -1147,7 +1147,7 @@ export const batchUpdateMedications: AssistantTool = {
 
 export const deleteMedication: AssistantTool = {
   name: 'delete_medication',
-  label: '帮忙删除一种药',
+  label: '删除药品',
   risk: 'high',
   description: '软删除一种药品（连带提醒规则、计划快照）。服药记录保留以便历史追溯，之后也可从回收站恢复。请先确认用户真的要删除。',
   parameters: {
@@ -1332,7 +1332,7 @@ export const batchImportMedicationsTool: AssistantTool = {
   confirm(args) {
     const list = Array.isArray(args.medications) ? (args.medications as Array<Record<string, unknown>>) : [];
     const names = list.map((m) => str(m.name)).filter(Boolean);
-    return `确认一键将以下 ${names.length} 种药品批量录入到药箱中吗？\n${names.map((n, i) => `${i + 1}. ${n}`).join('\n')}`;
+    return `确认将以下 ${names.length} 种药品批量录入药箱？\n${names.map((n, i) => `${i + 1}. ${n}`).join('\n')}`;
   },
   async run(args) {
     const list = Array.isArray(args.medications) ? (args.medications as Array<Record<string, unknown>>) : [];

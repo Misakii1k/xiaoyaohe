@@ -34,7 +34,7 @@ type InventoryAction = (typeof INVENTORY_ACTION_VALUES)[number];
 
 export const editInventory: AssistantTool = {
   name: 'edit_inventory',
-  label: '帮忙改一下库存',
+  label: '修改药品库存',
   risk: 'low',
   description: '修改某种药的库存数量。支持三种操作：set=直接设为剩余多少；add=在现有基础上加多少（补货）；mark_empty=直接标记用完。支持直接传散量（quantity），也支持按盒/按瓶（packageCount + packageUnit）结合药箱已有或传入的 packageQuantity 自动换算，并可顺便记录有效期。',
   parameters: {
@@ -294,7 +294,7 @@ export const getInventoryLogs: AssistantTool = {
       badge: `${logs.length} 条记录`,
       tone: 'neutral',
       body: logs.length > 0
-        ? `列出了近 ${days} 天的操作历史。最近一次由本端记录的操作支持一键撤回。`
+        ? `列出了近 ${days} 天的操作历史。最近一次由本端记录的操作支持撤回。`
         : `近 ${days} 天内没有找到库存修改记录。`,
       items,
       facts: [
@@ -452,7 +452,7 @@ function formatRestockQty(value: number): string {
 
 export const getRestockPlanTool: AssistantTool = {
   name: 'get_restock_plan',
-  label: '算算哪些药需要买',
+  label: '核算需购清单',
   risk: 'read',
   description: '根据当前库存剩余量、每日用药消耗、低库存预警线、单盒数量和过期日期，直接核算「应该买哪些药、还够吃几天、建议买多少（含盒数换算）」，同时标出已过期/30天内临期需更换的药，以及未录库存或无排程无法自动核算的药。回答「该买哪些药」「快吃完了哪些」「出差/备药 N 天买多少」时直接调用本工具，不弹冗余库存卡。',
   parameters: {
@@ -775,7 +775,7 @@ export const batchRestockInventoryTool: AssistantTool = {
         tone: 'warning',
         body: reviewReasons.length > 0
           ? `以下项建议核对后再入库：${reviewReasons.slice(0, 4).join('；')}。点击下方按钮可直接带入库存核对表细调。`
-          : '已整理好识别清单，点击下方按钮进入库存核对表确认后即可一键保存。',
+          : '已整理好识别清单，点击下方按钮进入库存核对表确认后即可保存。',
         items: cardItems,
         inventoryReviewItems: reviewItems,
         inventoryReviewLabel: '打开库存核对表细调',

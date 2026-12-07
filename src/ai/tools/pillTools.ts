@@ -64,7 +64,7 @@ function renderCompactAnnotatedThumbnail(
 
 export const countPillsTool: AssistantTool = {
   name: 'count_pills',
-  label: '视觉清点药片',
+  label: '清点药片',
   description:
     '对用户上传的药片照片进行视觉定位与计数，支持散落/混合药片（loose）及整板泡罩铝塑板（blister）。当用户发送药片照片、或询问“帮我数药片”、“这里有多少粒药”、“还剩几颗”时调用。若用户未附带图片，工具会提示上传照片。',
   parameters: {
@@ -108,7 +108,7 @@ export const countPillsTool: AssistantTool = {
     if (!rawImage) {
       return {
         ok: false,
-        error: '未检测到药片图片。请在聊天框点击图片按钮上传一张药片照片（支持散落桌面或整板泡罩），我马上帮您数！',
+        error: '未检测到药片图片。点击聊天框图片按钮上传散落或整板药片照片后即可计数。',
       };
     }
 

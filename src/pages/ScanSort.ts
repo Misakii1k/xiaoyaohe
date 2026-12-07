@@ -217,7 +217,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     const bannerLeft = el('div', { class: 'scan-banner-left' });
     bannerLeft.append(
       el('h2', { class: 'scan-banner-title', text: '分药助手' }),
-      el('div', { class: 'scan-banner-sub', text: '轻松管理每日用药' })
+      el('div', { class: 'scan-banner-sub', text: '按时段核对每日分装' })
     );
     const bannerVisual = el('div', { class: 'scan-banner-visual' });
     bannerVisual.append(render3dMedia(pillboxBannerImg, getPillboxMachine3dSvg, '盒宝 · 分药小管家', 'scan-banner-img'));
@@ -287,7 +287,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     const pillCountInfo = el('div', { class: 'scan-quick-info' });
     pillCountInfo.append(
       el('div', { class: 'scan-quick-title', text: '快速数药片' }),
-      el('div', { class: 'scan-quick-desc', text: '拍照秒级清点' })
+      el('div', { class: 'scan-quick-desc', text: '拍照清点药片' })
     );
     pillCountQuick.append(pillCountIcon, pillCountInfo);
     pillCountQuick.onclick = () => void enterMode('pill', () => void openPillCamera());
@@ -537,7 +537,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     setResultBusy(resultBox, false);
     if (mode === 'code') {
       reader.style.display = '';
-      setHint(hint, 'info', '对准药盒上的条形码或追溯码，认出后告诉您放哪格');
+      setHint(hint, 'info', '对准药盒上的条形码或追溯码，识别后提示对应药格');
       try {
         const started = await startScan({
           containerId: reader.id,

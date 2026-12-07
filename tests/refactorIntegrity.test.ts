@@ -276,7 +276,7 @@ describe('refactor integrity and modularity contracts', () => {
     const suggested = evaluateDoseReview('每次2粒', undefined, '', '粒');
     expect(suggested.kind).toBe('suggested');
     expect(suggested.tone).toBe('warn');
-    expect(suggested.message).toContain('猜您每次吃 2粒');
+    expect(suggested.message).toContain('推测每次服药 2粒');
 
     // Empty dose
     const empty = evaluateDoseReview('', undefined, '');

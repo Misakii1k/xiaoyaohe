@@ -129,7 +129,7 @@ async function buildDayPlanResult(targetDate: LocalDate, dateLabel: string, show
 
 export const getTodayPlan: AssistantTool = {
   name: 'get_today_plan',
-  label: '看看今天的吃药安排',
+  label: '查询今日用药安排',
   risk: 'read',
   description: '查询今天要吃哪些药、各时段时间和用量，以及哪些已经吃了、哪些还没吃。回答"今天吃什么药/还有什么没吃"类问题前先调用它；若只是后台核对信息不想弹卡，可传 showCard=false。',
   parameters: {
@@ -146,7 +146,7 @@ export const getTodayPlan: AssistantTool = {
 
 export const getDayPlan: AssistantTool = {
   name: 'get_day_plan',
-  label: '查一下指定日期的服药记录',
+  label: '查询指定日期服药记录',
   risk: 'read',
   description: '查询指定某一天（如 "昨天"、"前天" 或 "YYYY-MM-DD"）的服药安排与实际已服/跳过/未服明细。',
   parameters: {
@@ -167,7 +167,7 @@ export const getDayPlan: AssistantTool = {
 
 export const getAdherenceReport: AssistantTool = {
   name: 'get_adherence_report',
-  label: '算算最近吃药按时率',
+  label: '统计近期服药按时率',
   risk: 'read',
   description: '统计最近 N 天（默认 7 天，最多 30 天）按时吃药的情况：该吃几次、吃了几次、跳过和漏掉几次。',
   parameters: {
@@ -224,7 +224,7 @@ export const getAdherenceReport: AssistantTool = {
 
 export const markMedication: AssistantTool = {
   name: 'mark_medication',
-  label: '帮忙更新服药记录',
+  label: '更新服药记录',
   risk: 'low',
   description: '把某种药某个时段记成"已吃"(taken)、"跳过"(skipped) 或"撤销/恢复待服"(undo)。真正支持今天及今天以前的任意历史日期（如 "2026-11-29"、"昨天"、"前天"），不传 date 默认今天。撤销时会自动恢复对应库存扣减。',
   parameters: {
@@ -329,7 +329,7 @@ export const markMedication: AssistantTool = {
 
 export const setReminderTime: AssistantTool = {
   name: 'set_reminder_time',
-  label: '调整吃药提醒时间',
+  label: '修改提醒时间',
   risk: 'low',
   description: '把某种药某个时段的提醒改到新的时间（24 小时制 HH:mm）。若该药尚未设置该时段则自动添加；若该时段只有这一种药，自动同步修改该时段整体闹钟时间；若同段还有其他药，会返回同段药品与当前整体闹钟时间，便于询问用户是改整体还是追加额外提醒时间点。',
   parameters: {

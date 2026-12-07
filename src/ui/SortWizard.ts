@@ -286,7 +286,7 @@ export function openSortWizard(
     check.append(icon('check'));
     const sorted = items.filter((item) => !item.isRest && !item.expired).length;
     const title = el('h3', { class: 'med-wizard-name', html: `${sorted} 盒药都分好了` });
-    const sub = el('p', { class: 'med-wizard-sub', html: '到点会提醒您吃；吃完记得在「今天」里打个勾。' });
+    const sub = el('p', { class: 'med-wizard-sub', html: '到点会提醒服药；服药后可在「今天」页面勾选记录。' });
     const list = el('div', { class: 'med-wizard-summary-list' });
     for (const item of items) {
       const row = el('div', { class: 'med-wizard-summary-row' });

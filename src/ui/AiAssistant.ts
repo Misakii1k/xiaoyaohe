@@ -136,8 +136,8 @@ export function mountGlobalAssistant(): void {
   const newChatBtn = el('button', {
     class: 'ai-header-btn ai-panel-new',
     type: 'button',
-    'aria-label': '开启新对话',
-    title: '开启新对话',
+    'aria-label': '新对话',
+    title: '新对话',
   }, [icon('plus')]) as HTMLButtonElement;
 
   const historyBtn = el('button', {
@@ -566,7 +566,7 @@ export function mountGlobalAssistant(): void {
     saveLastActiveAt(Date.now());
     renderWelcome(Boolean(opts?.autoRotatedFromIdle));
     refreshHeaderStatus();
-    if (opts?.announce) toast('已开启新对话');
+    if (opts?.announce) toast('已新建对话');
   }
 
   function loadSessionIntoView(session: AssistantSessionSummary): void {
@@ -660,7 +660,7 @@ export function mountGlobalAssistant(): void {
 
     const actions = el('div', { class: 'ai-history-sheet-actions' }, [
       createButton({
-        label: '开启新对话',
+        label: '新建对话',
         icon: 'plus',
         onClick: () => {
           sheet?.close();
@@ -907,7 +907,11 @@ export function mountGlobalAssistant(): void {
     history.push({ role: 'user', content: displayText });
     saveLastActiveAt(Date.now());
 
-    const initialThinking = imageCount > 1 ? `正在看 ${imageCount} 张图` : imageCount === 1 ? '正在看图' : '正在思考';
+    const initialThinking = imageCount > 1
+      ? `正在读取 ${imageCount} 张图片`
+      : imageCount === 1
+        ? '正在读取图片'
+        : '正在连接模型';
     const trace = createToolTrace(initialThinking);
     const botMsg = el('div', { class: 'ai-msg is-bot' }, [trace.element]);
     logInner.append(botMsg);
@@ -922,8 +926,21 @@ export function mountGlobalAssistant(): void {
     let streamTimerId = 0;
     let lastRenderTs = 0;
 
+    function resetDraftBubble(): void {
+      if (streamTimerId) {
+        window.clearTimeout(streamTimerId);
+        streamTimerId = 0;
+      }
+      streamedText = '';
+      lastRenderedText = '';
+      if (streamBubble) {
+        streamBubble.remove();
+        streamBubble = null;
+      }
+    }
+
     function flushStreamRender(forceScroll = false): void {
-      if (!streamBubble || streamedText === lastRenderedText) {
+      if (!streamBubble || !streamedText.trim() || streamedText === lastRenderedText) {
         if (forceScroll) scrollToBottom();
         return;
       }
@@ -964,7 +981,18 @@ export function mountGlobalAssistant(): void {
         attachments: attList.length > 0 ? attList : undefined,
         modelOverride: prefs.modelOverride,
         reasoningEffort: prefs.reasoningEffort,
-        confirmTool: (message) => confirmDialog(message, '好，就这么办'),
+        confirmTool: (message) => confirmDialog(message, '确认执行'),
+        onPhase: (phase, detail) => {
+          trace.setPhase(phase, detail);
+          scrollToBottom();
+        },
+        onReasoning: (delta) => {
+          trace.appendReasoning(delta);
+          scrollToBottom();
+        },
+        onRoundReset: () => {
+          resetDraftBubble();
+        },
         onToolStart: (name, label) => {
           trace.startTool(name, label);
           scrollToBottom();
@@ -974,7 +1002,9 @@ export function mountGlobalAssistant(): void {
         },
         onText: (delta) => {
           streamedText += delta;
+          if (!streamedText.trim()) return;
           if (!streamBubble) {
+            trace.setPhase('answering');
             streamBubble = el('div', { class: 'ai-bubble' });
             botMsg.append(streamBubble);
           }
@@ -987,15 +1017,17 @@ export function mountGlobalAssistant(): void {
       }
 
       const toolSteps = trace.finalize();
-      history.push({ role: 'assistant', content: reply.markdown });
+      const finalMarkdown = reply.markdown.trim();
+      const effectiveMarkdown = finalMarkdown || (reply.blocks.length === 0 ? '已完成操作。' : '');
+      history.push({ role: 'assistant', content: effectiveMarkdown });
 
       const activeBubble = streamBubble as HTMLElement | null;
-      if (reply.markdown) {
+      if (effectiveMarkdown) {
         const targetBubble = activeBubble ?? el('div', { class: 'ai-bubble' });
         if (!activeBubble) botMsg.append(targetBubble);
         targetBubble.replaceChildren(
-          renderAssistantMarkdown(reply.markdown),
-          createReplyFooter(reply.markdown, true, triggerRetryFromReply),
+          renderAssistantMarkdown(effectiveMarkdown),
+          createReplyFooter(effectiveMarkdown, true, triggerRetryFromReply),
         );
       } else if (activeBubble) {
         activeBubble.remove();
@@ -1008,7 +1040,7 @@ export function mountGlobalAssistant(): void {
       }
 
       scrollToBottom();
-      persistExchange(currentSessionId, displayText, reply, toolSteps);
+      persistExchange(currentSessionId, displayText, { ...reply, markdown: effectiveMarkdown }, toolSteps);
     } catch (e) {
       if (streamTimerId) {
         window.clearTimeout(streamTimerId);
@@ -1019,12 +1051,12 @@ export function mountGlobalAssistant(): void {
       history.pop();
       if (e instanceof AssistantError) {
         if (e.kind === 'unconfigured') addSettingsHint(e.message);
-        else if (e.kind === 'cancelled') addMsg('bot', '好，先停下来了。需要时随时再问我。');
+        else if (e.kind === 'cancelled') addMsg('bot', '已停止本次回复。');
         else addErrorMsg(e.message, retryPayload);
       } else if (e instanceof Error && e.message.includes('已取消')) {
-        addMsg('bot', '好的，先不发了。想用的时候再点我。');
+        addMsg('bot', '已取消发送。');
       } else {
-        addErrorMsg(`出了点小状况：${e instanceof Error ? e.message : String(e)}`, retryPayload);
+        addErrorMsg(`请求失败：${e instanceof Error ? e.message : String(e)}`, retryPayload);
       }
     } finally {
       if (streamTimerId) {

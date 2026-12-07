@@ -377,12 +377,12 @@ export function buildBoxPhotoStudio(options: BoxPhotoStudioOptions): BoxPhotoStu
     });
     buttons.push(cancel);
 
-    const title = el('div', { class: 'big', html: '药盒照片与展台大图' });
+    const title = el('div', { class: 'big', html: '药盒照片管理' });
     const hint = el('div', {
       class: 'muted',
       html: photoKind === 'ai_packshot'
-        ? '当前呈现为纯白底 AI 商业展台大图。可以随时恢复为原始拍摄照片，或再次生成。'
-        : '当前呈现为原拍摄照片。可以点击生成 AI 展台大图，或重新拍照/裁切。',
+        ? '当前使用的是生成的白底商品图，可恢复原拍照片或重新生成。'
+        : '当前使用的是原拍照片，可生成白底商品图，或重新拍照、裁切。',
     });
     const actions = el('div', { class: 'box-photo-sheet-actions' }, buttons);
     const sheet = openBottomSheet({

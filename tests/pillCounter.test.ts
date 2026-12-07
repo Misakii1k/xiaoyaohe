@@ -115,7 +115,7 @@ describe('AI assistant count_pills tool', () => {
   it('is registered in assistantTools list', () => {
     const found = assistantTools.find((t) => t.name === 'count_pills');
     expect(found).toBeDefined();
-    expect(found?.label).toBe('视觉清点药片');
+    expect(found?.label).toBe('清点药片');
   });
 
   it('prompts the user to attach an image when no image is provided', async () => {

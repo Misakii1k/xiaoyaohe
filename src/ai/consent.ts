@@ -15,7 +15,7 @@ const sessionApprovals = new Set<string>();
 
 const KIND_LABEL: Record<AiConsentCategory, string> = {
   health: '药盒、药单或用药信息',
-  assistant: '你和小助手的对话内容',
+  assistant: '您与助手的对话内容',
 };
 
 export function consentCategoryFor(kind: AiDataKind): AiConsentCategory {

@@ -96,8 +96,8 @@ function buildStatusSummary(snap: WelcomeSnapshot): string {
   if (snap.pendingToday > 0) parts.push(`今日还有 ${snap.pendingToday} 项待服`);
   else if (snap.medCount > 0) parts.push('今日用药已全部打卡');
   if (snap.lowStockCount > 0) parts.push(`${snap.lowStockCount} 种药库存偏低`);
-  if (parts.length > 0) return `${parts.join(' · ')}，随时可以问我或发图录入。`;
-  return '可以查用药计划、算补货，也可以发最多 9 张药盒或处方照片让我帮你识别录入。';
+  if (parts.length > 0) return `${parts.join(' · ')}，可以直接查询或发图录入。`;
+  return '可查询用药计划、核算补货，或发送最多 9 张药盒与处方照片进行识别录入。';
 }
 
 export function renderWelcomeView(options: WelcomeViewOptions): HTMLElement {
@@ -109,14 +109,14 @@ export function renderWelcomeView(options: WelcomeViewOptions): HTMLElement {
   const title = el('h3', { class: 'ai-welcome-title', text: heroGreeting() });
   const summaryEl = el('p', {
     class: 'ai-welcome-summary',
-    text: '可以问用药计划、算补货，也可以发药单或药盒照片让我直接整理。',
+    text: '可查询用药计划、核算补货，或发送药单与药盒照片识别录入。',
   });
   hero.append(avatar, title, summaryEl);
 
   if (options.autoRotatedFromIdle) {
     hero.append(el('div', {
       class: 'ai-welcome-idle-tag',
-      text: '已为你开启新一轮对话，之前的记录可在右上角历史中查看',
+      text: '已新建对话，之前的记录可在右上角历史中查看',
     }));
   }
   wrap.append(hero);
@@ -126,8 +126,8 @@ export function renderWelcomeView(options: WelcomeViewOptions): HTMLElement {
   if (!cfg.baseUrl || !cfg.apiKey) {
     const setupBanner = el('div', { class: 'ai-setup-card' });
     const setupCopy = el('div', { class: 'ai-setup-copy' }, [
-      el('strong', { text: '还没连上 AI 服务' }),
-      el('span', { text: '先去填好服务地址和密钥，我就能马上帮你查药、识图和算库存。' }),
+      el('strong', { text: '尚未配置 AI 服务' }),
+      el('span', { text: '填写服务地址和密钥后，即可查询用药、识别图片和核算库存。' }),
     ]);
     const setupBtn = el('button', {
       class: 'ai-setup-btn',
@@ -149,24 +149,24 @@ export function renderWelcomeView(options: WelcomeViewOptions): HTMLElement {
       id: 'today',
       icon: 'calendar',
       title: '今日用药安排',
-      desc: '看各时段该吃什么，直接打卡',
+      desc: '查看各时段待服药品并直接记录',
       badgeNode: todayBadgeEl,
       action: () => options.onPrompt('今天有哪些用药安排？'),
     },
     {
       id: 'scan',
       icon: 'camera',
-      title: '拍单/药盒录入',
-      desc: '最多发 9 张图，自动建档或补库',
+      title: '拍单或药盒录入',
+      desc: '最多发送 9 张图，识别建档或补库',
       action: options.onAttachPhoto,
     },
     {
       id: 'restock',
       icon: 'box',
-      title: '算算该买哪些药',
-      desc: '按余量和每日用量核对购药清单',
+      title: '核算需购清单',
+      desc: '按余量和每日用量计算近期需补药品',
       badgeNode: stockBadgeEl,
-      action: () => options.onPrompt('帮我算算最近该买哪些药'),
+      action: () => options.onPrompt('核算最近需要补充哪些药品'),
     },
     {
       id: 'safety',

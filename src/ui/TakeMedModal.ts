@@ -160,7 +160,7 @@ export function openTakeMedModal(options: TakeMedModalOptions): void {
     try {
       takeBtn.disabled = true;
       await setOccurrenceAction(occurrence, 'taken');
-      toast('服药打卡成功！');
+      toast('已记录服药');
       close();
       onDone?.();
     } catch (error) {

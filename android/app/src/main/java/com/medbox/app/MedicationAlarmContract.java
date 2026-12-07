@@ -56,7 +56,7 @@ final class MedicationAlarmContract {
         NotificationChannel strong = new NotificationChannel(
             CHANNEL_STRONG, "用药增强提醒", NotificationManager.IMPORTANCE_HIGH
         );
-        strong.setDescription("高优先级用药通知与振动（声音由专属闹钟引擎管理）");
+        strong.setDescription("高优先级用药通知与振动（声音由闹钟引擎管理）");
         strong.enableVibration(true);
         strong.setVibrationPattern(new long[]{0, 500, 250, 500});
         // 关键：通知渠道彻底静音，避免 Android 系统自动播放系统提示音
@@ -68,7 +68,7 @@ final class MedicationAlarmContract {
         NotificationChannel alarm = new NotificationChannel(
             CHANNEL_ALARM, "用药全屏提醒", NotificationManager.IMPORTANCE_HIGH
         );
-        alarm.setDescription("需要立即处理的全屏用药提醒（声音由专属闹钟引擎管理）");
+        alarm.setDescription("需要立即处理的全屏用药提醒（声音由闹钟引擎管理）");
         alarm.enableVibration(true);
         alarm.setVibrationPattern(new long[]{0, 700, 250, 700, 250, 700});
         // 关键：全屏通知渠道彻底静音
@@ -489,7 +489,7 @@ final class MedicationAlarmContract {
             payload.put("mode", data.optString("mode", "strong"));
             payload.put("data", data);
         } else {
-            payload.put("title", "⏰ 该吃药了");
+            payload.put("title", "该吃药了");
             payload.put("body", (data == null ? "用药提醒" : data.optString("medicationName", "用药提醒")) + " · 稍后提醒");
             payload.put("mode", data == null ? "strong" : data.optString("reminderMode", "strong"));
             payload.put("data", data != null ? data : new JSONObject());

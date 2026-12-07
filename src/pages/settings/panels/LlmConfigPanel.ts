@@ -370,7 +370,7 @@ export function renderAiConsentPanel(): HTMLElement {
         head,
         el('div', {
           class: 'settings-subcard-desc',
-          text: '每家服务商第一次发送数据前会询问你，之后可在这里撤销。',
+          text: '每家服务商首次发送数据前会征求您的确认，之后可在这里撤销。',
         }),
         renderAiConsentControls(() => setChip(panelElement, aiConsentChip())),
       );

@@ -36,12 +36,12 @@ export function buildCacheStorageBody(
       if (signal?.aborted) return;
       cacheSizeTextEl.textContent = info.formatted;
       onChipChange?.({
-        text: info.bytes > 0 ? info.formatted : '已是最佳状态',
+        text: info.bytes > 0 ? info.formatted : '无缓存',
         tone: info.bytes > 50 * 1024 * 1024 ? 'warn' : 'ok',
       });
     } catch {
       cacheSizeTextEl.textContent = '0 B';
-      onChipChange?.({ text: '已是最佳状态', tone: 'ok' });
+      onChipChange?.({ text: '无缓存', tone: 'ok' });
     }
   }
 
@@ -61,7 +61,7 @@ export function buildCacheStorageBody(
     } finally {
       isClearing = false;
       clearBtn.disabled = false;
-      clearBtn.textContent = '一键清理缓存';
+      clearBtn.textContent = '清理缓存';
     }
   };
 

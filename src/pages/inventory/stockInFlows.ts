@@ -253,7 +253,7 @@ export function openTextStockInSheet(params: {
   const { meds, signal, onReview } = params;
   let sheet: BottomSheetHandle | undefined;
 
-  const title = el('h2', { class: 'inventory-sheet-title', text: '文字 / 订单智能入库' });
+  const title = el('h2', { class: 'inventory-sheet-title', text: '文字或订单入库' });
   const hint = el('p', {
     class: 'inventory-sheet-hint',
     text: '直接输入或粘贴购药清单、网购订单文字，支持按盒/瓶自动换算。',
@@ -288,7 +288,7 @@ export function openTextStockInSheet(params: {
   pasteRow.append(pasteBtn);
 
   const parseBtn = createButton({
-    label: '智能解析并核对',
+    label: '解析并核对',
     icon: 'sparkles',
     onClick: async () => {
       const text = textarea.value.trim();
@@ -330,7 +330,7 @@ export function openTextStockInSheet(params: {
   ]);
 
   sheet = openBottomSheet({
-    label: '文字或订单智能入库',
+    label: '文字或订单入库',
     className: 'stockin-text-sheet',
     content: [title, hint, textarea, pasteRow, actions],
     initialFocus: textarea,

@@ -176,6 +176,6 @@ test('places the unified AI assistant pill at the top-right across all primary t
   await panel.getByRole('button', { name: '历史对话' }).click();
   const historyDialog = page.getByRole('dialog', { name: '历史对话' });
   await expect(historyDialog).toBeVisible();
-  await historyDialog.getByRole('button', { name: '开启新对话' }).click();
+  await historyDialog.getByRole('button', { name: '新建对话' }).click();
   await expect(historyDialog).toBeHidden();
 });

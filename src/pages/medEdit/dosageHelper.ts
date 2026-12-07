@@ -31,7 +31,7 @@ export function evaluateDoseReview(
       return {
         kind: 'explicit',
         tone: 'ok',
-        message: `看明白了：每次吃 ${explicit.quantity}${explicit.unit}，保存后每次记录吃药会自动扣掉剩余药量。`,
+        message: `已识别为每次 ${explicit.quantity}${explicit.unit}，保存后打卡时将自动扣减库存。`,
       };
     }
     return {
@@ -46,14 +46,14 @@ export function evaluateDoseReview(
     return {
       kind: 'suggested',
       tone: 'warn',
-      message: `猜您每次吃 ${suggestion.quantity}${suggestion.unit}，对不对请核实一下；没确认前不会自动扣剩余药量。`,
+      message: `推测每次服药 ${suggestion.quantity}${suggestion.unit}，请核对；确认前不会自动扣减库存。`,
     };
   }
 
   return {
     kind: 'empty',
     tone: 'warn',
-    message: '写清楚每次吃多少（比如 1 片），剩余药量才能自动帮您扣；不清楚就照药盒或医嘱抄。',
+    message: '填写明确的每次用量（如 1 片）后，打卡时会自动扣减库存；可对照药盒或医嘱填写。',
   };
 }
 

@@ -116,8 +116,8 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
 
     const items: Array<{ title: string; desc: string; icon: any; onClick: () => void }> = [
       {
-        title: '智能录入',
-        desc: '拍照/相册数药量',
+        title: '拍照录入',
+        desc: '拍药单或药盒入库',
         icon: 'sparkles',
         onClick: () => { sheet?.close(); openInventorySmartSheet(root, sorted, rulesByMedId, signal); },
       },
@@ -2237,8 +2237,8 @@ async function commitInventoryReviewEntry(med: Medication, entry: InventoryRevie
     {
       source: 'ai',
       sourceNote: entry.action === 'add'
-        ? `智能入库 +${formatQuantity(entry.item.inventory.remaining)}${entry.item.inventory.unit}${pkgDetail}`
-        : `智能盘点为 ${formatQuantity(remaining)}${unit}${pkgDetail}`,
+        ? `识别入库 +${formatQuantity(entry.item.inventory.remaining)}${entry.item.inventory.unit}${pkgDetail}`
+        : `识别盘点为 ${formatQuantity(remaining)}${unit}${pkgDetail}`,
     },
   );
   let latestMed = committed.med;

@@ -165,8 +165,8 @@ describe('settings information architecture contracts', () => {
     expect(settings).toContain("el('div', { class: 'settings-scan-card mt-2' })");
     expect(settings).toContain("el('div', { class: 'settings-scan-grid mt-2' })");
     expect(settings).toContain("html: '重新扫码绑定'");
-    expect(settings).toContain("html: '切换为专属二维码'");
-    expect(settings).toContain("html: '查看专属二维码'");
+    expect(settings).toContain("html: '切换为解锁二维码'");
+    expect(settings).toContain("html: '查看解锁二维码'");
     expect(settings).toContain("html: '扫描生活中的码绑定'");
     expect(settings).toContain("html: '试验扫码解锁'");
     expect(settings).toContain('仅 Android App 生效');

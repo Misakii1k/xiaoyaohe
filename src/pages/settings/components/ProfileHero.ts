@@ -22,7 +22,7 @@ export function openProfileNameSheet(onSaved?: (name: string) => void): void {
   const hint = el('p', {
     class: 'muted',
     style: 'margin:0 0 12px;font-size:13px;line-height:1.5;',
-    text: '多台手机在局域网同步时，会用头像和名字区分是不是同一位使用人，帮你决定是否共用药品库存。',
+    text: '多台手机在局域网同步时，会用头像和名称区分使用人，便于决定是否共用药品库存。',
   });
   const input = el('input', {
     type: 'text',

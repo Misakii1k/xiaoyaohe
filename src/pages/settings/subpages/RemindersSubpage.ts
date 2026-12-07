@@ -149,7 +149,7 @@ export async function renderRemindersSubpage(
 
   // 4. 紧凑单行入口：铃声 / 全屏防误触 / 扫码确认服药 / 测试提醒
   const ringtoneChip = () => ({
-    text: getAlarmRingtonePreference() === 'morning_energy' ? '专属音乐' : '系统默认',
+    text: getAlarmRingtonePreference() === 'morning_energy' ? '内置铃声' : '系统默认',
     tone: 'muted' as const,
   });
 

@@ -237,12 +237,12 @@ export async function renderMedEditPage(
   const step1 = el('div', { class: 'med-wizard-step-content med-step-1' });
 
   // 1.1 药盒照片卡
-  const photoCard = createSectionCard('药盒照片', 'camera', '拍照或上传清晰正面图，找药核对一目了然');
+  const photoCard = createSectionCard('药盒照片', 'camera', '拍照或上传正面图，便于核对药盒');
   photoCard.append(buildBoxPhotoBlock());
   step1.append(photoCard);
 
-  // 1.2 智能辅助录入卡
-  const smartCard = createSectionCard('智能快速填表', 'sparkles', '支持拍照识图或直接描述一句话，AI 自动填表');
+  // 1.2 辅助录入卡
+  const smartCard = createSectionCard('拍照或文字填表', 'sparkles', '拍照识别包装或输入文字，自动填入表单');
   smartCard.classList.add('med-smart-fill-card');
   const smartGrid = el('div', { class: 'smart-fill-grid' });
   const ocrBlock = buildAiPhotoBlock();
@@ -912,7 +912,7 @@ export async function renderMedEditPage(
     const inputId = 'med-edit-ai-description';
     const label = el('label', { class: 'nlu-label', htmlFor: inputId });
     label.append(icon('sparkles'));
-    label.append(el('span', { html: '说一句话，AI 帮你填' }));
+    label.append(el('span', { html: '文字描述自动填写' }));
     wrap.append(label);
 
     const input = el('textarea', {
@@ -939,26 +939,26 @@ export async function renderMedEditPage(
 
     const btn = el('button', { class: 'btn nlu-btn', type: 'button' } as any);
     btn.append(icon('sparkles'));
-    btn.append(el('span', { html: '让 AI 帮我填' }));
+    btn.append(el('span', { html: '识别并填写' }));
     btn.onclick = async () => {
       if (!isActive()) return;
       const desc = input.value.trim();
       if (!desc) {
-        toast('请先描述这种药');
+        toast('请先输入药品说明');
         return;
       }
-      setButtonBusy(btn, '正在帮你填…');
+      setButtonBusy(btn, '正在识别…');
       try {
         const draft = await parsePrescription(desc);
         if (!isActive()) return;
         applyDraftToForm(draft);
-        toast(`已经帮你填好了，有 ${Math.round(draft.confidence * 100)}% 把握，记得核对一遍`);
+        toast(`已填入表单（置信度 ${Math.round(draft.confidence * 100)}%），请核对`);
       } catch (e) {
         if (!isActive()) return;
         const msg = e instanceof ParsePrescriptionError ? e.message : String(e);
-        toast('这次没填上：' + msg);
+        toast('识别失败：' + msg);
       } finally {
-        if (isActive()) resetIconButton(btn, 'sparkles', '让 AI 帮我填');
+        if (isActive()) resetIconButton(btn, 'sparkles', '识别并填写');
       }
     };
     wrap.append(btn);
@@ -985,11 +985,11 @@ export async function renderMedEditPage(
         if (!isActive()) return;
         if (r.name && !nameInput.value.trim()) nameInput.value = r.name;
         applyInventoryToInputs(r.inventory);
-        toast(`已帮你填上剩余药量，有 ${Math.round(r.confidence * 100)}% 把握，记得核对`);
+        toast(`已填入剩余药量（置信度 ${Math.round(r.confidence * 100)}%），请核对`);
       } catch (e) {
         if (!isActive()) return;
         const msg = e instanceof IdentifyError ? e.message : String(e);
-        toast('这次没认出药量：' + msg);
+        toast('未识别出药量：' + msg);
       } finally {
         if (isActive()) resetIconButton(btn, 'camera', '拍票据/药盒辅助填写');
       }
@@ -1259,7 +1259,7 @@ export async function renderMedEditPage(
       if (explicit) {
         doseReview.append(el('div', {
           class: 'banner ok',
-          text: `看明白了：每次吃 ${explicit.quantity}${explicit.unit}，保存后每次记录吃药会自动扣掉剩余药量。`,
+          text: `已识别为每次 ${explicit.quantity}${explicit.unit}，保存后打卡时将自动扣减库存。`,
         }));
       }
       return;

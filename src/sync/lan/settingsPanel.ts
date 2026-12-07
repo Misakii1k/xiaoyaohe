@@ -105,7 +105,7 @@ export function renderLanSyncSettingsPanel(
   ]);
   const inventoryNote = el('p', {
     class: 'muted lan-sync-note',
-    text: '默认按条目智能合并，库存各自独立；若两台手机属于同一使用人或共用同一药箱，可勾选共用库存。',
+    text: '默认按条目合并，库存各自独立；若两台手机属于同一使用人或共用同一药箱，可勾选共用库存。',
   });
   const ownerRow = el('div', { class: 'lan-sync-owner-bar' });
   const renderLocalOwnerBar = (): void => {
@@ -312,7 +312,7 @@ export function renderLanSyncSettingsPanel(
   const scanCode = actionButton('scan', '扫一扫连接', 'tonal');
   const actions = el('div', { class: 'btn-row lan-sync-actions' }, [showCode, scanCode]);
   // 一键同步：立即对所有已配对设备做一次 join，不等 30 分钟轮询。
-  const syncAllBtn = actionButton('retry', '一键同步所有设备', 'tonal');
+  const syncAllBtn = actionButton('retry', '同步所有设备', 'tonal');
   const syncAllRow = el('div', { class: 'btn-row lan-sync-syncall-row' }, [syncAllBtn]);
 
   const buildPreferenceSummary = (): string => (
@@ -932,7 +932,7 @@ function promptLanSyncPolicy(input: {
       style: 'font-size:12.5px;line-height:1.45;margin:0 0 10px',
       text: `推荐采用「${recLabel}」，保留双方各自新增和打卡记录。`,
     });
-    const useMerge = actionButton('check', '智能合并（推荐）', input.recommended === 'merge' ? undefined : 'tonal');
+    const useMerge = actionButton('check', '按条目合并（推荐）', input.recommended === 'merge' ? undefined : 'tonal');
     const useLocal = actionButton('send', '用本机覆盖对方', recLocal ? undefined : 'tonal');
     const useRemote = actionButton('send', '用对方覆盖本机', recRemote ? undefined : 'tonal');
     useMerge.onclick = () => finish('merge');

@@ -29,7 +29,7 @@ export const OEM_GUIDES: readonly OemGuideItem[] = [
     name: '小米 / 红米',
     jumpText: '前往小米自启动与省电策略设置',
     steps: [
-      { title: '多任务后台卡片加锁', desc: '从屏幕底部上滑呼出多任务界面，长按小药盒卡片，点击「锁」图标加锁，防止被系统一键清理。' },
+      { title: '多任务后台卡片加锁', desc: '从屏幕底部上滑呼出多任务界面，长按小药盒卡片，点击「锁」图标加锁，防止被系统清理。' },
       { title: '允许自启动权限', desc: '打开手机「安全中心」→「应用管理」→「权限」→「自启动管理」，找到「小药盒」并开启自启动。' },
       { title: '开启后台弹出界面与悬浮窗', desc: '在安全中心「应用管理」→「小药盒」→「权限管理」中，开启「后台弹出界面」与「显示悬浮窗」，确保在玩手机时能直接全屏弹出提醒。' },
       { title: '省电策略设为无限制', desc: '在安全中心「应用管理」中找到小药盒，进入「省电策略」，将其修改为「无限制」。' },
@@ -77,7 +77,7 @@ export const OEM_GUIDES: readonly OemGuideItem[] = [
     jumpText: '打开应用系统设置',
     steps: [
       { title: '忽略电池优化', desc: '在应用详情设置中，将「电池」或「电池优化」设为「无限制」或「不受优化」。' },
-      { title: '多任务界面加锁', desc: '在最近任务（多任务）列表中，长按或向下拉动小药盒卡片，点击小锁图标防止一键清理。' },
+      { title: '多任务界面加锁', desc: '在最近任务（多任务）列表中，长按或向下拉动小药盒卡片，点击小锁图标防止被系统清理。' },
       { title: '开启无障碍服务', desc: '在系统设置「无障碍」中找到「小药盒无障碍服务」并开启。' },
     ],
   },
@@ -146,7 +146,7 @@ export function openKeepAliveGuideModal(preferredBrand?: OemBrand): void {
       } else {
         const res = await openOemKeepAliveSettings(activeOem.id);
         if (res.openedAction === 'app_details_fallback') {
-          toast('未能直接拉起厂商专属页，已打开系统应用设置');
+          toast('未能直接打开厂商设置页，已打开系统应用设置');
         }
       }
     };
@@ -379,7 +379,7 @@ export async function refreshKeepAlive(body: HTMLElement, panelEl: HTMLElement):
     );
     const lockDesc = el('div', {
       class: 'keepalive-card-desc',
-      text: '在最近任务里给小药盒加锁，防止一键清理。',
+      text: '在最近任务里给小药盒加锁，防止被系统清理。',
     });
     lockItem.append(lockHead, lockDesc);
     list.append(lockItem);
@@ -420,7 +420,7 @@ export async function refreshKeepAlive(body: HTMLElement, panelEl: HTMLElement):
       directJumpBtn.onclick = async () => {
         const res = await openOemKeepAliveSettings(deviceInfo.matchedOem);
         if (res.openedAction === 'app_details_fallback') {
-          toast('未能直接拉起厂商专属页，已打开系统应用设置');
+          toast('未能直接打开厂商设置页，已打开系统应用设置');
         }
       };
       autoBtnRow.append(directJumpBtn);

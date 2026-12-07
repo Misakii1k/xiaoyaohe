@@ -90,7 +90,7 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
   safetyIcon.append(icon('shield'));
   const safetyText = el('span', {
     class: 'home-update-safety-text',
-    text: '升级不会清除您的服药记录、药品清单或库存数据，请放心升级。',
+    text: '升级会保留服药记录、药品清单和库存数据。',
   });
   safetyBanner.append(safetyIcon, safetyText);
   container.append(safetyBanner);
@@ -109,7 +109,7 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
   );
 
   const badgeText = isIncremental
-    ? '秒级更新'
+    ? '轻量更新'
     : (update.updateScope === 'native' || recommendation.code === 'native-update-required' ? '需完整安装' : '完整更新');
   const badge = el('span', {
     class: `home-update-badge ${isIncremental ? 'is-incremental' : 'is-full'}`,
@@ -129,7 +129,7 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
   } else {
     metaParts.push('来源：官方更新服务');
   }
-  if (isIncremental && bundleMb) metaParts.push(`秒级更新约 ${bundleMb} MB`);
+  if (isIncremental && bundleMb) metaParts.push(`轻量更新约 ${bundleMb} MB`);
   if (fullMb) metaParts.push(`完整包约 ${fullMb} MB`);
 
   const metaEl = el('div', { class: 'home-update-meta', text: metaParts.join(' · ') });
@@ -150,7 +150,7 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     el('span', { class: 'home-update-recommend-tag', text: '推荐' }),
     el('span', {
       class: 'home-update-recommend-text',
-      text: `${recommendFull ? '下载完整包' : '一键秒级更新'}：${recommendReasonText}`,
+      text: `${recommendFull ? '下载完整包' : '轻量更新'}：${recommendReasonText}`,
     }),
   );
   container.append(recommendRow);
@@ -254,7 +254,7 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
       }, 800);
     } catch (error) {
       const msg = error instanceof Error ? error.message : '未知错误';
-      toast(`秒级更新未成功（${msg}），已为您切换至完整包下载`, 4200);
+      toast(`轻量更新未成功（${msg}），已切换为下载完整包`, 4200);
       if (incBtnEl) {
         incBtnEl.style.display = 'none';
       }
@@ -264,17 +264,17 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
       }
     } finally {
       triggerBtn.removeAttribute('aria-busy');
-      triggerBtn.textContent = '一键秒级更新';
+      triggerBtn.textContent = '轻量更新';
       setButtonsDisabled(false);
       progressBox.style.display = 'none';
     }
   };
 
-  // 双通道动态渲染：仅支持完整包时直接关闭秒级更新按钮；支持秒级时按推荐方式排序主次
+  // 双通道动态渲染：仅支持完整包时直接关闭轻量更新按钮；支持轻量更新时按推荐方式排序主次
   if (isIncremental) {
     const incBtn = el('button', {
       class: recommendFull ? 'btn tonal' : 'btn ui-button ui-button-primary',
-      text: '一键秒级更新',
+      text: '轻量更新',
     }) as HTMLButtonElement;
     incBtn.onclick = () => void executeIncrementalInstall(incBtn);
     buttonsToDisable.push(incBtn);

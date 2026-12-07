@@ -95,8 +95,7 @@ export async function renderMedListPage(root: HTMLElement, signal?: AbortSignal)
   const header = el('header', { class: 'med-header header' });
   const headerText = el('div');
   headerText.append(
-    el('h2', { class: 'med-header-title', text: '我的药品' }),
-    el('p', { class: 'med-header-sub', text: '每一份照顾，都井井有条。' })
+    el('h2', { class: 'med-header-title', text: '我的药品' })
   );
   header.append(headerText);
   content.append(header);
@@ -155,7 +154,7 @@ export async function renderMedListPage(root: HTMLElement, signal?: AbortSignal)
 
   // 4. 分区标题
   const sectionLabel = el('div', { class: 'section-label' });
-  const labelSpan = el('span', { text: '药箱里的日常' });
+  const labelSpan = el('span', { text: '药品清单' });
   const countSmall = el('small', { id: 'medCount', text: `${meds.length} 种药品` });
   sectionLabel.append(labelSpan, countSmall);
   content.append(sectionLabel);

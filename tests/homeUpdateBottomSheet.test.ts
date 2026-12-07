@@ -45,7 +45,7 @@ describe('首页更新提醒抽屉（career-ops 规范）', () => {
 
     // 1. 数据安全保障承诺
     const safetyText = sheet.querySelector('.home-update-safety-text')?.textContent;
-    expect(safetyText).toBe('升级不会清除您的服药记录、药品清单或库存数据，请放心升级。');
+    expect(safetyText).toBe('升级会保留服药记录、药品清单和库存数据。');
 
     // 2. 版本跃迁
     const versionTo = sheet.querySelector('.home-update-version-to')?.textContent;
@@ -53,14 +53,14 @@ describe('首页更新提醒抽屉（career-ops 规范）', () => {
 
     // 3. 类型徽章
     const badge = sheet.querySelector('.home-update-badge')?.textContent;
-    expect(badge).toBe('秒级更新');
+    expect(badge).toBe('轻量更新');
     expect(sheet.textContent).not.toContain('热更新');
     expect(sheet.textContent).not.toContain('DOM');
     expect(sheet.textContent).not.toContain('FAB');
 
     // 4. 双通道与本次跳过按钮
     const buttons = Array.from(sheet.querySelectorAll('button')).map((b) => b.textContent?.trim());
-    expect(buttons).toContain('一键秒级更新');
+    expect(buttons).toContain('轻量更新');
     expect(buttons).toContain('下载完整包');
     expect(buttons).toContain('本次跳过');
 
@@ -80,7 +80,7 @@ describe('首页更新提醒抽屉（career-ops 规范）', () => {
     expect(badge).toBe('完整更新');
 
     const buttons = Array.from(sheet.querySelectorAll('button')).map((b) => b.textContent?.trim());
-    expect(buttons).not.toContain('一键秒级更新');
+    expect(buttons).not.toContain('轻量更新');
     expect(buttons).toContain('下载完整包');
     expect(buttons).toContain('本次跳过');
 
@@ -158,7 +158,7 @@ describe('首页更新提醒抽屉（career-ops 规范）', () => {
   it('秒级更新失败时自动切换至完整包下载通道并聚焦', async () => {
     const handle = openHomeUpdateBottomSheet(mockUpdate);
     const sheet = handle.overlay.querySelector('.bottom-sheet')!;
-    const incBtn = Array.from(sheet.querySelectorAll('button')).find((b) => b.textContent?.includes('一键秒级更新'))!;
+    const incBtn = Array.from(sheet.querySelectorAll('button')).find((b) => b.textContent?.includes('轻量更新'))!;
     const fullBtn = Array.from(sheet.querySelectorAll('button')).find((b) => b.textContent?.includes('下载完整包'))!;
 
     // 模拟秒级更新触发失败

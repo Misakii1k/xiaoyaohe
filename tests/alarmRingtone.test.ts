@@ -109,10 +109,10 @@ describe('alarmRingtone 铃声设置与试听', () => {
     expect(settingsSource).toContain('function renderAlarmRingtoneCard');
     expect(settingsSource).toContain('body.append(renderAlarmRingtoneCard(rerender));');
     expect(settingsSource).toContain('用药提醒铃声');
-    expect(settingsSource).toContain('专属音乐（默认）');
+    expect(settingsSource).toContain('内置铃声（默认）');
     expect(settingsSource).toContain('系统自带铃声');
-    expect(settingsSource).toContain('试听专属提醒音乐（晨间活力）');
-    expect(settingsSource).toContain('停止试听专属铃声');
+    expect(settingsSource).toContain('试听内置铃声（晨间活力）');
+    expect(settingsSource).toContain('停止试听');
 
     expect(stylesSource).toContain('.settings-ringtone-card');
     expect(stylesSource).toContain('.settings-ringtone-list');

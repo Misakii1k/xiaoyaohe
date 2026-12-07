@@ -623,7 +623,7 @@
   white-space: nowrap;
 }
 
-/* ---- 多步工具执行进度与折叠条 ---- */
+/* ---- 多步工具执行与思考进度卡 ---- */
 .ai-trace {
   display: flex;
   flex-direction: column;
@@ -632,10 +632,22 @@
   inline-size: 100%;
 }
 
+.ai-trace.is-running {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 34%, var(--color-border));
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.06));
+}
+
+.ai-trace.is-running.is-answering {
+  border-color: var(--color-border);
+}
+
 .ai-trace-head {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   max-inline-size: 100%;
   min-block-size: 32px;
   padding: 4px 11px;
@@ -646,7 +658,7 @@
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   cursor: pointer;
   transition: border-color var(--duration-fast) ease, color var(--duration-fast) ease, background var(--duration-fast) ease;
 }
@@ -656,26 +668,41 @@
 }
 
 .ai-trace.is-running .ai-trace-head {
-  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--color-border));
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
+  inline-size: 100%;
+  min-block-size: 28px;
+  padding: 2px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 14px;
 }
 
 .ai-trace-indicator {
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  inline-size: 14px;
-  block-size: 14px;
+  inline-size: 16px;
+  block-size: 16px;
 }
 
-.ai-trace.is-running .ai-trace-indicator::before {
-  content: '';
-  inline-size: 8px;
-  block-size: 8px;
+.ai-trace-spinner {
+  display: block;
+  inline-size: 14px;
+  block-size: 14px;
   border-radius: var(--radius-full);
-  background: var(--color-primary);
-  animation: ai-dot-bounce 1.2s infinite ease-in-out;
+  border: 2px solid color-mix(in srgb, var(--color-primary) 24%, transparent);
+  border-top-color: var(--color-primary);
+  animation: ai-trace-spin 0.85s linear infinite;
+}
+
+.ai-trace-spinner.is-sm {
+  inline-size: 12px;
+  block-size: 12px;
+}
+
+@keyframes ai-trace-spin {
+  to { transform: rotate(360deg); }
 }
 
 .ai-trace.is-done .ai-trace-indicator svg {
@@ -686,9 +713,35 @@
 
 .ai-trace-summary {
   min-inline-size: 0;
+  flex: 1 1 auto;
+  text-align: start;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ai-trace-elapsed {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.ai-trace-elapsed[hidden],
+.ai-trace-slow-hint[hidden],
+.ai-trace-details[hidden],
+.ai-trace-reasoning[hidden],
+.ai-trace-reasoning-body[hidden] {
+  display: none;
+}
+
+.ai-trace-slow-hint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  padding-inline-start: 24px;
 }
 
 .ai-trace-chevron {
@@ -707,10 +760,17 @@
   transform: rotate(90deg);
 }
 
+.ai-trace-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  inline-size: 100%;
+}
+
 .ai-trace-list {
   list-style: none;
   margin: 0;
-  padding: 8px 12px;
+  padding: 8px 10px;
   inline-size: 100%;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -718,6 +778,14 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.ai-trace.is-running .ai-trace-list {
+  padding: 8px 0 2px;
+  border: none;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .ai-trace-list[hidden] {
@@ -742,6 +810,27 @@
   color: var(--color-danger);
 }
 
+.ai-trace-item-label {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.ai-trace-item-state {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+.ai-trace-item.is-running .ai-trace-item-state {
+  color: var(--color-primary);
+}
+
+.ai-trace-item.is-fail .ai-trace-item-state {
+  color: var(--color-danger);
+}
+
 .ai-trace-item-icon {
   display: inline-grid;
   place-items: center;
@@ -755,12 +844,73 @@
   block-size: 14px;
 }
 
-.ai-trace-pulse {
-  inline-size: 7px;
-  block-size: 7px;
-  border-radius: var(--radius-full);
-  background: var(--color-primary);
-  animation: ai-dot-bounce 1.1s infinite ease-in-out;
+.ai-trace-reasoning {
+  inline-size: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-solid);
+  overflow: hidden;
+}
+
+.ai-trace-reasoning-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: start;
+}
+
+.ai-trace-reasoning-label {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.ai-trace-reasoning-preview {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.ai-trace-reasoning-chevron {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  transition: transform 180ms var(--ease-out);
+}
+
+.ai-trace-reasoning-chevron svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+.ai-trace-reasoning.is-open .ai-trace-reasoning-chevron {
+  transform: rotate(90deg);
+}
+
+.ai-trace-reasoning-body {
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--color-text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-block-size: 200px;
+  overflow-y: auto;
 }
 
 /* ---- 消息流 ---- */
@@ -2189,8 +2339,7 @@
   }
   .ai-msg { animation: none; }
   .ai-dots i,
-  .ai-trace-pulse,
-  .ai-trace.is-running .ai-trace-indicator::before { animation: none; opacity: 0.7; }
+  .ai-trace-spinner { animation: none; opacity: 0.7; }
   .ai-caret { animation: none; opacity: 0.5; }
 }
 

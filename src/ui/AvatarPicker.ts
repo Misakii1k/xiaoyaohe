@@ -14,7 +14,7 @@ export function openAvatarPicker(onSelect?: (newId: string) => void): BottomShee
   const handleBar = el('div', { class: 'bottom-sheet-handle' });
   const header = el('div', { class: 'avatar-picker-header' });
   const title = el('h3', { class: 'avatar-picker-title', text: '选择头像' });
-  const subtitle = el('p', { class: 'avatar-picker-subtitle', text: '挑选专属于您的药盒角色头像' });
+  const subtitle = el('p', { class: 'avatar-picker-subtitle', text: '选择使用人头像' });
   header.append(title, subtitle);
 
   // 4x4 头像网格

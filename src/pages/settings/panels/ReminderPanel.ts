@@ -141,7 +141,7 @@ export function renderAlarmRingtoneCard(onRingtoneChanged: () => void): HTMLElem
   ]);
   const badge = el('span', {
     class: 'settings-subcard-badge is-primary',
-    text: currentRingtone === 'morning_energy' ? '专属音乐（默认）' : '系统自带铃声',
+    text: currentRingtone === 'morning_energy' ? '内置铃声（默认）' : '系统自带铃声',
   });
   cardHeader.append(titleWrap, badge);
 
@@ -163,7 +163,7 @@ export function renderAlarmRingtoneCard(onRingtoneChanged: () => void): HTMLElem
     radio.onchange = async () => {
       stopRingtonePreview();
       await setAlarmRingtonePreference(option.id);
-      toast(option.id === 'morning_energy' ? '已切换为晨间活力专属提醒音乐' : '已切换为手机系统默认闹钟铃声');
+      toast(option.id === 'morning_energy' ? '已切换为内置提醒铃声（晨间活力）' : '已切换为系统默认闹钟铃声');
       onRingtoneChanged();
     };
 
@@ -196,9 +196,9 @@ export function renderAlarmRingtoneCard(onRingtoneChanged: () => void): HTMLElem
   const updatePreviewBtn = (playing: boolean) => {
     previewBtn.replaceChildren();
     if (playing) {
-      previewBtn.append(icon('bell-ring'), el('span', { text: '停止试听专属铃声' }));
+      previewBtn.append(icon('bell-ring'), el('span', { text: '停止试听' }));
     } else {
-      previewBtn.append(icon('bell'), el('span', { text: '试听专属提醒音乐（晨间活力）' }));
+      previewBtn.append(icon('bell'), el('span', { text: '试听内置铃声（晨间活力）' }));
     }
   };
   updatePreviewBtn(isPlaying);
@@ -414,7 +414,7 @@ export function renderScanVerifyCard(onChanged: () => void): HTMLElement {
         }
       } else {
         enableAlarmScanVerify('generated');
-        toast('已开启，请查看专属二维码或扫描已有码绑定');
+        toast('已开启，请查看解锁二维码或扫描已有码绑定');
         openUnlockQrSheet(onChanged, true);
       }
     } else {
@@ -461,14 +461,14 @@ export function renderScanVerifyCard(onChanged: () => void): HTMLElement {
   if (isCustom) {
     const rebindBtn = el('button', { class: 'btn tonal', html: '重新扫码绑定' });
     rebindBtn.onclick = () => openBindCustomCodeSheet(onChanged);
-    const switchQrBtn = el('button', { class: 'btn tonal', html: '切换为专属二维码' });
+    const switchQrBtn = el('button', { class: 'btn tonal', html: '切换为解锁二维码' });
     switchQrBtn.onclick = () => {
       openUnlockQrSheet(onChanged, true);
-      toast('已切换为专属二维码并开启');
+      toast('已切换为解锁二维码并开启');
     };
     qrGrid.append(rebindBtn, switchQrBtn, testUnlockBtn);
   } else {
-    const showQrBtn = el('button', { class: 'btn tonal', html: '查看专属二维码' });
+    const showQrBtn = el('button', { class: 'btn tonal', html: '查看解锁二维码' });
     showQrBtn.onclick = () => openUnlockQrSheet(onChanged, scanPref.enabled);
     const bindCustomBtn = el('button', { class: 'btn tonal', html: '扫描生活中的码绑定' });
     bindCustomBtn.onclick = () => openBindCustomCodeSheet(onChanged);
@@ -821,7 +821,7 @@ export function openUnlockQrSheet(rerender: () => void, activate: boolean = true
     ? enableAlarmScanVerify('generated')
     : getOrCreateGeneratedScanToken();
   void rescheduleMedicationReminders().catch(() => {});
-  const title = el('h3', { class: 'lan-sync-sheet-title', text: '强制提醒专属二维码' });
+  const title = el('h3', { class: 'lan-sync-sheet-title', text: '提醒解锁二维码' });
   const canvas = document.createElement('canvas');
   canvas.className = 'lan-sync-qr';
   canvas.setAttribute('aria-label', '强制提醒解锁二维码');
@@ -834,7 +834,7 @@ export function openUnlockQrSheet(rerender: () => void, activate: boolean = true
   const hint = el('div', { class: 'settings-hint' });
   const hintP1 = el('p', { class: 'mb-1' });
   hintP1.append(
-    '把这个专属二维码',
+    '将这个二维码',
     el('strong', { text: '截图保存并打印' }),
     '，贴到药箱、冰箱门或远离床的位置。全屏用药提醒必须扫描此码才能解锁操作。',
   );
@@ -855,7 +855,7 @@ export function openUnlockQrSheet(rerender: () => void, activate: boolean = true
     );
     if (!confirmed) return;
     rotateAlarmScanToken();
-    toast('已生成新的专属码并开启');
+    toast('已生成新的解锁二维码并开启');
     sheet.close();
     rerender();
     openUnlockQrSheet(rerender, true);
@@ -881,7 +881,7 @@ export function openUnlockQrSheet(rerender: () => void, activate: boolean = true
     }
   };
   sheet = openBottomSheet({
-    label: '强制提醒专属二维码',
+    label: '提醒解锁二维码',
     content: [title, canvas, hint, el('div', { class: 'btn-row mt-3' }, [rotateBtn, switchCustomBtn, closeBtn])],
     initialFocus: closeBtn,
   });
@@ -967,7 +967,7 @@ export function openBindCustomCodeSheet(rerender: () => void): void {
     confirmBtn.onclick = async () => {
       if (!scannedCode) return;
       bindCustomAlarmScanCode(scannedCode, scannedFormat || undefined);
-      toast('已成功绑定并开启！闹钟提醒时扫此码即可解除', 3200);
+      toast('已绑定并开启，闹钟提醒时扫描此码即可解除', 3200);
       await rescheduleMedicationReminders().catch(() => {});
       sheet.close();
       rerender();

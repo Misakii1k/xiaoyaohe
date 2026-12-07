@@ -163,7 +163,7 @@ export function recommendLanPolicy(
 export function policyLabel(policy: LanSyncPolicy): string {
   if (policy === 'overwrite-local') return '使用本机数据覆盖';
   if (policy === 'overwrite-remote') return '使用对方数据覆盖';
-  return '智能合并';
+  return '按条目合并';
 }
 
 const MULTI_KEY = 'medbox.lan-sync.allow-overwrite.v1';

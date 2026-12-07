@@ -220,7 +220,7 @@ export function buildAppUpdateBody(
           },
         });
         if (found) {
-          toast(`发现新版本 v${found.version}！`, 3000);
+          toast(`发现新版本 v${found.version}`, 3000);
           setChip(panelEl, { text: `可更新 v${found.version}`, tone: 'info' });
           buildAppUpdateBody(body, panelEl, available);
         } else {
@@ -265,7 +265,7 @@ export function buildAppUpdateBody(
   const isIncremental = update.updateType === 'incremental' && recommendation.incrementalAvailable;
   const recommendFull = !isIncremental || recommendation.recommended === 'full';
   const badgeText = isIncremental
-    ? '支持秒级更新'
+    ? '支持轻量更新'
     : (update.updateScope === 'native' || recommendation.code === 'native-update-required' ? '需完整安装' : '新版本');
   const badge = el('span', { class: 'app-update-badge', text: badgeText });
   titleRow.append(title, badge);
@@ -280,7 +280,7 @@ export function buildAppUpdateBody(
   } else {
     metaParts.push('来源：官方更新服务');
   }
-  if (isIncremental && bundleMb) metaParts.push(`秒级更新约 ${bundleMb} MB`);
+  if (isIncremental && bundleMb) metaParts.push(`轻量更新约 ${bundleMb} MB`);
   if (fullMb) metaParts.push(`完整安装包约 ${fullMb} MB`);
   const updateMeta = el('div', {
     class: 'app-update-meta',
@@ -297,7 +297,7 @@ export function buildAppUpdateBody(
     el('span', { class: 'app-update-recommend-tag', text: '推荐' }),
     el('span', {
       class: 'app-update-recommend-text',
-      text: `${recommendFull ? (isIncremental ? '下载完整包' : '下载并安装') : '一键秒级更新'}：${
+      text: `${recommendFull ? (isIncremental ? '下载完整包' : '下载并安装') : '轻量更新'}：${
         isIncremental ? recommendation.reason : fullOnlyReason(recommendation)
       }`,
     }),
@@ -401,24 +401,24 @@ export function buildAppUpdateBody(
       }, 800);
     } catch (error) {
       const msg = error instanceof Error ? error.message : '未知错误';
-      toast(`秒级更新没有成功（${msg}），已为你改为推荐下载完整包`, 4200);
-      // 记住本版本秒级更新失败：重新渲染后推荐完整包，两个按钮仍都保留
+      toast(`轻量更新未成功（${msg}），已改推完整安装包`, 4200);
+      // 记住本版本轻量更新失败：重新渲染后推荐完整包，两个按钮仍都保留
       markIncrementalFailed(update.version);
       buildAppUpdateBody(body, panelEl, available);
     } finally {
       triggerBtn.removeAttribute('aria-busy');
-      triggerBtn.textContent = '一键秒级更新';
+      triggerBtn.textContent = '轻量更新';
       setButtonsDisabled(false);
       progressBox.style.display = 'none';
     }
   };
 
-  // 双通道固定保留：秒级更新可用时两个按钮都提供，推荐的那个排在前面并用主按钮样式；
-  // 秒级更新不可用（底座过旧 / 没有秒级资源 / 局域网来源）时只提供完整安装。
+  // 双通道固定保留：轻量更新可用时两个按钮都提供，推荐的那个排在前面并用主按钮样式；
+  // 轻量更新不可用（底座过旧 / 没有增量资源 / 局域网来源）时只提供完整安装。
   if (isIncremental) {
     const incrementalBtn = el('button', {
       class: recommendFull ? 'btn tonal' : 'btn',
-      text: '一键秒级更新',
+      text: '轻量更新',
     }) as HTMLButtonElement;
     incrementalBtn.onclick = () => executeIncrementalInstall(incrementalBtn);
     allActionButtons.push(incrementalBtn);

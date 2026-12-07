@@ -117,14 +117,14 @@ export function recommendUpdateChannel(input: UpdateRecommendationInput): Update
   if (localCode < threshold) {
     return full(
       'native-too-old',
-      `你手机上的版本较旧，这次需要安装完整安装包${fullSize}；装好后，以后的小更新几秒就能完成。`,
+      `当前安装的版本较旧，本次需安装完整安装包${fullSize}；装好后，后续小更新可直接使用轻量更新。`,
     );
   }
 
-  // 从这里起秒级更新通道可用：两个按钮都展示，只是推荐哪一个不同。
+  // 从这里起轻量更新通道可用：两个按钮都展示，只是推荐哪一个不同。
   const canFallbackToFull = Boolean(input.downloadUrl);
   if (input.incrementalFailed && canFallbackToFull) {
-    return full('incremental-failed', `刚才的秒级更新没有成功，建议改用完整安装包${fullSize}。`, true);
+    return full('incremental-failed', `刚才的轻量更新未成功，建议改用完整安装包${fullSize}。`, true);
   }
 
   const bundleBytes = input.bundleSize;
