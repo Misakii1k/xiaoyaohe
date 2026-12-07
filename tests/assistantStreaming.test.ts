@@ -10,6 +10,14 @@ function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   });
 }
 
+function openStream(chunk: string): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(chunk));
+    },
+  });
+}
+
 describe('assistant streaming responses', () => {
   it('emits text deltas while assembling the final reply', async () => {
     const deltas: string[] = [];
@@ -44,6 +52,13 @@ describe('assistant streaming responses', () => {
       function: { name: 'web_search_exa', arguments: '{"query":"Exa MCP"}' },
     }]);
   });
+
+  it('returns after [DONE] even when the relay keeps the body open', async () => {
+    const body = openStream('data: {"choices":[{"delta":{"content":"及时返回"}}]}\n\ndata: [DONE]\n\n');
+    const result = await readStreamingReply(body);
+    expect(result.content).toBe('及时返回');
+    expect(body.locked).toBe(false);
+  });
 });
 
 describe('assistant Responses streaming', () => {
@@ -75,5 +90,15 @@ describe('assistant Responses streaming', () => {
     await expect(readResponsesStream(streamOf(
       `data: ${JSON.stringify({ type: 'response.failed', error: { message: '额度不足' } })}\n\n`,
     ))).rejects.toThrow(/额度不足/);
+  });
+
+  it('returns after response.completed even when the relay keeps the body open', async () => {
+    const body = openStream(
+      'data: {"type":"response.output_text.delta","delta":"及时返回"}\n\n' +
+      'data: {"type":"response.completed","response":{"output":[]}}\n\n',
+    );
+    const result = await readResponsesStream(body);
+    expect(result.content).toBe('及时返回');
+    expect(body.locked).toBe(false);
   });
 });

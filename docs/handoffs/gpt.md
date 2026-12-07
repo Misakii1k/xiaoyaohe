@@ -2,9 +2,18 @@
 
 Tool: GPT/Codex
 Branch: `workspace/gpt`
-Updated: 2026-11-30
-Status: v1.3.3 正式包及发布门禁通过
-Latest implementation commit: `c378d02`
+Updated: 2026-12-07
+Status: ready-to-merge —— 中转站首连与流式收尾优化已完成
+Latest implementation commit: pending
+
+## 中转站大模型响应提速 2026-12-07
+
+- 自动协议服务商在本次应用会话内记住已确认可用的 Responses 接口，后续对话轮次跳过重复的 Chat Completions 404/405 探测。若线路变化，会自动清除记录并恢复探测。
+- Chat 与 Responses 流收到 `[DONE]` 或 `response.completed` 后立即结束读取并释放连接，不再等待中转站迟迟不关闭响应体。
+- 应用启动时预连接云端转发域名，减少首次 AI 请求的 DNS/TLS 握手等待。
+
+验证：`npm run typecheck`、`npm run build:web`、`npm test`（116 个测试套件，824 项通过）以及助手流式与协议回退专项测试均通过。
+本轮为仓库代码优化，未改版本号或生成发布包。
 
 ## Release v1.3.3 (versionCode 95, workspace/gpt)
 

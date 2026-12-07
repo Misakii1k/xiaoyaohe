@@ -173,6 +173,10 @@ const MAX_WIRE_CHARS = 36_000;
 /** 单张图片在上下文长度预算中的等效字符开销（避免多图 base64 把历史与工具结果裁空）。 */
 const IMAGE_BUDGET_EQUIVALENT_CHARS = 1_200;
 
+/** 记住本次应用会话中已确认可用的 Responses 线路，避免重复探测。 */
+const MAX_RESPONSES_ROUTE_HINTS = 32;
+const responsesRouteHints = new Set<string>();
+
 /** 一次对话内按优先级走完的候选服务商；顺延成功后留在原地，不来回横跳。 */
 class AttemptCursor {
   private index = 0;
@@ -730,9 +734,71 @@ async function requestChat(
 ): Promise<WireReply> {
   const baseUrl = normalizeAndValidateBaseUrl(provider.baseUrl);
   const protocol = normalizeLlmProtocol(provider.protocol);
-  if (protocol === 'responses') {
-    return requestResponsesChat(provider, messages, external, allowTools, onText, prefs, hooks);
+  const model = prefs?.model?.trim() || provider.model;
+  const requestCompletions = (probeResponses: boolean) => requestChatCompletions(
+    provider, baseUrl, messages, external, allowTools, onText, stream, prefs, hooks, probeResponses,
+  );
+  const requestResponses = (probeChat: boolean) => requestResponsesChat(
+    provider, messages, external, allowTools, onText, prefs, hooks, probeChat,
+  );
+  if (protocol === 'responses') return requestResponses(false);
+  if (protocol === 'chat') return requestCompletions(false);
+
+  const hintKey = JSON.stringify([provider.id, baseUrl, model]);
+  if (responsesRouteHints.has(hintKey)) {
+    try {
+      return await requestResponses(true);
+    } catch (error) {
+      if (!isMissingEndpoint(error)) throw error;
+      responsesRouteHints.delete(hintKey);
+      return requestCompletions(false);
+    }
   }
+
+  try {
+    return await requestCompletions(true);
+  } catch (error) {
+    if (!isMissingEndpoint(error)) throw error;
+    try {
+      const reply = await requestResponses(true);
+      if (reply.tool_calls?.length || textOf(reply.content).trim()) {
+        const oldest = responsesRouteHints.values().next().value;
+        if (responsesRouteHints.size >= MAX_RESPONSES_ROUTE_HINTS && oldest !== undefined) {
+          responsesRouteHints.delete(oldest);
+        }
+        responsesRouteHints.add(hintKey);
+      }
+      return reply;
+    } catch (fallbackError) {
+      throw isMissingEndpoint(fallbackError) ? error : fallbackError;
+    }
+  }
+}
+
+function isMissingEndpoint(error: unknown): error is LlmRequestError {
+  return error instanceof LlmRequestError && (error.status === 404 || error.status === 405);
+}
+
+/** 用状态码决定是否切换协议，避免等待上游继续输出错误正文。 */
+function checkEndpointAvailability(response: Response, probeAlternate: boolean): void {
+  if (probeAlternate && (response.status === 404 || response.status === 405)) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new LlmRequestError(response.status === 404, response.status, `AI 服务出错了：${serviceErrorDetail(null, response.status)}`);
+  }
+}
+
+async function requestChatCompletions(
+  provider: LlmProvider,
+  baseUrl: string,
+  messages: readonly WireMessage[],
+  external: AbortSignal | undefined,
+  allowTools: boolean,
+  onText: ((text: string) => void) | undefined,
+  stream: boolean,
+  prefs: ChatRequestPrefs | undefined,
+  hooks: StreamProgressHooks | undefined,
+  probeAlternate: boolean,
+): Promise<WireReply> {
   let response: Response;
   try {
     // 不开放跨域的中转站在这里换成同源转发地址；provider.baseUrl 与同意记录保持官方地址。
@@ -769,22 +835,13 @@ async function requestChat(
   if (response.ok && stream && contentType.includes('text/event-stream') && response.body) {
     return readStreamingReply(response.body, onText, hooks);
   }
+  checkEndpointAvailability(response, probeAlternate);
 
   const data = (await response.json().catch(() => ({}))) as {
     choices?: { message?: { content?: unknown; tool_calls?: WireToolCall[] } }[];
     error?: { message?: string };
   };
   if (!response.ok) {
-    // 只提供 Responses 的中转：同一个服务商再走一次 /responses，不直接判失败。
-    if (protocol === 'auto' && (response.status === 404 || response.status === 405)) {
-      try {
-        return await requestResponsesChat(provider, messages, external, allowTools, onText, prefs, hooks);
-      } catch (fallbackError) {
-        if (!(fallbackError instanceof LlmRequestError && (fallbackError.status === 404 || fallbackError.status === 405))) {
-          throw fallbackError;
-        }
-      }
-    }
     const detail = serviceErrorDetail(data, response.status);
     // 两个降级方向一次重试里同时处理：流式不被支持 → 丢 stream；
     // 服务商不认识 reasoning_effort → 丢该参数。重试后不会再触发同一分支，不会死循环。
@@ -793,8 +850,9 @@ async function requestChat(
       && Boolean(prefs?.reasoningEffort)
       && UNSUPPORTED_PARAM_RE.test(detail);
     if (dropStream || dropReasoning) {
-      return requestChat(
+      return requestChatCompletions(
         provider,
+        baseUrl,
         messages,
         external,
         allowTools,
@@ -802,6 +860,7 @@ async function requestChat(
         dropStream ? false : stream,
         { ...prefs, reasoningEffort: dropReasoning ? undefined : prefs?.reasoningEffort },
         hooks,
+        probeAlternate,
       );
     }
     // 401/403/429/5xx 顺延到下一家；400 等参数错误留在当前服务商报错。
@@ -864,6 +923,7 @@ async function requestResponsesChat(
   onText?: (text: string) => void,
   prefs?: ChatRequestPrefs,
   hooks?: StreamProgressHooks,
+  probeAlternate = false,
 ): Promise<WireReply> {
   const url = resolveResponsesUrl(normalizeAndValidateBaseUrl(provider.baseUrl));
   const body: Record<string, unknown> = {
@@ -904,6 +964,7 @@ async function requestResponsesChat(
   if (response.ok && contentType.includes('text/event-stream') && response.body) {
     return readResponsesStream(response.body, onText, hooks);
   }
+  checkEndpointAvailability(response, probeAlternate);
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = serviceErrorDetail(data, response.status);
@@ -965,10 +1026,6 @@ export async function readResponsesStream(
   onText?: (text: string) => void,
   hooks?: StreamProgressHooks,
 ): Promise<WireReply> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let eventData: string[] = [];
   let text = '';
   let sawTextDelta = false;
   let failure: string | undefined;
@@ -994,8 +1051,7 @@ export async function readResponsesStream(
     return current;
   };
 
-  const consumeEvent = (payload: string): void => {
-    if (!payload || payload === '[DONE]') return;
+  await readAssistantEvents(body, (payload) => {
     let data: Record<string, unknown>;
     try { data = JSON.parse(payload) as Record<string, unknown>; } catch { return; }
     const type = typeof data.type === 'string' ? data.type : '';
@@ -1057,36 +1113,13 @@ export async function readResponsesStream(
           }
         }
       }
-      return;
+      return true;
     }
     if (type === 'response.failed' || type === 'error') {
       failure = serviceErrorDetail(data, 500);
+      return true;
     }
-  };
-
-  const consumeLine = (line: string): void => {
-    if (line.startsWith('data:')) eventData.push(line.slice(5).trimStart());
-    else if (line === '') {
-      consumeEvent(eventData.join('\n'));
-      eventData = [];
-    }
-  };
-
-  let finished = false;
-  while (!finished) {
-    const chunk = await reader.read();
-    finished = chunk.done;
-    buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !finished });
-    let newline = buffer.indexOf('\n');
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline).replace(/\r$/, '');
-      buffer = buffer.slice(newline + 1);
-      consumeLine(line);
-      newline = buffer.indexOf('\n');
-    }
-  }
-  if (buffer) consumeLine(buffer.replace(/\r$/, ''));
-  consumeEvent(eventData.join('\n'));
+  });
   if (failure) throw new LlmRequestError(true, undefined, failure);
   const toolCalls = [...calls.values()].filter((call) => call.function.name);
   return { content: text, tool_calls: toolCalls.length ? toolCalls : undefined };
@@ -1103,17 +1136,11 @@ export async function readStreamingReply(
   onText?: (text: string) => void,
   hooks?: StreamProgressHooks,
 ): Promise<WireReply> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let eventData: string[] = [];
   let text = '';
   const toolCalls: StreamToolAccumulator[] = [];
   const announcedToolIndexes = new Set<number>();
-  let done = false;
 
-  const consumeEvent = (payload: string): void => {
-    if (!payload || payload === '[DONE]') return;
+  await readAssistantEvents(body, (payload) => {
     let data: {
       choices?: Array<{
         delta?: {
@@ -1166,31 +1193,50 @@ export async function readStreamingReply(
         hooks?.onToolPreparing?.(current.function.name);
       }
     }
-  };
+  });
+  return { content: text, tool_calls: toolCalls.length ? toolCalls : undefined };
+}
 
-  const consumeLine = (line: string): void => {
+/** 收到结束事件就返回，即使中转站还保持响应流打开。 */
+async function readAssistantEvents(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (payload: string) => true | void,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let eventData: string[] = [];
+  let done = false;
+
+  function consumeLine(line: string): true | void {
     if (line.startsWith('data:')) eventData.push(line.slice(5).trimStart());
-    else if (line === '') {
-      consumeEvent(eventData.join('\n'));
+    else if (line === '' && eventData.length) {
+      const payload = eventData.join('\n');
       eventData = [];
-    }
-  };
-
-  while (!done) {
-    const chunk = await reader.read();
-    done = chunk.done;
-    buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !done });
-    let newline = buffer.indexOf('\n');
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline).replace(/\r$/, '');
-      buffer = buffer.slice(newline + 1);
-      consumeLine(line);
-      newline = buffer.indexOf('\n');
+      if (payload === '[DONE]') return true;
+      if (payload) return onEvent(payload);
     }
   }
-  if (buffer) consumeLine(buffer.replace(/\r$/, ''));
-  consumeEvent(eventData.join('\n'));
-  return { content: text, tool_calls: toolCalls.length ? toolCalls : undefined };
+
+  try {
+    while (!done) {
+      const chunk = await reader.read();
+      done = chunk.done;
+      buffer += decoder.decode(chunk.value, { stream: !done });
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, '');
+        buffer = buffer.slice(newline + 1);
+        if (consumeLine(line)) return;
+        newline = buffer.indexOf('\n');
+      }
+    }
+    if (buffer) consumeLine(buffer.replace(/\r$/, ''));
+    consumeLine('');
+  } finally {
+    if (!done) void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 /** 兼容 content 为字符串或分段数组两种返回格式 */

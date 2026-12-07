@@ -5,6 +5,7 @@ import {
   installGlobalErrorBoundary,
 } from './app/globalErrorBoundary';
 import { reportSilentFailure } from './app/diagnostics';
+import { CLOUD_ORIGIN } from './app/cloudOrigin';
 
 const existingRoot = document.getElementById('app');
 const root = existingRoot ?? document.createElement('div');
@@ -23,6 +24,7 @@ if (!existingRoot) {
 }
 
 async function bootstrapApplication(appRoot: HTMLElement): Promise<void> {
+  warmCloudConnection();
   await import('./ui/styles.css');
   const { initTheme } = await import('./ui/theme');
   initTheme();
@@ -193,4 +195,14 @@ async function bootstrapApplication(appRoot: HTMLElement): Promise<void> {
     void migrateOversizedMedPhotos(16)
       .catch((cause) => reportSilentFailure('photo.migration-idle', cause));
   });
+}
+
+/** 先建立转发站的 DNS/TLS 连接，减少第一次 AI 请求的握手等待。 */
+function warmCloudConnection(): void {
+  if (location.origin === CLOUD_ORIGIN) return;
+  const link = document.createElement('link');
+  link.rel = 'preconnect';
+  link.href = CLOUD_ORIGIN;
+  link.crossOrigin = 'anonymous';
+  document.head.append(link);
 }

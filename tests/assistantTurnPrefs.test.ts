@@ -38,6 +38,10 @@ function okReply(text: string): Response {
   return jsonResponse({ choices: [{ message: { content: text } }] });
 }
 
+function responsesReply(text: string): Response {
+  return jsonResponse({ output_text: text });
+}
+
 function requestBody(call: number): Record<string, unknown> {
   return JSON.parse(fetchMock.mock.calls[call]![1]!.body as string) as Record<string, unknown>;
 }
@@ -97,5 +101,42 @@ describe('assistant turn request prefs (model override / reasoning effort)', () 
 
     await expect(turn({ reasoningEffort: 'medium' })).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers a Responses-only auto route for the next turn', async () => {
+    const missingEndpointBody = new ReadableStream<Uint8Array>();
+    fetchMock
+      .mockResolvedValueOnce(new Response(missingEndpointBody, { status: 404 }))
+      .mockResolvedValueOnce(responsesReply('来自 Responses'));
+
+    await expect(turn()).resolves.toMatchObject({ markdown: '来自 Responses' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/chat/completions');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/responses');
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(responsesReply('第二轮'));
+    await expect(turn()).resolves.toMatchObject({ markdown: '第二轮' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/responses');
+  });
+
+  it('tries Chat Completions once and clears the saved route when Responses disappears', async () => {
+    const prefs = { modelOverride: 'model-switching-protocols' };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({}, 404))
+      .mockResolvedValueOnce(responsesReply('来自 Responses'));
+    await turn(prefs);
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, 405));
+    await expect(turn(prefs)).resolves.toMatchObject({ markdown: '好的' });
+    expect(fetchMock.mock.calls.map((call) => new URL(String(call[0])).pathname)).toEqual([
+      '/v1/responses', '/v1/chat/completions',
+    ]);
+
+    fetchMock.mockClear();
+    await turn(prefs);
+    expect(fetchMock.mock.calls.map((call) => new URL(String(call[0])).pathname)).toEqual(['/v1/chat/completions']);
   });
 });
