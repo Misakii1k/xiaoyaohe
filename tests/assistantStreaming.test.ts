@@ -54,9 +54,13 @@ describe('assistant streaming responses', () => {
   });
 
   it('returns after [DONE] even when the relay keeps the body open', async () => {
-    const body = openStream('data: {"choices":[{"delta":{"content":"及时返回"}}]}\n\ndata: [DONE]\n\n');
+    const body = openStream(
+      'data: {"choices":[{"delta":{"content":"及时返回"}}]}\n\n' +
+      'data: [DONE]\n\n' +
+      'data: {"choices":[{"delta":{"content":"尾部"}}]}\n\n',
+    );
     const result = await readStreamingReply(body);
-    expect(result.content).toBe('及时返回');
+    expect(result.content).toBe('及时返回尾部');
     expect(body.locked).toBe(false);
   });
 });

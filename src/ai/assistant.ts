@@ -1207,6 +1207,7 @@ async function readAssistantEvents(
   let buffer = '';
   let eventData: string[] = [];
   let done = false;
+  let terminalEvent = false;
 
   function consumeLine(line: string): true | void {
     if (line.startsWith('data:')) eventData.push(line.slice(5).trimStart());
@@ -1219,7 +1220,7 @@ async function readAssistantEvents(
   }
 
   try {
-    while (!done) {
+    while (!done && !terminalEvent) {
       const chunk = await reader.read();
       done = chunk.done;
       buffer += decoder.decode(chunk.value, { stream: !done });
@@ -1227,14 +1228,20 @@ async function readAssistantEvents(
       while (newline >= 0) {
         const line = buffer.slice(0, newline).replace(/\r$/, '');
         buffer = buffer.slice(newline + 1);
-        if (consumeLine(line)) return;
+        if (consumeLine(line)) terminalEvent = true;
         newline = buffer.indexOf('\n');
       }
+      if (terminalEvent) {
+        if (buffer) consumeLine(buffer.replace(/\r$/, ''));
+        consumeLine('');
+      }
     }
-    if (buffer) consumeLine(buffer.replace(/\r$/, ''));
-    consumeLine('');
+    if (!terminalEvent) {
+      if (buffer) consumeLine(buffer.replace(/\r$/, ''));
+      consumeLine('');
+    }
   } finally {
-    if (!done) void reader.cancel().catch(() => undefined);
+    if (!done && terminalEvent) void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
