@@ -8,8 +8,8 @@
 // 同一条命令即可续上，不需要人工判断卡在哪一步。
 //
 // 推送为什么要重试：GitHub 在本机网络下经常出现 schannel 握手失败、
-// Recv failure、连接重置。逐个 commit 推 + 指数退避重试是实测唯一可靠的方式
-// （见 handoff 第 74 节）。
+// Recv failure、连接重置。每个目标 ref 单次原子推送并指数退避重试，避免
+// 远端分支落后时逐个暴露中间版本。
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -17,7 +17,12 @@ import { fileURLToPath } from 'node:url';
 import { readAndValidateReleaseConfig } from './lib/release-utils.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const WORK_BRANCH = 'workspace/claude';
+const HANDOFF_BY_BRANCH = Object.freeze({
+  'workspace/claude': 'docs/handoffs/claude.md',
+  'workspace/gpt': 'docs/handoffs/gpt.md',
+  'workspace/grok': 'docs/handoffs/grok.md',
+  'workspace/trae-qoder': 'docs/handoffs/trae-qoder.md',
+});
 const MAIN_BRANCH = 'main';
 const PUSH_ATTEMPTS = 12;
 
@@ -43,7 +48,7 @@ function sleep(ms) {
 }
 
 /**
- * 逐个 commit 推送 + 退避重试。小包比大包成功率高得多。
+ * 对目标 ref 原子推送 + 退避重试。
  *
  * 成功只认两种证据：push 退出码 0，或 ls-remote 读到远端 ref 已指向目标提交。
  * 不能靠匹配输出里的 "already exists" / "up-to-date" 文字判断——网络抖动时
@@ -104,9 +109,8 @@ export function runPublish({ resume = false, merge = true } = {}) {
   if (!existsSync(notes)) throw new Error(`${notes} 不存在。`);
 
   const branch = git(['branch', '--show-current']).out;
-  if (branch !== WORK_BRANCH) {
-    throw new Error(`当前分支是 ${branch}，发版必须在 ${WORK_BRANCH} 上进行。`);
-  }
+  const handoffPath = HANDOFF_BY_BRANCH[branch];
+  if (!handoffPath) throw new Error(`当前分支是 ${branch}，发版必须在工具工作分支上进行。`);
 
   // 1) 提交（工作区可能已经干净——resume 场景）
   step('Commit release changes', () => {
@@ -136,7 +140,7 @@ export function runPublish({ resume = false, merge = true } = {}) {
       'tests/appUpdateButtons.test.ts',
       'tests/bundleUpdateVerification.test.ts',
       `docs/releases/${config.version}.md`,
-      'docs/handoffs/claude.md',
+      handoffPath,
       'docs/handoffs/CURRENT.md',
     ];
     const staged = RELEASE_PATHS.filter((path) => paths.includes(path));
@@ -150,8 +154,7 @@ export function runPublish({ resume = false, merge = true } = {}) {
     git(['add', '--', ...staged]);
     const message =
       `release: ${tag} (versionCode ${config.versionCode})\n\n` +
-      `${readFileSync(notes, 'utf8').replace(/<!--[\s\S]*?-->/g, '').trim()}\n\n` +
-      `Co-Authored-By: Claude <noreply@anthropic.com>\n`;
+      `${readFileSync(notes, 'utf8').replace(/<!--[\s\S]*?-->/g, '').trim()}\n`;
     const result = spawnSync('git', ['commit', '-F', '-'], { cwd: root, input: message, encoding: 'utf8' });
     if (result.status !== 0) throw new Error(`commit failed: ${result.stderr}`);
     console.log(`  committed ${git(['rev-parse', '--short', 'HEAD']).out} (${staged.length} files)`);
@@ -167,20 +170,16 @@ export function runPublish({ resume = false, merge = true } = {}) {
     console.log('  tagged');
   });
 
-  // 3) 逐个 commit 推分支
-  step(`Push ${WORK_BRANCH}`, () => {
+  // 3) 原子推送工具分支，确保一次远端分支更新携带完整版本提升。
+  step(`Push ${branch}`, () => {
     git(['config', 'http.postBuffer', '524288000']);
-    const remoteHead = remoteHas(`refs/heads/${WORK_BRANCH}`);
-    const range = remoteHead ? `${remoteHead}..HEAD` : 'HEAD';
-    const pending = git(['rev-list', '--reverse', range], { allowFailure: true }).out.split('\n').filter(Boolean);
-    if (!pending.length) {
+    const remoteRef = `refs/heads/${branch}`;
+    const head = git(['rev-parse', 'HEAD']).out;
+    if (remoteHas(remoteRef) === head) {
       console.log('  remote already up to date');
       return;
     }
-    console.log(`  ${pending.length} commit(s) to push, one at a time`);
-    for (const sha of pending) {
-      pushWithRetry(`${sha}:refs/heads/${WORK_BRANCH}`, git(['rev-parse', '--short', sha]).out, `refs/heads/${WORK_BRANCH}`, sha);
-    }
+    pushWithRetry(`HEAD:${remoteRef}`, branch, remoteRef, head);
   });
 
   // 4) 推 tag

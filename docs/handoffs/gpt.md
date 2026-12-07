@@ -3,8 +3,15 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-07
-Status: ready-to-merge —— 中转站首连与流式收尾优化已完成
+Status: v1.3.13 正式包与全量门禁通过，待发布
 Latest implementation commit: `fe6104f`
+
+## Release v1.3.13 (versionCode 105, workspace/gpt)
+
+- 中转站助手连接和流式收尾优化已进入正式包。自动协议线路会复用已成功的 Responses 入口，流收到结束事件后停止等待，应用启动时预热云端连接。
+- `npm run release:build` 通过：TypeScript 检查、824 项 Vitest、216 项 Playwright 测试，两遍签名 APK 构建与 122 个内嵌资源校验全部通过。
+- 正式 APK 为 21,073,207 字节，较 v1.3.12 的 21,073,805 字节减少 598 字节。Web Bundle 为 8,441,974 字节，SHA-256 为 `7f1738e5111e34b22ec152f11b51a70dbf63876b9f0c30d002bfb5eddda25db1`。
+- 发布推送与 GitHub Release、线上接口冒烟待执行。
 
 ## 中转站大模型响应提速 2026-12-07
 
@@ -13,7 +20,12 @@ Latest implementation commit: `fe6104f`
 - 应用启动时预连接云端转发域名，减少首次 AI 请求的 DNS/TLS 握手等待。
 
 验证：`npm run typecheck`、`npm run build:web`、`npm test`（116 个测试套件，824 项通过）以及助手流式与协议回退专项测试均通过。
-本轮为仓库代码优化，未改版本号或生成发布包。
+中转站提速改动已纳入 v1.3.13 正式包。
+
+## 发版脚本适配 Codex 分支
+
+- `scripts/release-publish.mjs` 现按当前工具分支选择 handoff 文件，并以单次原子更新推送工具分支，避免落后远端分支逐个暴露中间提交。
+- 支持项目里现有的 Claude、Codex、Grok 与 Trae/Qoder 长期分支。脚本语法检查已通过，发布时会实际执行远端核对。
 
 ## Release v1.3.3 (versionCode 95, workspace/gpt)
 

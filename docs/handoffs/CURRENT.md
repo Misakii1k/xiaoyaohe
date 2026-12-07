@@ -1,9 +1,18 @@
 # Current Integration State
 
 Updated: 2026-12-07
-Integration branch: main (同步自 workspace/claude)
-Product version: 1.3.12 (versionCode 104)
-Latest integration tag: v1.3.12
+Integration branch: main (同步自 workspace/gpt)
+Product version: 1.3.13 (versionCode 105)
+Latest integration tag: v1.3.13
+
+## Release v1.3.13 (versionCode 105, workspace/gpt)
+
+- **中转站大模型对话提速**：自动识别可用的 Responses 接口并在本次应用会话内复用，减少后续轮次的重复探测；线路变化时会清除记录并恢复自动探测。
+- **流式响应及时收尾**：Chat 流收到 `[DONE]`、Responses 流收到 `response.completed` 后结束读取，保留同一数据块内已经到达的后续事件并释放连接。
+- **首次连接预热**：启动时预连接云端转发域名，减少首次请求的 DNS/TLS 握手等待。
+- **验证**：TypeScript 检查通过；116 个 Vitest 套件 824 项通过；216 项 Playwright 通过；两遍签名 APK 构建与 122 个内嵌资源校验通过。
+- **产物**：APK 21,073,207 字节，比 v1.3.12 少 598 字节；Web Bundle 8,441,974 字节。最终 APK SHA-256 为 `f26b1408229a7375c49d09cc7759fbf2fd7af8440b279678f07b8470ce04916f`。
+- **发布状态**：待推送分支与 tag、创建 GitHub Release 并执行线上接口检查。
 
 ## Release v1.3.12 (versionCode 104, workspace/claude)
 
