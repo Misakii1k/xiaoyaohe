@@ -4,7 +4,7 @@ Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-07
 Status: ready-to-merge —— 中转站首连与流式收尾优化已完成
-Latest implementation commit: pending
+Latest implementation commit: `fe6104f`
 
 ## 中转站大模型响应提速 2026-12-07
 
