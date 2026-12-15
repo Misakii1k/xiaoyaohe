@@ -192,6 +192,8 @@ async function bootstrapApplication(appRoot: HTMLElement): Promise<void> {
       : (callback: () => void) => window.setTimeout(callback, 1500);
 
   scheduleIdle(() => {
+    void import('./cloud/client').then(module => module.startCloud())
+      .catch(cause => reportSilentFailure('cloud.start', cause));
     void migrateOversizedMedPhotos(16)
       .catch((cause) => reportSilentFailure('photo.migration-idle', cause));
   });

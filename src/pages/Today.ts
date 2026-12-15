@@ -154,6 +154,8 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   const headerRight = el('div', { class: 'today-topbar-right' });
   const aiBtn = topbarAiPill({ extraClass: 'today-ai-btn' });
   headerRight.append(aiBtn);
+  void import('../cloud/client').then(module => module.mountFamilyButton(headerRight, signal))
+    .catch(() => undefined);
 
   todayHeader.append(headerLeft, headerRight);
 

@@ -1,0 +1,14 @@
+{
+  "name": "xiaoyaohe-cloud",
+  "main": "worker.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "xiaoyaohe-cloud",
+    "database_id": "13b14378-0d75-4fc8-9113-593422d04529"
+  }],
+  "durable_objects": {"bindings":[{"name":"LIVE","class_name":"Live"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["Live"]}]
+}

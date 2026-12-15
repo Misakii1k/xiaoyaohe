@@ -168,6 +168,12 @@ export async function renderSettingsPage(
   });
 
   const dataGroup = createSettingsNavGroup('数据与同步', 'cloud', [
+    createSettingsNavRow({
+      title: '账号与云端同步',
+      iconName: 'cloud',
+      testId: 'settings-entry-cloud',
+      onClick: () => navigate('/settings/cloud'),
+    }).element,
     storageRow.element,
     syncRow.element,
   ]);

@@ -68,7 +68,8 @@ describe('security release configuration', () => {
     expect(packageJson.scripts['worker:dev']).toBeUndefined();
     expect(packageJson.scripts['worker:deploy']).toBeUndefined();
     expect(packageJson.scripts['deploy:pages']).toBeUndefined();
-    expect(packageJson.devDependencies['@cloudflare/workers-types']).toBeUndefined();
+    expect(packageJson.devDependencies['@cloudflare/workers-types']).toBeTruthy();
+    expect(packageJson.dependencies['@cloudflare/workers-types']).toBeUndefined();
     expect(packageJson.devDependencies.wrangler).toBeUndefined();
     expect(environmentTypes).not.toContain('VITE_SYNC_V2');
   });

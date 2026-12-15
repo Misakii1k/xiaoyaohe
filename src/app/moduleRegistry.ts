@@ -67,6 +67,12 @@ export const appModules: readonly AppModule[] = [
             page.renderSettingsSubpageRoute('storage', root, context.signal)),
       },
       {
+        path: '/settings/cloud',
+        handler: (_params, root, context) =>
+          runLazyRoute(context.signal, () => import('../cloud/page'), (page) =>
+            page.renderCloudPage(root, context.signal)),
+      },
+      {
         path: '/settings/sync',
         handler: (_params, root, context) =>
           runLazyRoute(context.signal, () => import('../pages/Settings'), (page) =>

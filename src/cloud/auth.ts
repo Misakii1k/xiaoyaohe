@@ -1,0 +1,195 @@
+import { Capacitor } from '@capacitor/core';
+import { KeychainAccess, SecureStorage } from '@aparajita/capacitor-secure-storage';
+import { initializeSecretStore } from '../ai/secretStore';
+import { api } from './api';
+
+interface Secrets { key: string; privateKey: string }
+interface Account { id: string; username: string; admin: boolean; publicKey: string }
+interface AuthResult extends Account { wrapped: string }
+export interface Session extends Account, Secrets { token: string }
+const storage = 'cloud-account-v1';
+const ownerKey = 'medbox.sync.owner';
+const ownerName = 'medbox.sync.ownerName';
+const ownerMismatch = '本机药箱已关联其他账号。请登录原账号，或使用另一台设备。';
+const encoder = new TextEncoder();
+const ecdh = { name: 'ECDH', namedCurve: 'P-256' };
+const device = () => Capacitor.isNativePlatform() ? 'Android 小药盒' : '浏览器';
+
+export async function getSession(): Promise<Session | null> {
+  let raw;
+  if (Capacitor.isNativePlatform()) {
+    await initializeSecretStore();
+    raw = await SecureStorage.get(storage, false);
+  } else {
+    raw = sessionStorage.getItem(storage);
+  }
+  if (typeof raw !== 'string' || !raw) return null;
+  const account = JSON.parse(raw) as Session;
+  const owner = localStorage.getItem(ownerKey);
+  return owner && owner !== account.id ? null : account;
+}
+
+export async function clearSession() {
+  if (Capacitor.isNativePlatform()) {
+    await initializeSecretStore();
+    await SecureStorage.remove(storage);
+  } else {
+    sessionStorage.removeItem(storage);
+  }
+}
+
+function encode(value: ArrayBuffer | Uint8Array) {
+  return btoa(String.fromCharCode(...new Uint8Array(value))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+function decode(value: string) {
+  return Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+}
+
+export function randomSecret() {
+  return encode(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function hash(value: string) {
+  return encode(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+}
+
+export async function sharedKey(publicKey: string, privateKey: string) {
+  const remote = await crypto.subtle.importKey('raw', decode(publicKey), ecdh, false, []);
+  const local = await crypto.subtle.importKey('pkcs8', decode(privateKey), ecdh, false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: remote }, local, 256);
+  return encode(await crypto.subtle.digest('SHA-256', bits));
+}
+
+async function credentials(username: string, password: string) {
+  if (password.length < 10 || password.length > 128) throw new Error('密码长度为 10 至 128 位。');
+  const source = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({
+    name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode('xyh.cloud.v1:' + username), iterations: 600000,
+  }, source, 256);
+  const wrapping = encode(bits);
+  return { wrapping, proof: await hash('login:' + wrapping) };
+}
+
+async function wrap(secret: string, value: Secrets) {
+  const key = await crypto.subtle.importKey('raw', decode(secret), 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const body = encoder.encode(JSON.stringify({ key: value.key, privateKey: value.privateKey }));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, body);
+  return encode(iv) + '.' + encode(ciphertext);
+}
+
+async function unwrap(secret: string, box: string): Promise<Secrets> {
+  const [iv, ciphertext] = box.split('.');
+  if (!iv || !ciphertext) throw new Error('密钥格式错误。');
+  const key = await crypto.subtle.importKey('raw', decode(secret), 'AES-GCM', false, ['decrypt']);
+  const result = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(iv) }, key, decode(ciphertext));
+  return JSON.parse(new TextDecoder().decode(result));
+}
+
+async function save(account: AuthResult, token: string, wrapping: string) {
+  const { id, username, publicKey, admin } = account;
+  async function persist() {
+    const secrets = await unwrap(wrapping, account.wrapped);
+    // This device has a single local medicine database shared by all tabs.
+    const owner = localStorage.getItem(ownerKey);
+    if (owner && owner !== id) throw new Error(ownerMismatch);
+    localStorage.setItem(ownerKey, id);
+    localStorage.setItem(ownerName, username);
+    const raw = JSON.stringify({ id, username, publicKey, admin: Boolean(admin), token, ...secrets });
+    if (Capacitor.isNativePlatform()) {
+      await initializeSecretStore();
+      await SecureStorage.set(storage, raw, false, false, KeychainAccess.whenUnlockedThisDeviceOnly);
+    } else {
+      sessionStorage.setItem(storage, raw);
+    }
+  }
+  try {
+    if (navigator.locks) await navigator.locks.request(ownerKey, persist);
+    else await persist();
+  } catch (failure) {
+    await api('/auth/revoke', {}, token).catch(() => {});
+    throw failure;
+  }
+}
+
+function checkOwner(username: string, registering = false) {
+  const previousName = localStorage.getItem(ownerName);
+  if (localStorage.getItem(ownerKey) && (registering || (previousName && previousName !== username))) {
+    throw new Error(ownerMismatch);
+  }
+}
+
+export async function deleteAccount(session: Session, username: string, password: string) {
+  if (username !== session.username) throw new Error('请完整输入当前账号的用户名。');
+  const { proof } = await credentials(username, password);
+  await api('/auth/delete', { username, proof, confirm: true }, session.token);
+  await clearSession();
+}
+
+export async function signIn(username: string, password: string, registration?: { recoveryCode: string; invite: string }) {
+  checkOwner(username, Boolean(registration));
+  const { proof, wrapping } = await credentials(username, password);
+  const token = randomSecret();
+  const params = { username, proof, token, device: device() };
+  if (!registration) {
+    await save(await api<AuthResult>('/auth/login', params), token, wrapping);
+    return;
+  }
+  const pair = await crypto.subtle.generateKey(ecdh, true, ['deriveBits']);
+  const secrets = { key: randomSecret(), privateKey: encode(await crypto.subtle.exportKey('pkcs8', pair.privateKey)) };
+  const result = await api<AuthResult>('/auth/register', {
+    ...params,
+    invite: registration.invite,
+    publicKey: encode(await crypto.subtle.exportKey('raw', pair.publicKey)),
+    wrapped: await wrap(wrapping, secrets),
+    recovery: await hash('recover:' + registration.recoveryCode),
+    recoveryBox: await wrap(registration.recoveryCode, secrets),
+  });
+  await save(result, token, wrapping);
+}
+
+export async function rotateCredentials(session: Session, password: string, recoveryCode: string) {
+  const { wrapping, proof } = await credentials(session.username, password);
+  await api('/auth/rotate', {
+    proof,
+    wrapped: await wrap(wrapping, session),
+    recovery: await hash('recover:' + recoveryCode),
+    recoveryBox: await wrap(recoveryCode, session),
+  }, session.token);
+  await clearSession();
+  await signIn(session.username, password);
+}
+
+export async function resetPassword(username: string, password: string, recoveryCode: string) {
+  checkOwner(username);
+  const { wrapping, proof } = await credentials(username, password);
+  const recovery = await hash('recover:' + recoveryCode);
+  const box = await api<{ wrapped: string }>('/auth/recover', { username, recovery });
+  const secrets = await unwrap(recoveryCode, box.wrapped);
+  await api('/auth/reset', { username, recovery, proof, wrapped: await wrap(wrapping, secrets) });
+  await signIn(username, password);
+}
+
+// Only the digest of the new device's bearer is visible to the approving phone.
+export async function loginTicket() {
+  const token = randomSecret();
+  const secret = randomSecret();
+  const qr = ['xyh-login', Date.now(), await hash(token), secret, device()].join(':');
+  return {
+    qr,
+    async claim() {
+      const account = await api<AuthResult | { pending: true }>('/auth/claim', {}, token);
+      if ('pending' in account) throw new Error('请先在已登录手机上确认授权。');
+      await save(account, token, secret);
+    },
+  };
+}
+
+export async function approveDevice(session: Session, qr: string) {
+  const [prefix, issued, digest, secret, deviceName] = qr.split(':');
+  const age = Date.now() - Number(issued);
+  if (prefix !== 'xyh-login' || !Number.isFinite(age) || age < -30000 || age > 120000 ||
+      !digest || !secret || !/^[\w-]{43}$/.test(secret)) throw new Error('请重新生成登录码。');
+  await api('/auth/approve', { digest, device: deviceName, wrapped: await wrap(secret, session) }, session.token);
+}

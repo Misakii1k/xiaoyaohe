@@ -14,7 +14,7 @@ describe('layered settings home and subpage architecture', () => {
     document.body.replaceChildren();
   });
 
-  it('renders frequency-ordered 3 groups and 8 entries on settings home without inline about card', async () => {
+  it('renders frequency-ordered 3 groups and 9 entries on settings home without inline about card', async () => {
     const root = document.createElement('div');
     document.body.append(root);
     const cleanup = await renderSettingsPage(root);
@@ -27,6 +27,7 @@ describe('layered settings home and subpage architecture', () => {
       '时段与提醒',
       '外观与播报',
       'AI 助手',
+      '账号与云端同步',
       '备份与存储',
       '家庭同步',
       '权限与后台保活',
@@ -42,7 +43,7 @@ describe('layered settings home and subpage architecture', () => {
 
     // 每个入口右侧都包含状态摘要节点，且不再堆砌冗余副标题
     const statusNodes = root.querySelectorAll('.settings-nav-status');
-    expect(statusNodes.length).toBe(8);
+    expect(statusNodes.length).toBe(9);
     const visibleSubtitles = Array.from(root.querySelectorAll<HTMLElement>('.settings-nav-subtitle'))
       .filter((n) => !n.hidden && n.textContent?.trim());
     expect(visibleSubtitles.length).toBe(0);

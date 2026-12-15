@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/Misakii1k/xiaoyaohe/releases"><img src="https://img.shields.io/github/v/release/Misakii1k/xiaoyaohe?color=10b981&label=%E7%89%88%E6%9C%AC" alt="版本"></a>
   <a href="#获取与使用"><img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Android%20%7C%20Web%20PWA-0ea5e9" alt="平台"></a>
-  <a href="#数据与隐私"><img src="https://img.shields.io/badge/%E6%95%B0%E6%8D%AE-%E7%BA%AF%E6%9C%AC%E5%9C%B0-8b5cf6" alt="本地存储"></a>
+  <a href="#数据与隐私"><img src="https://img.shields.io/badge/数据-本地优先-8b5cf6" alt="本地优先"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-f59e0b" alt="MIT"></a>
 </p>
 
@@ -84,7 +84,7 @@
 ## 数据与隐私
 
 - **本地存储**：药品清单、用药记录与设置都保存在本机的 IndexedDB 中。
-- **无云端账号**：不需要注册账号或绑定手机号，不收集个人健康数据。
+- 离线使用无需注册。登录后默认同步药品、打卡、库存、提醒时段、照片和个人资料。同步内容及备份在设备上加密，服务端保存用户名、家庭关系、设备信息和密文。聊天记录、模型和密钥需单独开启。详见[云服务部署与使用](docs/cloud.md)。
 - **局域网同步**：多设备同步要求连接同一路由器，扫码配对后通过本地加密通道传输，不经过公网服务器。
 - **JSON 备份**：设置页支持导出和导入 JSON 备份文件，换机时可直接迁移。
 
