@@ -1,5 +1,5 @@
 import { configDefaults, defineConfig } from 'vitest/config';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { getVersionCode } from './scripts/lib/release-utils.mjs';
@@ -10,6 +10,7 @@ const appPackage = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
 ) as { version: string };
 
+const releaseNotesPath = resolve(__dirname, 'docs/releases', appPackage.version + '.md');
 const appVersionCode = getVersionCode(appPackage.version) ?? 0;
 
 // Vitest 在 Node 模式下无法直接解析 @tabler/icons 子路径 + ?raw 的导入，
@@ -30,6 +31,7 @@ const tablerIconsRawResolver = () => ({
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || './',
   define: {
+    __APP_RELEASE_NOTES__: JSON.stringify(existsSync(releaseNotesPath) ? readFileSync(releaseNotesPath, 'utf8') : ''),
     __APP_VERSION__: JSON.stringify(appPackage.version),
     __APP_VERSION_CODE__: JSON.stringify(appVersionCode),
   },

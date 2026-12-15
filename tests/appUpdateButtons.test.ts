@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach } from 'vitest';
+import * as transport from '../src/sync/lan/apkTransport';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { buildAppUpdateBody } from '../src/pages/settings/panels/AppUpdatePanel';
 import { openHomeUpdateBottomSheet } from '../src/ui/HomeUpdateBottomSheet';
 import { saveAvailableUpdate, clearAvailableUpdate, type AvailableUpdate } from '../src/sync/lan/apkTransport';
@@ -12,6 +13,16 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
     clearAvailableUpdate();
     body = document.createElement('div');
     panelEl = document.createElement('section');
+  });
+
+  it('网页显示本版更新，应用端另提供手动检查', () => {
+    buildAppUpdateBody(body, panelEl, false);
+    expect(body.querySelector('.app-update-version')?.textContent).toBe('v' + __APP_VERSION__);
+    expect(body.querySelector('.app-update-changes h3')?.textContent).toBe('本版更新');
+    expect(body.querySelector('.app-update-release-notes')?.textContent).not.toContain('versionCode');
+    expect(body.querySelector('button')).toBeNull();
+    buildAppUpdateBody(body, panelEl, true);
+    expect(body.querySelector('button')?.textContent).toBe('检查更新');
   });
 
   it('若更新的内容通过增量更新无法落实 (updateType === full)，只提供全量更新按钮', () => {
@@ -35,6 +46,31 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
     expect(buttons).not.toContain('下载完整包');
   });
 
+  it('重连时保留进度并锁定操作，下载失败后可再试', async () => {
+    saveAvailableUpdate({
+      version: '1.3.28', versionCode: 107, source: 'cloud', updateType: 'full',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.3.28',
+      discoveredAt: Date.now(),
+    });
+    const download = vi.spyOn(transport, 'downloadUpdate').mockImplementation(async (_, progress) => {
+      progress?.(40, 4, 10, { received: 4, total: 10, percent: 40, reconnecting: true, attempt: 1, maxAttempts: 3 });
+      throw new Error('网络连接中断');
+    });
+    try {
+      buildAppUpdateBody(body, panelEl, true);
+      const button = body.querySelector<HTMLButtonElement>('[data-recommended]')!;
+      button.click();
+      expect(body.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40');
+      expect(body.querySelector('.app-update-progress-labels')?.textContent).toContain('1/3');
+      expect(body.querySelector('button:enabled')).toBeNull();
+      await vi.waitFor(() => expect(button.disabled).toBe(false));
+      expect(button.textContent).toBe('下载并安装');
+      expect(body.querySelector<HTMLElement>('.app-update-progress-box')?.style.display).toBe('none');
+    } finally {
+      download.mockRestore();
+    }
+  });
+
   it('反之若支持增量更新 (updateType === incremental)，则两个按钮都提供 (一键秒级更新 + 下载完整包)', () => {
     const incrementalUpdate: AvailableUpdate = {
       version: '1.3.28',
@@ -54,6 +90,8 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
     buildAppUpdateBody(body, panelEl, true);
 
     const buttons = Array.from(body.querySelectorAll('button')).map((b) => b.textContent?.trim());
+    expect(body.querySelector('.app-update-choice')?.textContent).toContain('1.7 MB');
+    expect(body.querySelector('.app-update-tools')?.textContent).toContain('重新检查');
     expect(buttons).toContain('轻量更新');
     expect(buttons).toContain('下载完整包');
   });
