@@ -3,6 +3,7 @@ import { scanCodeFromImage, startScan, type Scanner } from '../../features/scann
 import { el, icon, toast } from '../../ui/components';
 import { openBottomSheet, type BottomSheetHandle } from '../../ui/primitives/BottomSheet';
 import { createButton } from '../../ui/primitives/Button';
+import { createStepper } from '../../ui/primitives/Stepper';
 import { getAvatarById, getActiveAvatarId, getUserProfileName } from '../../ui/avatars';
 import { openProfileNameSheet } from '../../pages/settings/components/ProfileHero';
 import { isLanSyncAvailable } from './nativeTransport';
@@ -35,6 +36,9 @@ import {
   setPeerShareInventory,
 } from './knownPeers';
 import {
+  MAX_INTERVAL_MINUTES,
+  getAutoSyncIntervalMinutes,
+  setAutoSyncIntervalMinutes,
   isAutoSyncEnabled,
   isLanAutoSyncSilent,
   pausePersistentHost,
@@ -169,7 +173,7 @@ export function renderLanSyncSettingsPanel(
   autoSyncToggle.onchange = () => {
     setAutoSyncEnabled(autoSyncToggle.checked);
     toast(autoSyncToggle.checked
-      ? '已开启每 30 分钟自动同步'
+      ? `已开启每 ${getAutoSyncIntervalMinutes()} 分钟自动同步`
       : '已关闭自动同步');
     renderPeersList();
   };
@@ -179,9 +183,30 @@ export function renderLanSyncSettingsPanel(
   }, [
     autoSyncToggle,
     el('div', { class: 'lan-sync-toggle-copy' }, [
-      el('strong', { text: '每 30 分钟自动同步' }),
+      el('strong', { text: '自动同步' }),
       el('span', { text: '已配对设备自动保持同步' }),
     ]),
+  ]);
+
+  const interval = createStepper({
+    value: getAutoSyncIntervalMinutes(),
+    min: 1,
+    max: MAX_INTERVAL_MINUTES,
+    unit: '分钟',
+    ariaLabel: '自动同步间隔',
+  });
+  interval.input.id = `lan-sync-interval-${panelSequence}`;
+  interval.input.onchange = () => {
+    try {
+      interval.input.value = String(setAutoSyncIntervalMinutes(Number(interval.input.value)));
+    } catch {
+      interval.input.value = String(getAutoSyncIntervalMinutes());
+      toast('未能保存自动同步间隔');
+    }
+  };
+  const intervalField = el('div', { class: 'field' }, [
+    el('label', { htmlFor: interval.input.id, text: '自动同步间隔（最短 1 分钟）' }),
+    interval.root,
   ]);
 
   const silentToggle = el('input', {
@@ -279,9 +304,27 @@ export function renderLanSyncSettingsPanel(
   // 额外同步内容勾选
   const inventoryCheckbox = el('input', { type: 'checkbox', id: `lan-sync-inventory-${panelSequence}` });
   const periodsCheckbox = el('input', { type: 'checkbox', id: `lan-sync-periods-${panelSequence}` });
-  periodsCheckbox.checked = true;
   const photosCheckbox = el('input', { type: 'checkbox', id: `lan-sync-photos-${panelSequence}` });
   const apiCheckbox = el('input', { type: 'checkbox', id: `lan-sync-api-${panelSequence}` });
+  // 只记录扫码同步的选择，不保存密钥本身，也不改变已配对设备的共享权限。
+  const extras = { inventory: inventoryCheckbox, reminderPeriods: periodsCheckbox, photos: photosCheckbox, apiConfig: apiCheckbox };
+  for (const [name, checkbox] of Object.entries(extras)) {
+    const key = `medbox.lan-sync.extra.${name}.v1`;
+    checkbox.checked = name === 'reminderPeriods';
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved !== null) checkbox.checked = saved === '1';
+    } catch {
+      // 本地存储不可用时沿用首次默认值。
+    }
+    checkbox.onchange = () => {
+      try {
+        localStorage.setItem(key, checkbox.checked ? '1' : '0');
+      } catch {
+        toast('此选择仅本次有效');
+      }
+    };
+  }
   const extrasFieldset = el('fieldset', { class: 'lan-sync-extras' }, [
     el('legend', { text: '额外同步（可选）' }),
     el('div', { class: 'lan-sync-extras-grid' }, [
@@ -311,12 +354,12 @@ export function renderLanSyncSettingsPanel(
   const showCode = actionButton('send', '显示连接码');
   const scanCode = actionButton('scan', '扫一扫连接', 'tonal');
   const actions = el('div', { class: 'btn-row lan-sync-actions' }, [showCode, scanCode]);
-  // 一键同步：立即对所有已配对设备做一次 join，不等 30 分钟轮询。
+  // 一键同步：立即对所有已配对设备做一次 join，不等下次轮询。
   const syncAllBtn = actionButton('retry', '同步所有设备', 'tonal');
   const syncAllRow = el('div', { class: 'btn-row lan-sync-syncall-row' }, [syncAllBtn]);
 
   const buildPreferenceSummary = (): string => (
-    autoSyncToggle.checked ? '自动同步' : '手动'
+    autoSyncToggle.checked ? `每 ${getAutoSyncIntervalMinutes()} 分钟` : '手动'
   );
 
   if (isSubpage) {
@@ -392,6 +435,7 @@ export function renderLanSyncSettingsPanel(
         extrasFieldset,
         allowField,
         autoSyncField,
+        intervalField,
         silentField,
       ]);
       const doneBtn = createButton({
@@ -444,7 +488,7 @@ export function renderLanSyncSettingsPanel(
         el('span', { class: 'settings-subcard-title', text: '同步策略' }),
       ]),
     );
-    policyCard.append(policyHead, allowField, autoSyncField, silentField);
+    policyCard.append(policyHead, allowField, autoSyncField, intervalField, silentField);
 
     const transferCard = el('div', { class: 'settings-subcard' });
     const transferHead = el('div', { class: 'settings-subcard-header' });

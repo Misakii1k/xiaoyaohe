@@ -1,4 +1,4 @@
-// 启动 APP 后自动每半小时在局域网轮询做数据同步。
+// 启动 APP 后按本机设置的间隔在局域网轮询做数据同步。
 // 依赖保活（KeepAliveService）让 WebView 与本定时器在后台存活。
 //
 // 模型：
@@ -22,7 +22,10 @@ import { reportSilentFailure } from '../../app/diagnostics';
 
 const AUTO_KEY = 'medbox.lan-sync.auto.v1';
 const AUTO_SILENT_KEY = 'medbox.lan-sync.auto-silent.v1';
-const POLL_INTERVAL_MS = 30 * 60 * 1000;
+const INTERVAL_KEY = 'medbox.lan-sync.interval-minutes.v1';
+const DEFAULT_INTERVAL_MINUTES = 10;
+// WebView 定时器的毫秒延迟不可超过有符号 32 位整数。
+export const MAX_INTERVAL_MINUTES = Math.floor(0x7fffffff / 60_000);
 const PEER_CONNECT_TIMEOUT_MS = 12_000;
 const HOST_RESTART_DELAY_MS = 2_000;
 const HOST_RESTART_DELAY_MAX_MS = 30_000;
@@ -35,6 +38,32 @@ let hostLoopActive = false;
 let hostClose: (() => Promise<void>) | null = null;
 let joinRunning = false;
 let apkServerStarted = false;
+
+export function getAutoSyncIntervalMinutes(): number {
+  try {
+    const value = Number(localStorage.getItem(INTERVAL_KEY));
+    if (Number.isInteger(value) && value >= 1 && value <= MAX_INTERVAL_MINUTES) return value;
+  } catch {
+    // 本地存储不可用时按默认间隔轮询。
+  }
+  return DEFAULT_INTERVAL_MINUTES;
+}
+
+function schedulePolling(minutes: number): void {
+  if (pollTimer != null) window.clearInterval(pollTimer);
+  pollTimer = window.setInterval(() => { void runAutoJoin(); }, minutes * 60_000);
+}
+
+export function setAutoSyncIntervalMinutes(value: number): number {
+  const minutes = Number.isFinite(value)
+    ? Math.min(MAX_INTERVAL_MINUTES, Math.max(1, Math.round(value)))
+    : DEFAULT_INTERVAL_MINUTES;
+  if (minutes === getAutoSyncIntervalMinutes()) return minutes;
+  localStorage.setItem(INTERVAL_KEY, String(minutes));
+  // 修改间隔只重排现有轮询，不开启同步、不打断正在进行的会话。
+  if (pollTimer != null) schedulePolling(minutes);
+  return minutes;
+}
 
 export function isAutoSyncEnabled(): boolean {
   try {
@@ -82,7 +111,7 @@ export function startAutoSync(): void {
   if (!isAutoSyncEnabled()) return;
   if (!isLanSyncAvailable()) return;
   if (pollTimer == null) {
-    pollTimer = window.setInterval(() => { void runAutoJoin(); }, POLL_INTERVAL_MS);
+    schedulePolling(getAutoSyncIntervalMinutes());
     // 先尝试一次主动同步，完成后再开启常驻 host，避免刚启动就触发 SESSION_ACTIVE
     void runAutoJoin().finally(() => {
       if (isAutoSyncEnabled() && !hostLoopActive && !joinRunning) {

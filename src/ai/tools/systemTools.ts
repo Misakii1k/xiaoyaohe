@@ -273,7 +273,7 @@ export const triggerLanSync: AssistantTool = {
   name: 'trigger_lan_sync',
   label: '立即同步所有设备',
   risk: 'read',
-  description: '立即触发一次局域网内所有已配对设备的数据同步，不用等 30 分钟自动轮询。无 peer 时返回 0，不报错。',
+  description: '立即触发一次局域网内所有已配对设备的数据同步，不用等下次自动轮询。无 peer 时返回 0，不报错。',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
   async run() {
     const summary = await triggerManualJoinAll();

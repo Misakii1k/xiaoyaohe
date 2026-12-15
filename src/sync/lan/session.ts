@@ -386,7 +386,7 @@ export async function joinLanSyncHost(
       dependencies.now(),
     );
     rememberLastResult(result);
-    // 记住主机的自动同步身份与使用人信息，供之后 30 分钟轮询 join
+    // 记住主机的自动同步身份与使用人信息，供之后自动轮询 join
     if (resultPayload.autoIdentity) {
       rememberPeerFromAutoIdentity(
         resultPayload.device,

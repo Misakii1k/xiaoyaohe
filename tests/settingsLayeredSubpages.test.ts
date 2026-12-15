@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { renderLanSyncSettingsPanel } from '../src/sync/lan/settingsPanel';
 import {
   renderSettingsPage,
   renderSettingsSubpageRoute,
@@ -78,6 +79,31 @@ describe('layered settings home and subpage architecture', () => {
       }
       root.remove();
     }
+  });
+
+  it('remembers checked and unchecked sync extras and a manually entered interval across remounts', () => {
+    function openPanel() {
+      const { element, cleanup } = renderLanSyncSettingsPanel();
+      document.body.append(element);
+      element.querySelector<HTMLButtonElement>('.panel-head')!.click();
+      const extras = Array.from(element.querySelectorAll<HTMLInputElement>('.lan-sync-extras input'));
+      const interval = element.querySelector<HTMLInputElement>('[aria-label="自动同步间隔"]')!;
+      return { extras, interval, close: () => { cleanup(); element.remove(); } };
+    }
+    const first = openPanel();
+    expect(first.extras.map(input => input.checked)).toEqual([false, true, false, false]);
+    first.extras.forEach(input => input.click());
+    expect(first.interval.value).toBe('10');
+    first.interval.value = '7';
+    first.interval.dispatchEvent(new Event('change'));
+    first.close();
+    const next = openPanel();
+    expect(next.extras.map(input => input.checked)).toEqual([true, false, true, true]);
+    expect(next.interval.value).toBe('7');
+    next.interval.value = '0';
+    next.interval.dispatchEvent(new Event('change'));
+    expect(next.interval.value).toBe('1');
+    next.close();
   });
 
   it('slims down heavy subpages with secondary action rows and bottom sheets', async () => {

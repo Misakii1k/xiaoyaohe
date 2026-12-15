@@ -53,6 +53,11 @@ const state = vi.hoisted(() => ({
 }));
 
 // ---- 模块 mock ----
+vi.mock('./apkTransport', () => ({
+  notifyIfUpdateAvailable: async () => undefined,
+  startServingInstalledApk: async () => undefined,
+}));
+
 vi.mock('./nativeTransport', () => ({
   isLanSyncAvailable: () => true,
   discoverLanSyncPeers: async () => [...state.discoveredPeers],
@@ -119,6 +124,8 @@ import {
   setLanAutoSyncSilent,
   triggerManualJoinAll,
   isAutoSyncEnabled,
+  getAutoSyncIntervalMinutes,
+  setAutoSyncIntervalMinutes,
   setAutoSyncEnabled,
   stopAutoSync,
 } from './autoSync';
@@ -152,7 +159,7 @@ function resetState(): void {
   state.joinImpl = null;
 }
 
-describe('lanAutoSyncSilent toggle', () => {
+describe('LAN auto sync preferences', () => {
   beforeEach(() => {
     resetState();
     memoryLocalStorage.clear();
@@ -165,7 +172,30 @@ describe('lanAutoSyncSilent toggle', () => {
   afterEach(() => {
     setAutoSyncEnabled(false);
     stopAutoSync();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('polls every ten minutes and replaces the running timer without an extra join', async () => {
+    vi.useFakeTimers();
+    setPeers([{ ...SAMPLE_PEER }]);
+    expect(getAutoSyncIntervalMinutes()).toBe(10);
+    setAutoSyncEnabled(true);
+    await vi.advanceTimersByTimeAsync(599_999);
+    expect(state.joinCalls).toHaveLength(1); // 启动时立即同步一次
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.joinCalls).toHaveLength(2);
+    setAutoSyncIntervalMinutes(0);
+    expect(getAutoSyncIntervalMinutes()).toBe(1);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(state.joinCalls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(540_001);
+    expect(state.joinCalls).toHaveLength(12);
+    setAutoSyncEnabled(false);
+    setAutoSyncIntervalMinutes(7);
+    await vi.advanceTimersByTimeAsync(420_000);
+    expect(state.joinCalls).toHaveLength(12);
+    expect(getAutoSyncIntervalMinutes()).toBe(7);
   });
 
   it('defaults to silent=true when localStorage has no value', () => {

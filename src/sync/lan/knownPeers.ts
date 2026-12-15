@@ -1,5 +1,5 @@
 // 已配对设备记忆：首次手动家庭同步成功后记住对方的 host/port 与长期配对密钥，
-// 供「每 30 分钟自动同步」主动 join 使用。无 mDNS 设备发现，靠扫码配对一次。
+// 供自动同步主动 join 使用。无 mDNS 设备发现，靠扫码配对一次。
 // 存 localStorage，键 medbox.lan-sync.peers.v1 / medbox.lan-sync.local-auto.v1。
 
 import {
