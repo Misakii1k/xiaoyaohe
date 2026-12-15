@@ -3,8 +3,14 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-15
-Status: v1.3.15（107）已发布，云账号与家庭药箱已本地提交，v1.3.16（108）仍为工作区内发版草稿。
-Latest implementation commit: ee05d51
+Status: v1.4.0（108）取代未发布的 v1.3.16 草稿。
+Latest implementation commit: 9a24153
+
+## Release v1.4.0 (versionCode 108)
+
+- 9a24153 将账号、同步、家庭药箱和实时连接统一到小药盒域名，解决当前网络直连 Worker 超时。客户端与 Pages 需一起更新。预览环境实测临时账号注册、创建家庭、同步、备份、实时连接与注销通过。
+- 849 项单测、前端及 Worker 类型检查通过。浏览器回归补齐 Pages 转发后，四视口云流程均通过。并行冷启动出现页面加载超时，单独复测。Android 双机锁屏与后台仍需真机验证。
+- 两次签名构建通过，APK 与增量包大小和签名比较见 CURRENT.md。未纳入原有两项图片删除。
 
 ## 2026-12-15 云服务与平板回归
 

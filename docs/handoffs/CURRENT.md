@@ -2,8 +2,14 @@
 
 Updated: 2026-12-15
 Integration branch: main (同步自 workspace/gpt)
-Product version: 1.3.15 (versionCode 107)
-Latest integration tag: v1.3.15
+Product version: 1.4.0 (versionCode 108)
+Latest integration tag: v1.4.0
+
+## Release v1.4.0 (versionCode 108, workspace/gpt)
+
+- 从 v1.3.15 直接升级。新增邀请注册、多设备同步、加密备份与家庭药箱，使用说明见 docs/cloud.md。账号请求和实时消息通过小药盒域名的 /api/cloud 转发。
+- 前端与 Worker 类型检查、849 项单测、双遍签名构建及 136 个内嵌文件校验通过。预览环境临时账号已验证注册、实时连接、创建家庭、备份和注销，测试数据已清理。
+- APK 21,107,309 字节，比上版增加 28,046 字节。签名与上版一致。Web 增量包 8,475,973 字节，增加 27,967 字节。updateScope=web，minNativeVersionCode=58。
 
 ## Release v1.3.15 (versionCode 107, workspace/gpt)
 
