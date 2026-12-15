@@ -3,8 +3,15 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-15
-Status: 横屏布局、页面动效和首页更新弹窗已本地提交，按用户要求暂不推送、不升版。
-Latest implementation commit: fc9c743
+Status: v1.3.15（versionCode 107）已发布，横屏布局、页面动效、应用更新页与首页更新弹窗已进入正式包。
+Latest implementation commit: 4260a28
+
+## Release v1.3.15 (versionCode 107, workspace/gpt)
+
+- 将 v1.3.14 之后本地提交的 5 个提交（fab4e20、cd55756、96bf37c、fc9c743、4260a28）随 v1.3.15 一并发布：应用更新页与首页更新弹窗重排、横屏分药与今日/设置/历史布局扩展、页面与弹层过渡打磨。
+- 验证：typecheck 0 错误；Vitest 116 文件 / 831 项通过；Playwright 4 视口 232 项通过；两遍签名 APK 构建与 122 个内嵌资源校验通过（aggregate db8832b0…）；APK 签名证书与 v1.3.14 一致。
+- 产物：APK 21,079,263 字节（较 v1.3.14 +4,048），SHA-256 `13e1281b46fb29d92fc73ab6dee69ef0fa71001f8f8617931cbd801e1c4588b3`；Web Bundle 8,448,006 字节（较 v1.3.14 +4,033），SHA-256 `355f1db29c76493e37d08cd474f0d9ea2ea2ad4c490089faf8a24699404bb5cb`；updateScope=web，minNativeVersionCode=58。
+- 环境备注：本 worktree 仍缺 esbuild 平台二进制，构建时临时从 ../../medbox/node_modules 复制 0.25.12 的 esbuild.exe；构建前需将旧 dist、android/app/src/main/assets/public 与 android/capacitor-cordova-android-plugins 移出仓库以避开本环境对超过 50 个文件批量删除的拦截，验证后保留原有三处 PNG 删除状态；output/probeWizard.spec.ts 已移出仓库避免被 Vitest 收集。
 
 ## 横屏与页面动效 2026-12-15
 

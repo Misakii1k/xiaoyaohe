@@ -2,8 +2,16 @@
 
 Updated: 2026-12-15
 Integration branch: main (同步自 workspace/gpt)
-Product version: 1.3.14 (versionCode 106)
-Latest integration tag: v1.3.14
+Product version: 1.3.15 (versionCode 107)
+Latest integration tag: v1.3.15
+
+## Release v1.3.15 (versionCode 107, workspace/gpt)
+
+- **应用更新页与首页更新弹窗重排**：设置里的应用更新页改为单卡结构，直接展示当前版本、来源、本版/新版更新说明、轻量更新与下载完整包两种方式及各自大小、下载进度与重连状态；首页自动更新弹窗同步改为「发现新版本 + 更新内容 + 当前版本/来源 + 两种下载方式（标明大小）+ 进度/正在重连」，底部保留「明天提醒」与「本次跳过」。
+- **横屏布局扩展与页面过渡打磨**：横屏分药页左侧展示药盒与药名、右侧展示四个时段用量、底部保留确认操作；今日页拆分为概览与时间线两栏，分药入口、设置、历史等页面按横屏重新排布；主导航、详情进退与弹层过渡统一走同一套交接逻辑并支持减少动态效果。
+- **验证**：TypeScript 检查 0 错误；Vitest 116 个文件 / 831 项通过；Playwright 4 视口 232 项通过；两遍签名 APK 构建与 122 个内嵌资源校验通过；新旧 APK 签名证书一致（SHA-256 a6b6d925…）。
+- **产物**：APK 21,079,263 字节（较 v1.3.14 的 21,075,215 字节 +4,048），SHA-256 `13e1281b46fb29d92fc73ab6dee69ef0fa71001f8f8617931cbd801e1c4588b3`；Web Bundle 8,448,006 字节（较上版 +4,033），SHA-256 `355f1db29c76493e37d08cd474f0d9ea2ea2ad4c490089faf8a24699404bb5cb`；updateScope=web，minNativeVersionCode=58。
+- **发布说明**：`docs/releases/1.3.15.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.3.14 (versionCode 106, workspace/gpt)
 
