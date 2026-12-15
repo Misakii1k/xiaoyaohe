@@ -1,9 +1,16 @@
 # Current Integration State
 
 Updated: 2026-12-15
-Integration branch: main (同步自 workspace/gpt)
-Product version: 1.4.0 (versionCode 108)
-Latest integration tag: v1.4.0
+Integration branch: main (同步自 workspace/claude)
+Product version: 1.4.1 (versionCode 109)
+Latest integration tag: v1.4.1
+
+## Release v1.4.1 (versionCode 109, workspace/claude)
+
+- **云端注册切换为邮箱 6 位验证码（Resend）并保留管理员在线开关**：`cloud/auth.sql` 新增 `auth_email_codes` 表与 `email_verify=1` / `invite_required=0` 默认策略；`cloud/auth.ts` 新增 `/auth/policy` 与 `/auth/send-code`（60 秒冷却、10 分钟有效期、5 次错码限流与 SHA-256 哈希存储，通过 Resend API 发信），注册默认走邮箱验证码免邀请码，兼容老用户名账号登录；管理员在「注册与验证管理」抽屉内可在线切换允许注册、邮箱验证与邀请码开关。远程 D1 已迁移且 Worker `xiaoyaohe-cloud` 已部署（版本 `3eed8021`），线上 `/api/cloud/auth/policy` 实测返回 200。
+- **「账号与云端同步」页面分层重构与家庭抽屉美化**：未登录态改为顶部品牌说明 + 本机原关联账号预填提醒 + `SegmentedControl` 登录/注册切换 + 两步注册保存恢复码 + 抽屉承载扫码登录/忘记密码；已登录态改为「账号与同步状态卡（状态胶囊、50 MB 空间进度条、立即同步、自动同步、冲突双卡对照）」+ 三组统一导航行（「同步与备份」「家庭与成员」「账号与安全」），同步内容分组勾选、加密备份、登录设备、改密换恢复码、管理员策略及创建/加入家庭全部收进底部抽屉；补齐「我的」首页「账号与云端同步」实时状态摘要并同步优化「今日 → 家庭」药箱切换抽屉。
+- **发布说明**：`docs/releases/1.4.1.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,118,376` 字节（较 v1.4.0 的 `21,107,309` +11,067），SHA-256 `03d45bbb7c79e0f2bb68a28502a0d7839dc9958129b7752203f30616f93521ba`；Web Bundle `8,486,919` 字节（较 v1.4.0 的 `8,475,973` +10,946），SHA-256 `229f7cd4fe420454c7bc921b0ab3e0da84ec2b3a1a60814f4d02e1c6811ae83b`；`updateScope=web`，`minNativeVersionCode=58`。
 
 ## Release v1.4.0 (versionCode 108, workspace/gpt)
 

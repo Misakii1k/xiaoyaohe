@@ -2,11 +2,23 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-07
+Updated: 2026-12-15
 Status: active
-Latest version: `1.3.12` (Android `versionCode: 104`, 随 `v1.3.12` 发布上线)
+Latest version: `1.4.1` (Android `versionCode: 109`, 随 `v1.4.1` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 106. 「账号与云端同步」页面全面重构并切换为邮箱验证码注册（`workspace/claude`）
+
+1. **云端 Worker 与 D1 升级为邮箱验证码注册（Resend）**（`cloud/auth.sql`、`cloud/auth.ts`、`cloud/types.ts`、`docs/cloud.md`）：
+   - `auth_config` 新增 `email_verify`（默认 `1`）与 `invite_required`（默认 `0`），新增 `auth_email_codes` 表（存邮箱 + SHA-256 哈希 + 过期时间 + 发送时间 + 错码次数）；
+   - 新增公开接口 `POST /auth/policy` 与 `POST /auth/send-code`（Resend HTTP API 发信，60s 冷却、10 分钟有效、5 次错码锁定、已注册拦截）；注册默认走邮箱 6 位验证码免邀请码，且保留老用户名账号登录兼容；管理员在 `/auth/devices` 与 `/auth/registration` 中可在线切换允许注册、邮箱验证与要求邀请码三项开关；
+   - 已对远程 D1 `xiaoyaohe-cloud` 完成建表与种子策略迁移，并部署 Worker `xiaoyaohe-cloud`（`3eed8021-86e1-4e00-b05b-641ab49841fb`）。
+2. **「账号与云端同步」页与「今日 → 家庭」抽屉重构**（`src/cloud/{auth,authPanel,sync,family,page}.ts`、`src/cloud/page.css`、`src/pages/settings/index.ts`）：
+   - 未登录态：品牌说明卡 + 本机历史关联账号提示与预填 + `SegmentedControl` 登录/注册切换 + 6 位邮箱验证码倒计时 + 两步注册保存恢复码（独立密文卡、一键复制与勾选确认）+ 扫码登录/忘记密码底抽屉；
+   - 已登录态：顶部「账号与同步状态卡」（用户名、管理员徽标、防折行状态胶囊、50 MB 空间进度条、立即同步、自动同步；有冲突时置顶本机/云端双卡对比）+ 三组统一设置导航行（同步内容分组勾选、加密备份列表、家庭成员与药箱/消息/关怀通知、登录设备与扫码授权、更换密码与恢复码、管理员注册与验证管理），主屏零裸露输入框；
+   - 补齐「我的」首页「账号与云端同步」实时状态摘要，并同步更新「今日 → 家庭」药箱切换抽屉。
+3. **验证**：新增 `tests/cloudAuth.test.ts`，更新 `e2e/cloud-account.spec.ts` 与 `e2e/cloud-workflow.spec.ts`；通过 TypeScript 前后端类型检查、全量 Vitest、Playwright 四视口回归、双遍 Web 构建与签名 Release APK 打包。待办：由用户在 Cloudflare Worker 中配置 `RESEND_API_KEY` 与 `EMAIL_FROM` 密钥即可在线真发验证码邮件。
 
 ### 105. 全端文案全面去 AI 化（oil-tone）与 AI 助手运行态思考/工具进度卡升级（`workspace/claude`）
 
