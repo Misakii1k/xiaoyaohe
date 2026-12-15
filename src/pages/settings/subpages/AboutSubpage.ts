@@ -18,7 +18,7 @@ export function renderAboutSubpage(
 ): () => void {
   if (signal?.aborted) return () => {};
 
-  const content = el('div');
+  const content = el('div', { class: 'settings-subpage-split settings-about-layout' });
 
   // 1. 完整的「关于小药盒」品牌展示卡
   content.append(renderAboutSection());

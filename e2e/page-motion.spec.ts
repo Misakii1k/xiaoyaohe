@@ -29,16 +29,20 @@ test('moves both pages forward and reverses the transition on back', async ({ pa
   await page.goto('/#/scan');
   const scanPage = page.getByRole('heading', { level: 1, name: '分药' });
   await expect(scanPage).toBeVisible();
+  const wide = await page.evaluate(() => matchMedia('(min-width: 768px) and (min-height: 600px)').matches);
+  const rearOffset = wide ? '-12px' : '-16%';
+  const frontOffset = wide ? '36px' : '100%';
   const forward = await waitForTransition(page, '/meds/create');
-  expect(forward[0]?.end).toContain('-16%');
-  expect(forward[1]?.start).toContain('100%');
+  expect(forward[0]?.end).toContain(rearOffset);
+  expect(forward[1]?.start).toContain(frontOffset);
   expect(forward[0]?.duration).toBe(forward[1]?.duration);
   await expect(page.getByPlaceholder('例如：阿司匹林肠溶片')).toBeVisible();
 
   const back = await waitForTransition(page, '/scan', true);
-  expect(back[0]?.end).toContain('100%');
-  expect(back[1]?.start).toContain('-16%');
+  expect(back[0]?.end).toContain(frontOffset);
+  expect(back[1]?.start).toContain(rearOffset);
   expect(back[0]?.duration).toBe(back[1]?.duration);
+  expect(Number(back[0]?.duration)).toBeLessThan(Number(forward[0]?.duration));
   await expect(page.locator('.tab-keepalive-subpage')).toHaveCount(1);
   await expect(scanPage).toBeFocused();
 });
@@ -69,4 +73,31 @@ test('keeps the current page visible until the next one is ready, even with redu
   await expect(staged).toHaveCount(0);
   await expect(page.getByPlaceholder('例如：阿司匹林肠溶片')).toHaveCount(0);
   await expect(page.locator('[data-motion-layer]')).toHaveCount(0);
+});
+
+test('a cancelled first tab load cannot bring a stale surface back', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#/today');
+  await expect(page.locator('.today-page')).toBeVisible();
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  await page.route('**/src/pages/MedHistory.ts*', async route => {
+    await gate;
+    await route.continue();
+  });
+  await page.evaluate(() => { location.hash = '/history'; });
+  const staged = page.locator('[data-route-staged]');
+  await expect(staged).toHaveCount(1);
+  await expect(page.locator('.today-page')).toBeVisible();
+  await page.evaluate(() => { location.hash = '/settings'; });
+  await expect(page.locator('.profile-page')).toBeVisible();
+  const loaded = page.waitForResponse('**/src/pages/MedHistory.ts*');
+  resume();
+  await loaded;
+  await expect(staged).toHaveCount(0);
+  await expect(page.locator('.app-shell:visible')).toHaveCount(1);
+  await expect(page.locator('.profile-page')).toBeVisible();
+  await page.evaluate(() => { location.hash = '/history'; });
+  await expect(page.locator('.history-page')).toBeVisible();
+  await expect(page.locator('.app-shell:visible')).toHaveCount(1);
 });

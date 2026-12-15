@@ -113,6 +113,26 @@ describe('BottomSheet 行为契约', () => {
     expect(app.getAttribute('aria-hidden')).toBeNull();
   });
 
+  it('快速关闭时从当前帧退场，保留滚动位置，取消动画后立即清理', () => {
+    const { overlay, close } = openBottomSheet({ label: '选择时间', content: paragraph() });
+    Object.defineProperty(overlay, 'animate', { value: () => {} });
+    const panel = overlay.querySelector<HTMLElement>('.bottom-sheet')!;
+    overlay.style.opacity = '0.6';
+    panel.style.transform = 'translateY(36px)';
+    panel.scrollTop = 72;
+    close();
+
+    const ghost = document.querySelector<HTMLElement>('.bottom-sheet-overlay.is-leaving')!;
+    const copy = ghost.querySelector<HTMLElement>('.bottom-sheet')!;
+    expect(ghost.style.opacity).toBe('0.6');
+    expect(copy.style.transform).toBe('translateY(36px)');
+    expect(copy.scrollTop).toBe(72);
+    expect(ghost.getAttribute('aria-hidden')).toBe('true');
+    expect(appRoot().getAttribute('aria-hidden')).toBeNull();
+    ghost.dispatchEvent(new Event('animationcancel'));
+    expect(ghost.isConnected).toBe(false);
+  });
+
   it('重复关闭同一个弹层只生效一次', () => {
     let closes = 0;
     const { close } = openBottomSheet({

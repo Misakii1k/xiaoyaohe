@@ -30,17 +30,16 @@
   background: var(--color-surface);
   color: var(--color-text-muted);
   cursor: pointer;
-  transition: transform 0.18s var(--ease-spring), border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+  transition: transform var(--duration-press) var(--ease-out), border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
 }
 .medication-slot-buttons button:active, .medication-duplicate-notice button:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 .medication-slot-buttons button.is-selected, .medication-duplicate-notice button.is-selected {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
   color: var(--color-primary);
   font-weight: 600;
-  animation: selectPop 0.36s var(--ease-spring);
 }
 .medication-slot-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .medication-duplicate-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--tone-warn-border); background: var(--tone-warn-bg); color: var(--tone-warn-fg); border-radius: var(--radius-md); font-size: var(--fs-footnote); }
@@ -86,7 +85,7 @@
   color: var(--color-text);
   text-align: start;
   cursor: pointer;
-  transition: transform 0.18s var(--ease-spring), border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform var(--duration-press) var(--ease-out), border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
 .medication-reminder-mode-option:active {
   transform: scale(0.97);
@@ -101,7 +100,6 @@
   background: var(--color-primary-soft);
   color: var(--color-primary);
   box-shadow: 0 0 0 1px var(--color-primary);
-  animation: selectPop 0.36s var(--ease-spring);
 }
 @media (max-width: 520px) {
   .medication-reminder-mode { grid-template-columns: 1fr; }
@@ -482,26 +480,24 @@
 .med-wizard-step-content {
   display: grid;
   gap: var(--space-4);
-  animation: med-step-fade-in 0.36s var(--ease-spring);
-  will-change: transform, opacity;
 }
 
 .med-wizard-step-content.slide-from-right {
-  animation: stepSlideFromRight 0.42s var(--ease-spring) forwards;
+  animation: stepSlideFromRight 220ms var(--ease-out);
 }
 
 .med-wizard-step-content.slide-from-left {
-  animation: stepSlideFromLeft 0.42s var(--ease-spring) forwards;
+  animation: stepSlideFromLeft 220ms var(--ease-out);
 }
 
 .med-wizard-step-content.step-shake {
-  animation: stepShake 0.4s var(--ease-out);
+  animation: stepShake 260ms var(--ease-out);
 }
 
 @keyframes stepSlideFromRight {
   from {
     opacity: 0;
-    transform: translateX(20px);
+    transform: translateX(14px);
   }
   to {
     opacity: 1;
@@ -512,7 +508,7 @@
 @keyframes stepSlideFromLeft {
   from {
     opacity: 0;
-    transform: translateX(-20px);
+    transform: translateX(-14px);
   }
   to {
     opacity: 1;
@@ -523,20 +519,17 @@
 /* iOS 密码错误式横向抖动：幅度逐次衰减 */
 @keyframes stepShake {
   0%, 100% { transform: translateX(0); }
-  15% { transform: translateX(-7px); }
-  35% { transform: translateX(5px); }
-  55% { transform: translateX(-3px); }
-  75% { transform: translateX(1.5px); }
+  15% { transform: translateX(-4px); }
+  35% { transform: translateX(3px); }
+  55% { transform: translateX(-2px); }
+  75% { transform: translateX(1px); }
 }
 
-@keyframes med-step-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+@media (prefers-reduced-motion: reduce) {
+  .medication-edit-page .med-wizard-step-content,
+  .box-photo-ai-badge.is-loading,
+  .box-photo-preview img.packshot-fade-in {
+    animation: none;
   }
 }
 

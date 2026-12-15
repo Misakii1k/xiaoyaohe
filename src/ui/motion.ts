@@ -1,15 +1,10 @@
-const PAGE_DURATION = 320;
-const PAGE_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
-const SETTLE_TIMEOUT = PAGE_DURATION + 120;
+const PAGE_EASE = 'cubic-bezier(0.22, 0.72, 0.22, 1)';
 const STAY = 'translate3d(0, 0, 0)';
-const FROM_RIGHT = 'translate3d(100%, 0, 0)';
-const FROM_LEFT = 'translate3d(-16%, 0, 0)';
 
 interface SavedStyle {
   opacity: string;
   transform: string;
   pointerEvents: string;
-  willChange: string;
 }
 
 const savedStyles = new WeakMap<HTMLElement, SavedStyle>();
@@ -30,6 +25,7 @@ export function motionEnabled(): boolean {
     const probe = document.createElement('div');
     const animation = probe.animate([{ opacity: '1' }, { opacity: '1' }], { duration: 1 });
     support = Boolean(animation && typeof animation.finished?.then === 'function');
+    void animation?.finished?.catch(() => {});
     animation?.cancel?.();
   } catch {
     support = false;
@@ -43,7 +39,6 @@ function rememberStyles(el: HTMLElement): void {
     opacity: el.style.opacity,
     transform: el.style.transform,
     pointerEvents: el.style.pointerEvents,
-    willChange: el.style.willChange,
   });
 }
 
@@ -53,7 +48,6 @@ function restoreStyles(el: HTMLElement): void {
   el.style.opacity = saved.opacity;
   el.style.transform = saved.transform;
   el.style.pointerEvents = saved.pointerEvents;
-  el.style.willChange = saved.willChange;
   savedStyles.delete(el);
 }
 
@@ -82,22 +76,37 @@ function setInert(el: HTMLElement, value: boolean): void {
   else el.removeAttribute('inert');
 }
 
-function slide(el: HTMLElement, from: string, to: string): Animation {
-  el.style.willChange = 'transform';
-  return el.animate(
-    [{ transform: from }, { transform: to }],
-    { duration: PAGE_DURATION, easing: PAGE_EASE, fill: 'both' },
-  );
-}
-
-/** 让即将显示的页面先参与布局但不可见，等真实内容渲染完再开始入场。 */
-export function preparePage(el: HTMLElement): boolean {
-  if (!motionEnabled()) return false;
-  rememberStyles(el);
-  layer(el, 'over');
-  el.style.opacity = '0';
-  el.style.pointerEvents = 'none';
-  return true;
+/** 主导航立即换页，只带动正文和选中标记。保留工具栏、滚动位置和点击响应。 */
+export function animatePageIn(surface: HTMLElement, previousPath?: string | null): void {
+  if (!motionEnabled()) return;
+  const main = surface.querySelector<HTMLElement>('.app-main');
+  if (!main) return;
+  finishPageMotion();
+  const animations: Animation[] = [];
+  const nav = surface.querySelector('.app-navigation');
+  const marker = nav?.querySelector<HTMLElement>('.active .tab-position');
+  const previous = Array.from(nav?.querySelectorAll('a') ?? []).find(a => a.hash === '#' + previousPath);
+  const current = marker?.parentElement;
+  if (marker && previous && current && previous !== current) {
+    // 由真实按钮间距计算位移，横屏侧栏和底栏共用同一套逻辑。
+    const dx = previous.offsetLeft - current.offsetLeft;
+    const dy = previous.offsetTop - current.offsetTop;
+    animations.push(marker.animate([
+      { transform: 'translate3d(' + dx + 'px,' + dy + 'px,0)' },
+      { transform: STAY },
+    ], { duration: 220, easing: PAGE_EASE, id: 'tab-position' }));
+  }
+  animations.push(main.animate([
+    { opacity: previousPath ? 0.82 : 0.65, transform: 'translate3d(0, 6px, 0)' },
+    { opacity: 1, transform: STAY },
+  ], { duration: previousPath ? 165 : 210, easing: PAGE_EASE, id: 'page-content' }));
+  const settle = () => {
+    if (activeCleanup !== settle) return;
+    activeCleanup = null;
+    for (const animation of animations) animation.cancel();
+  };
+  activeCleanup = settle;
+  void Promise.allSettled(animations.map(animation => animation.finished)).then(settle);
 }
 
 /**
@@ -129,8 +138,25 @@ export function transitionPages(
   newEl.style.opacity = '1';
   newEl.style.transform = 'none';
 
-  const outgoing = slide(oldEl, STAY, goingBack ? FROM_RIGHT : FROM_LEFT);
-  const incoming = slide(newEl, goingBack ? FROM_LEFT : FROM_RIGHT, STAY);
+  // 手机上让前景页完整覆盖背景，平板改用短距离叠放，避免横跨整块屏幕。
+  const wide = window.matchMedia?.('(min-width: 768px) and (min-height: 600px)').matches;
+  const duration = goingBack ? 225 : 270;
+  const optionsForSlide: KeyframeAnimationOptions = {
+    duration, easing: PAGE_EASE, fill: 'both',
+  };
+  const front = goingBack ? oldEl : newEl;
+  const rear = goingBack ? newEl : oldEl;
+  // 反转关键帧而非时间线，让进入和返回都快速响应、缓慢停稳。
+  const play = (element: HTMLElement, frames: Keyframe[]) =>
+    element.animate(goingBack ? frames.reverse() : frames, optionsForSlide);
+  const foreground = play(front, [
+    { transform: wide ? 'translate3d(36px, 0, 0)' : 'translate3d(100%, 0, 0)', opacity: wide ? 0 : 1 },
+    { transform: STAY, opacity: 1 },
+  ]);
+  const background = play(rear, [
+    { transform: STAY },
+    { transform: wide ? 'translate3d(-12px, 0, 0)' : 'translate3d(-16%, 0, 0)' },
+  ]);
   let settled = false;
 
   const cleanup = () => {
@@ -141,8 +167,8 @@ export function transitionPages(
       fallbackTimer = null;
     }
     activeCleanup = null;
-    outgoing.cancel();
-    incoming.cancel();
+    foreground.cancel();
+    background.cancel();
     clearLayer(oldEl);
     clearLayer(newEl);
     oldEl.hidden = true;
@@ -157,31 +183,8 @@ export function transitionPages(
   };
 
   activeCleanup = cleanup;
-  void Promise.allSettled([outgoing.finished, incoming.finished]).then(cleanup);
-  fallbackTimer = setTimeout(cleanup, SETTLE_TIMEOUT);
-  return true;
-}
-
-/** 首屏或没有旧页时的一次入场。 */
-export function animatePageIn(el: HTMLElement): boolean {
-  if (!motionEnabled()) return false;
-  finishPageMotion();
-  rememberStyles(el);
-  el.dataset.motionActive = '';
-  el.style.willChange = 'transform, opacity';
-  const animation = el.animate(
-    [{ opacity: 0, transform: 'translate3d(0, 8px, 0)' }, { opacity: 1, transform: STAY }],
-    { duration: PAGE_DURATION, easing: PAGE_EASE, fill: 'both' },
-  );
-  const settle = () => {
-    if (activeCleanup !== settle) return;
-    activeCleanup = null;
-    animation.cancel();
-    delete el.dataset.motionActive;
-    restoreStyles(el);
-  };
-  activeCleanup = settle;
-  void animation.finished.then(settle, settle);
+  void Promise.allSettled([foreground.finished, background.finished]).then(cleanup);
+  fallbackTimer = setTimeout(cleanup, duration + 100);
   return true;
 }
 

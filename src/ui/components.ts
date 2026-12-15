@@ -214,7 +214,22 @@ export function playOverlayExit(overlay: HTMLElement): void {
   if (typeof overlay.animate !== 'function') return;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
   if (!overlay.isConnected) return;
+  // 快速返回时从当前帧退场，避免面板先闪到完全展开的位置。
+  const opacity = getComputedStyle(overlay).opacity;
+  if (opacity === '0') return;
   const ghost = overlay.cloneNode(true) as HTMLElement;
+  ghost.style.opacity = opacity;
+  const panel = overlay.firstElementChild;
+  const panelCopy = ghost.firstElementChild;
+  if (panel && panelCopy instanceof HTMLElement) {
+    const style = getComputedStyle(panel);
+    panelCopy.style.transform = style.transform;
+    panelCopy.style.opacity = style.opacity;
+  }
+  // cloneNode 不保留滚动位置。仅读取遮罩、面板及其直接滚动容器。
+  const overlayTop = overlay.scrollTop;
+  const panelTop = panel?.scrollTop;
+  const contentTop = panel?.firstElementChild?.scrollTop;
   // 幽灵只负责被看：去掉会与真实节点冲突的语义与 id
   ghost.removeAttribute('id');
   ghost.removeAttribute('role');
@@ -226,6 +241,9 @@ export function playOverlayExit(overlay: HTMLElement): void {
   ghost.classList.add('is-leaving');
   ghost.style.pointerEvents = 'none';
   overlay.after(ghost);
+  if (overlayTop) ghost.scrollTop = overlayTop;
+  if (panelCopy && panelTop) panelCopy.scrollTop = panelTop;
+  if (panelCopy?.firstElementChild && contentTop) panelCopy.firstElementChild.scrollTop = contentTop;
   let removed = false;
   const cleanup = () => {
     if (removed) return;
@@ -233,6 +251,9 @@ export function playOverlayExit(overlay: HTMLElement): void {
     ghost.remove();
   };
   ghost.addEventListener('animationend', (event) => {
+    if (event.target === ghost) cleanup();
+  });
+  ghost.addEventListener('animationcancel', (event) => {
     if (event.target === ghost) cleanup();
   });
   window.setTimeout(cleanup, 280);
@@ -733,7 +754,10 @@ export function tabbar(active: string): HTMLElement {
       href: `#${item.href}`,
       class: isActive ? 'active' : '',
     });
-    if (isActive) a.setAttribute('aria-current', 'page');
+    if (isActive) {
+      a.setAttribute('aria-current', 'page');
+      a.append(el('i', { class: 'tab-position', 'aria-hidden': 'true' }));
+    }
     const ic = el('span', { class: 'ic' });
     ic.append(icon(item.icon));
     if (item.id === 'settings') {

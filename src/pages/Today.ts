@@ -35,6 +35,7 @@ import {
   topbarAiPill,
   banner,
 } from '../ui/components';
+import { createButton } from '../ui/primitives/Button';
 import { getMedPhotoUrls } from '../features/medPhotos';
 import { getOrCreateMed3DImage } from '../features/aiImageGen';
 import { describeStock } from '../features/inventory';
@@ -107,6 +108,10 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   if (signal?.aborted) return;
 
   const content = el('div', { class: 'page today-page' });
+
+  const overview = el('div', { class: 'today-overview' });
+  const timeline = el('div', { class: 'today-timeline' });
+  content.append(overview, timeline);
 
   const activeItems = items.filter((item) => !item.isRest && item.occurrence);
   const total = activeItems.length;
@@ -263,7 +268,7 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   }, { passive: true });
 
   weekContainer.append(weekRow);
-  content.append(weekContainer);
+  overview.append(weekContainer);
 
   // 3. 今日用药进度卡片 (带 today-summary class)
   const allTakenToday = total > 0 && pending === 0 && taken === total;
@@ -310,12 +315,12 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
   ringWrap.append(ring);
 
   progressCard.append(summaryLeft, ringWrap);
-  content.append(progressCard);
+  overview.append(progressCard);
 
   // 4. 今日用药计划（不再渲染重复的单药「下一次用药」大卡片，由下方时段分组置顶高亮「下一顿」并支持整组一键打卡）
   const sectionHeader = el('div', { class: 'today-section-header' });
   sectionHeader.append(el('h2', { class: 'today-section-title', text: isViewingToday ? '今日用药安排' : `${currentViewDate} 用药安排` }));
-  content.append(sectionHeader);
+  overview.append(sectionHeader);
 
   // 统计各时段数量
   const morningCount = activeItems.filter((i) => i.revision.slot === 'morning').length;
@@ -336,13 +341,15 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
       type: 'button',
       text: tab.label,
     });
+    pill.setAttribute('aria-pressed', String(activeSlotFilter === tab.key));
     pill.onclick = () => {
+      if (activeSlotFilter === tab.key) return;
       activeSlotFilter = tab.key;
       void renderTodayPage(root, signal);
     };
     filterTabs.append(pill);
   });
-  content.append(filterTabs);
+  overview.append(filterTabs);
 
   // 4. 药品卡片列表
   if (items.length > 0) {
@@ -367,10 +374,10 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
 
     const orderedGroups = sortTodaySlotGroups([...groupMap.values()], isViewingToday);
     if (orderedGroups.length === 0) {
-      content.append(banner('info', '该时段没有用药安排'));
+      timeline.append(banner('info', '该时段没有用药安排'));
     } else {
       for (const entry of orderedGroups) {
-        content.append(
+        timeline.append(
           renderSlotGroup(
             entry.group,
             photoUrls,
@@ -382,6 +389,14 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
       }
     }
   } else {
+    const calendarButton = createButton({
+      label: '查看用药日历',
+      icon: 'calendar',
+      variant: 'secondary',
+      onClick: () => navigate('/history'),
+    });
+    calendarButton.classList.add('today-calendar-link');
+    overview.append(calendarButton);
     const emptyCard = el('div', { class: 'today-empty-card' });
     const emptyImg = el('img', {
       class: 'today-empty-img',
@@ -393,7 +408,7 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
     emptyCard.append(
       emptyImg,
       el('div', { class: 'today-empty-title', text: '暂无用药计划' }),
-      el('div', { class: 'today-empty-sub', text: '前往「药品」页面添加药品并配置服药时段，此处将自动生成每日计划。' })
+      el('div', { class: 'today-empty-sub', text: '添加药品并选好服药时段后，这里会显示每天的安排。' })
     );
     const addBtn = el('button', {
       class: 'btn primary',
@@ -402,7 +417,7 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
     });
     addBtn.onclick = () => navigate('/meds/new');
     emptyCard.append(addBtn);
-    content.append(emptyCard);
+    timeline.append(emptyCard);
   }
 
   let lastRevision = getDatabaseRevision();

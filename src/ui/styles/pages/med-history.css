@@ -275,7 +275,22 @@
 
 @media (min-width: 1000px) and (min-height: 600px) {
   .history-page {
-    grid-template-columns: minmax(380px, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr);
+  }
+
+  .history-plan-section {
+    align-self: stretch;
+    grid-template-rows: auto 1fr;
+  }
+
+  .history-plan-detail > .empty {
+    block-size: 100%;
+    border: none;
+  }
+
+  .history-page .history-stats-grid {
+    grid-template-columns: inherit;
+    gap: var(--space-4);
   }
 
   .history-stats-grid {

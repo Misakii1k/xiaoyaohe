@@ -129,7 +129,7 @@
 }
 
 .ai-header-btn:active:not(:disabled) {
-  transform: scale(0.92);
+  transform: scale(0.96);
   background: var(--color-primary-soft);
 }
 
@@ -919,11 +919,15 @@
   flex-direction: column;
   gap: var(--space-2);
   inline-size: 100%;
-  animation: aiMsgIn 0.2s var(--ease-out);
 }
 
-@keyframes aiMsgIn {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+/* 打开长对话时只让末条消息参与过渡。 */
+.ai-chat-log-inner > .ai-msg:last-child {
+  animation: aiLatestMessage var(--duration-fast) var(--ease-out);
+}
+
+@keyframes aiLatestMessage {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
@@ -1714,7 +1718,7 @@
 }
 
 .ai-item-take-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.96);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }
@@ -1747,7 +1751,7 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-spring), border-color var(--duration-fast) ease;
+  transition: transform var(--duration-press) var(--ease-out), border-color var(--duration-fast) ease;
 }
 
 .ai-navigation-card:active { transform: scale(0.98); }
@@ -1785,7 +1789,7 @@
   cursor: pointer;
   flex: 0 0 auto;
   min-block-size: var(--tap);
-  transition: transform var(--duration-fast) var(--ease-spring), background var(--duration-fast) ease;
+  transition: transform var(--duration-press) var(--ease-out), background var(--duration-fast) ease;
 }
 
 .ai-card-action-btn:active { transform: scale(0.98); background: var(--color-primary-soft); }
@@ -2033,15 +2037,16 @@
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
 }
 
 .ai-tool-btn svg {
   inline-size: 20px;
   block-size: 20px;
-  transition: transform 200ms var(--ease-spring), color 160ms ease;
+  transition: transform var(--duration-fast) var(--ease-out), color 160ms ease;
 }
 
-.ai-tool-btn:active { transform: scale(0.92); }
+.ai-tool-btn:active { transform: scale(0.96); }
 .ai-tool-btn.is-open { color: var(--color-primary); }
 .ai-tool-btn.is-open svg { transform: rotate(45deg); }
 .ai-tool-btn:disabled { opacity: 0.45; cursor: default; }
@@ -2090,7 +2095,7 @@
 }
 
 .ai-send svg { inline-size: 18px; block-size: 18px; }
-.ai-send:active { transform: scale(0.93); }
+.ai-send:active { transform: scale(0.96); }
 .ai-send.is-empty { opacity: 0.38; }
 
 .ai-panel.is-busy .ai-send {
@@ -2337,7 +2342,7 @@
     transform: none;
     transition: none;
   }
-  .ai-msg { animation: none; }
+  .ai-chat-log-inner > .ai-msg:last-child { animation: none; }
   .ai-dots i,
   .ai-trace-spinner { animation: none; opacity: 0.7; }
   .ai-caret { animation: none; opacity: 0.5; }

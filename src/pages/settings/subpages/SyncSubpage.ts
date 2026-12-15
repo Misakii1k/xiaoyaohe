@@ -8,7 +8,7 @@ export function renderSyncSubpage(
 ): () => void {
   if (signal?.aborted) return () => {};
 
-  const content = el('div');
+  const content = el('div', { class: 'settings-subpage-split' });
   const lanSyncPart = renderLanSyncSettingsPanel(signal, { layout: 'subpage' });
   content.append(lanSyncPart.element);
 

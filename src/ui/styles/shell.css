@@ -294,7 +294,7 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  transition: transform 0.36s var(--ease-spring), color 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out), color var(--duration-fast) ease;
 }
 
 .tabbar-update-dot {
@@ -327,7 +327,8 @@
 }
 
 .tabbar.app-navigation a:active .ic {
-  transform: scale(0.92);
+  transition-duration: var(--duration-press);
+  transform: scale(0.96);
 }
 
 .tabbar.app-navigation a.active .ic svg {
@@ -390,6 +391,15 @@
 
   .app-shell:has(> .settings-subpage-split) {
     --page-limit: 1040px;
+  }
+
+  .app-header.topbar:not(.today-topbar) {
+    padding-inline: max(var(--space-4), var(--safe-left)) max(var(--space-4), var(--safe-right));
+  }
+
+  .app-header.topbar > h1 {
+    margin-inline-end: auto;
+    padding-inline: 0;
   }
 
   .app-main { grid-column: 2; grid-row: 2; }

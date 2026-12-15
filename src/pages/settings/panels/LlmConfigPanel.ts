@@ -51,7 +51,7 @@ export function healthToChip(h: LlmHealth): PanelChip {
   return { text: '未检测', tone: 'muted' };
 }
 
-export function buildLlmBody(body: HTMLElement, onHealthChange: (h: LlmHealth) => void): void {
+export function buildLlmBody(body: HTMLElement, onHealthChange: (h: LlmHealth) => void, privacyHost = body): void {
   const missingKey = isUsingDefaultKey();
 
   // 网页端没有系统安全存储可用，密钥只能明文留在浏览器里。如实告知 + 给一个真正有效的选项。
@@ -74,7 +74,7 @@ export function buildLlmBody(body: HTMLElement, onHealthChange: (h: LlmHealth) =
       ]),
       buildWebSecretPersistenceRow(),
     );
-    body.append(webSecretCard);
+    privacyHost.append(webSecretCard);
   }
 
   const providerCard = el('div', { class: 'settings-subcard' });

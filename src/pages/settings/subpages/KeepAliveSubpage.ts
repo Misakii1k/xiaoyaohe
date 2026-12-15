@@ -110,7 +110,7 @@ export async function renderKeepAliveSubpage(
 ): Promise<() => void> {
   if (signal?.aborted) return () => {};
 
-  const content = el('div');
+  const content = el('div', { class: 'settings-subpage-split' });
   const host = el('div', { class: 'settings-subpage-stack' });
   content.append(host);
 

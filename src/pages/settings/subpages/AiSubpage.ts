@@ -47,7 +47,7 @@ export async function renderAiSubpage(
   const llmStack = el('div', { class: 'settings-subpage-stack' });
   buildLlmBody(llmStack, () => {
     /* 状态已在子页列表内实时呈现 */
-  });
+  }, permStack);
   const llmSection = createSubpageSection('对话模型', [llmStack], {
     iconName: 'robot',
     className: 'settings-model-section',

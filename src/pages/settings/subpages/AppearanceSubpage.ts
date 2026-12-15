@@ -13,7 +13,7 @@ export function renderAppearanceSubpage(
 ): () => void {
   if (signal?.aborted) return () => {};
 
-  const content = el('div', { class: 'settings-subpage-split' });
+  const content = el('div', { class: 'settings-subpage-split settings-paired-layout' });
 
   const appearanceStack = el('div', { class: 'settings-subpage-stack' });
   buildAppearanceBody(appearanceStack);

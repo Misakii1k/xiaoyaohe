@@ -40,7 +40,7 @@ export async function renderRemindersSubpage(
 ): Promise<() => void> {
   if (signal?.aborted) return () => {};
 
-  const content = el('div', { class: 'settings-subpage-split' });
+  const content = el('div', { class: 'settings-subpage-split settings-reminders-layout' });
 
   // 1. 按需权限异常引导条（权限全就绪时不占位；仅关键权限缺失时显示单行跳转）
   const permissionBannerSlot = el('div', { class: 'settings-perm-alert-slot settings-subpage-wide' });

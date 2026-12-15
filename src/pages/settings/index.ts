@@ -203,6 +203,7 @@ export async function renderSettingsPage(
     aboutRow.element,
   ]);
 
+  dataGroup.classList.add('settings-data-group');
   const settingsWrapper = el('div', { class: 'profile-advanced-wrapper' });
   settingsWrapper.append(commonGroup, dataGroup, systemGroup);
   content.append(settingsWrapper);

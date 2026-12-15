@@ -1,4 +1,4 @@
-/* 进入子页与返回沿相反方向移动，前后两页保持不透明。 */
+/* 同层导航即时切换正文，详情页转场由 motion.ts 协调。 */
 
 /* 页面在转场时会完整滑出根容器之外，根容器负责裁掉多出来的部分，避免横向滚动。 */
 #app {
@@ -37,16 +37,45 @@
   z-index: 3;
 }
 
+/* 异步准备与动画无关，减少动态效果时也不能让旧页提前消失。 */
+.tab-keepalive-container[data-route-staged],
 .tab-keepalive-subpage[data-route-staged] {
+  position: absolute;
+  inset: 0;
   opacity: 0;
   pointer-events: none;
 }
 
+.tab-position {
+  position: absolute;
+  inset-block-start: -6px;
+  inline-size: 28px;
+  block-size: 3px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  pointer-events: none;
+}
+
+@media (min-width: 768px) and (min-height: 600px) {
+  .tab-position {
+    inset-block-start: calc(50% - 12px);
+    inset-inline-start: 0;
+    inline-size: 3px;
+    block-size: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tab-keepalive-container[data-motion-layer='over'],
+  .tab-keepalive-subpage[data-motion-layer='over'] {
+    box-shadow: -2px 0 12px rgba(15, 38, 32, 0.09);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tab-keepalive-container[data-motion-layer],
-  .tab-keepalive-subpage[data-motion-layer] {
-    position: static;
-    block-size: auto;
-    min-block-size: 0;
+  *, *::before, *::after {
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
   }
 }

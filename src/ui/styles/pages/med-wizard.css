@@ -1,21 +1,14 @@
-/* AirPods 连接式逐药认药向导：底部弹卡 + 弹簧动效
-   弹层骨架由 openBottomSheet 托管（.bottom-sheet-overlay + .med-wizard-host），
-   这里只负责向导自身的外观与逐步过渡动画。*/
+/* 弹层开合由 openBottomSheet 统一处理，向导只负责逐药切换。 */
 .bottom-sheet-overlay:has(.med-wizard-host) {
   display: grid;
   align-items: end;
   padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
-  animation: med-wizard-fade 220ms var(--ease-out);
 }
 
 /* display 规则会盖掉 UA 的 [hidden]，向导内统一补回 */
 .med-wizard-host [hidden] { display: none; }
 
-/* 覆写 .bottom-sheet 的默认留白与高度，让向导更贴底、可用空间更高。
-   外壳只做透明容器：面板底色、阴影、把手全部由内层 .med-wizard 负责，
-   否则会出现「外壳 ::before 把手 + 外壳玻璃底 + 内层把手 + 内层白底」的双层弹层。
-   选择器带上 overlay 前缀（0,3,0）才能压过液态玻璃的
-   `:root[data-liquid='on'] .bottom-sheet`（0,2,1）给外壳刷的玻璃底与投影。 */
+/* 内层绘制面板和把手，外层只负责定位和转场。 */
 .bottom-sheet-overlay > .bottom-sheet.med-wizard-host {
   padding: 0;
   max-block-size: min(88dvh, 760px);
@@ -26,8 +19,6 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   overflow: visible;
-  /* 入场由内层 med-wizard-rise 负责，外壳再滑一次会叠成两段位移 */
-  animation: none;
 }
 
 /* 外壳的通用拖拽把手去掉，只保留内层 .med-wizard-grabber 一条 */
@@ -45,7 +36,6 @@
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   background: var(--color-surface);
   box-shadow: var(--shadow-lg);
-  animation: med-wizard-rise 320ms var(--spring-glide);
 }
 
 .med-wizard-grabber {
@@ -77,7 +67,7 @@
   block-size: 6px;
   border-radius: var(--radius-full);
   background: var(--color-border);
-  transition: inline-size var(--spring-snap-duration) var(--spring-snap), background var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
+  transition: inline-size var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
 }
 
 /* 当前页拉长成胶囊，而不是放大圆点 */
@@ -105,7 +95,7 @@
 
 .med-wizard-photo.has-photo { border: 0; background: var(--color-surface-muted); }
 .med-wizard-photo-img { inline-size: 100%; block-size: 100%; max-block-size: 260px; object-fit: cover; }
-.med-wizard-photo-img.is-pop { animation: med-wizard-pop 420ms var(--ease-spring); }
+.med-wizard-photo-img.is-pop { animation: med-wizard-pop 200ms var(--ease-out); }
 
 .med-wizard-photo-empty {
   display: grid;
@@ -145,12 +135,7 @@
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   text-align: center;
-  animation: med-wizard-slot-in 420ms var(--ease-spring) backwards;
 }
-
-.med-wizard-slot:nth-child(2) { animation-delay: 30ms; }
-.med-wizard-slot:nth-child(3) { animation-delay: 60ms; }
-.med-wizard-slot:nth-child(4) { animation-delay: 90ms; }
 
 .med-wizard-slot svg { inline-size: 18px; block-size: 18px; }
 .med-wizard-slot.is-active { background: var(--color-primary-soft); color: var(--color-primary); }
@@ -162,7 +147,7 @@
 .med-wizard-note { margin: 0; color: var(--color-text-muted); font-size: var(--fs-footnote); line-height: 1.45; }
 
 .med-wizard-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.med-wizard-actions:has(> :only-child) { grid-template-columns: 1fr; }
+.med-wizard-actions > :only-child { grid-column: 1 / -1; }
 
 @media (max-width: 360px) {
   .med-wizard-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -178,7 +163,7 @@
   border-radius: var(--radius-full);
   background: var(--color-primary);
   color: var(--color-on-primary);
-  animation: med-wizard-pop 420ms var(--ease-spring);
+  animation: med-wizard-pop 200ms var(--ease-out);
 }
 
 .med-wizard-check svg { inline-size: 30px; block-size: 30px; }
@@ -221,22 +206,17 @@
 .med-wizard-summary-copy strong { font-size: var(--fs-subheadline); overflow-wrap: anywhere; }
 .med-wizard-summary-copy span { color: var(--color-text-muted); font-size: var(--fs-caption); }
 
-/* 逐药切换：旧卡滑出、新卡带弹簧滑入 */
-.med-wizard-stage > .is-enter-forward { animation: med-wizard-in-fwd 420ms var(--ease-spring); }
-.med-wizard-stage > .is-exit-forward { animation: med-wizard-out-fwd 360ms var(--ease-out) forwards; pointer-events: none; }
-.med-wizard-stage > .is-enter-back { animation: med-wizard-in-back 420ms var(--ease-spring); }
-.med-wizard-stage > .is-exit-back { animation: med-wizard-out-back 360ms var(--ease-out) forwards; pointer-events: none; }
+/* 旧卡先淡出，新卡沿前进或返回方向落定，距离不随屏幕放大。 */
+.med-wizard-stage > .is-enter-forward { animation: med-wizard-in-fwd 220ms var(--ease-out); }
+.med-wizard-stage > .is-exit-forward { animation: med-wizard-out-fwd 150ms var(--ease-out) forwards; pointer-events: none; }
+.med-wizard-stage > .is-enter-back { animation: med-wizard-in-back 220ms var(--ease-out); }
+.med-wizard-stage > .is-exit-back { animation: med-wizard-out-back 150ms var(--ease-out) forwards; pointer-events: none; }
 
-@keyframes med-wizard-fade { from { opacity: 0; } }
-/* 底部弹卡：整张从屏幕下沿推入，不做透明度渐变（iOS sheet 本身不透明） */
-@keyframes med-wizard-rise { from { transform: translateY(100%); } }
-@keyframes med-wizard-pop { from { transform: scale(0.8); opacity: 0; } }
-@keyframes med-wizard-slot-in { from { transform: translateY(14px); opacity: 0; } }
-/* 导航式切页：新卡推入、旧卡只退 30% 并变淡，形成 iOS 的视差层次 */
-@keyframes med-wizard-in-fwd { from { transform: translateX(40%); opacity: 0; } }
-@keyframes med-wizard-out-fwd { to { transform: translateX(-30%); opacity: 0; } }
-@keyframes med-wizard-in-back { from { transform: translateX(-30%); opacity: 0; } }
-@keyframes med-wizard-out-back { to { transform: translateX(40%); opacity: 0; } }
+@keyframes med-wizard-pop { from { transform: scale(0.96); opacity: 0; } }
+@keyframes med-wizard-in-fwd { from { transform: translateX(18px); opacity: 0; } }
+@keyframes med-wizard-out-fwd { to { transform: translateX(-18px); opacity: 0; } }
+@keyframes med-wizard-in-back { from { transform: translateX(-18px); opacity: 0; } }
+@keyframes med-wizard-out-back { to { transform: translateX(18px); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .med-wizard-host,
@@ -363,4 +343,161 @@
 
 :root[data-care='on'] .med-wizard-repeat-btn {
   font-size: var(--fs-subhead);
+}
+
+.med-wizard-identity,
+.med-wizard-plan {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-3);
+}
+
+.med-wizard-plan-title { display: none; }
+.med-wizard-photo { cursor: default; }
+.med-wizard-dosage { overflow-wrap: anywhere; }
+.med-wizard-chip,
+.med-wizard-slot-name {
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+}
+
+/* 横向分药卡。外框高度稳定，换药时按钮不移动，只有超长内容需要滚动。 */
+@media (min-width: 768px) and (orientation: landscape) and (min-height: 480px) {
+  .bottom-sheet-overlay:has(.med-wizard-host) {
+    padding: max(12px, var(--safe-top)) max(16px, var(--safe-right)) max(12px, var(--safe-bottom)) max(16px, var(--safe-left));
+    align-items: center;
+    justify-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .bottom-sheet-overlay > .bottom-sheet.med-wizard-host {
+    inline-size: min(94vw, 1120px);
+    max-inline-size: 100%;
+    block-size: clamp(530px, 78dvh, 730px);
+    max-block-size: 100%;
+    border-radius: var(--radius-xl);
+  }
+
+  .med-wizard-host .med-wizard {
+    --sort-gap: clamp(14px, 2.2vw, 28px);
+    block-size: 100%;
+    max-block-size: none;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    padding: 12px var(--sort-gap) var(--sort-gap);
+    border-radius: var(--radius-xl);
+    gap: clamp(8px, 1.8vh, 16px);
+    overflow: hidden;
+    background: var(--color-surface-solid);
+  }
+
+  .med-wizard-grabber { display: none; }
+  .med-wizard-head { grid-row: 1; }
+  .med-wizard-progress { font-size: var(--fs-headline); color: var(--color-text); }
+  .med-wizard-dots { grid-row: 2; gap: min(6px, 0.4vw); overflow: hidden; }
+  .med-wizard-dots span { flex: 1; block-size: 4px; }
+  .med-wizard-dots:has(:nth-child(32)) { gap: 1px; }
+  .med-wizard-stage {
+    grid-row: 3;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .med-wizard-stage .med-wizard-card {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: var(--sort-gap);
+    align-content: stretch;
+    border: none;
+    background: transparent;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .med-wizard-identity {
+    grid-template-rows: minmax(120px, 1fr) auto;
+    gap: 8px;
+  }
+
+  .med-wizard-photo {
+    position: relative;
+    min-block-size: 0;
+    text-align: center;
+  }
+
+  .med-wizard-photo-img {
+    position: absolute;
+    inset: 0;
+    max-block-size: none;
+    object-fit: contain;
+  }
+
+  .med-wizard-photo-empty { padding: 6px; }
+  .med-wizard-name-row { align-items: center; }
+  .med-wizard-plan {
+    align-content: stretch;
+    grid-template-rows: auto 1fr;
+  }
+
+  .med-wizard-plan:has(.banner) { grid-template-rows: auto auto 1fr; }
+  .med-wizard-plan:not(:has(.med-wizard-slots)) { align-content: center; grid-template-rows: auto; }
+  .med-wizard-plan-title {
+    display: block;
+    font-size: var(--fs-headline);
+    margin: 0;
+    align-self: start;
+  }
+
+  .med-wizard-card .med-wizard-slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(max-content, 1fr));
+    gap: var(--space-3);
+  }
+
+  .med-wizard-card .med-wizard-slot {
+    grid-template-columns: auto auto;
+    align-content: center;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: var(--radius-lg);
+    padding: 8px;
+  }
+
+  .med-wizard-slot-name,
+  .med-wizard-slot-meal { font-size: var(--fs-subheadline); }
+
+  .med-wizard-slot-amount,
+  .med-wizard-slot-meal {
+    grid-column: 1 / -1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .med-wizard-slot-amount { font-size: var(--fs-title2); }
+  .med-wizard-actions {
+    grid-row: 4;
+    border-block-start: 1px solid var(--color-border);
+    padding-block-start: var(--space-3);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: var(--sort-gap);
+  }
+
+  .med-wizard-actions > :only-child { grid-column: 2; }
+  .med-wizard-actions .ui-button { min-block-size: max(50px, var(--tap)); }
+  .med-wizard-summary { align-content: safe center; }
+  .med-wizard-summary-list { grid-template-columns: repeat(2, minmax(0, 1fr)); max-block-size: none; overflow: visible; }
+}
+
+@media (min-width: 768px) and (min-height: 480px) and (max-height: 650px) and (orientation: landscape) {
+  .med-wizard-host .med-wizard { gap: 6px; padding-block: 6px 12px; }
+  .med-wizard-actions { padding-block-start: 8px; }
+  .med-wizard-slot-amount { font-size: var(--fs-headline); }
+  .med-wizard-photo-empty svg { display: none; }
+  .med-wizard-identity { grid-template-rows: minmax(96px, 1fr) auto; }
+  .med-wizard-identity .med-wizard-name { font-size: var(--fs-title3); }
+  .med-wizard-plan, .med-wizard-card .med-wizard-slots { gap: 8px; }
 }

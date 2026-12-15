@@ -65,3 +65,34 @@ test('重开家庭同步偏好后记住增减的项目和手输间隔', async ({
   await minutes.blur();
   await expect(minutes).toHaveValue('1');
 });
+
+test('横屏分药同时展示药盒、四个时段和确认按钮', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seedVisualFixtures(page);
+  await page.goto('/#/scan');
+  await page.locator('.scan-hero-card.blue').click();
+  const dialog = page.getByRole('dialog', { name: '按顺序分药' });
+  await expect(dialog.locator('.med-wizard-slot')).toHaveCount(4);
+  for (const [width, height] of [[768, 500], [960, 600], [1024, 768], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(care => { document.documentElement.dataset.care = care; }, height >= 600 ? 'on' : 'off');
+    // 旋转时浏览器会分帧刷新动态视口和安全区，检查落定后的实际几何尺寸。
+    await expect(async () => {
+      const layout = await dialog.evaluate(root => {
+        const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+        const stage = root.querySelector('.med-wizard-stage')!;
+        return {
+          horizontalGap: rect('.med-wizard-slots').left - rect('.med-wizard-photo').right,
+          outside: rect('.med-wizard-actions').bottom - innerHeight,
+          overflow: Math.max(stage.scrollHeight - stage.clientHeight, stage.scrollWidth - stage.clientWidth),
+        };
+      });
+      expect(layout.horizontalGap, String(width)).toBeGreaterThan(0);
+      expect(layout.outside, String(width)).toBeLessThan(0);
+      expect(layout.overflow, String(width)).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 1500, intervals: [50, 100, 200] });
+  }
+  await dialog.locator('.med-wizard-actions button').last().click();
+  await expect(dialog.locator('.med-wizard-summary')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '完成', exact: true })).toBeInViewport();
+});

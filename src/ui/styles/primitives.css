@@ -328,7 +328,7 @@
   align-items: end;
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   background: var(--scrim);
-  animation: overlayFadeIn var(--duration-fast) var(--ease-smooth) forwards;
+  animation: overlayFadeIn 165ms var(--ease-out);
 }
 .bottom-sheet {
   position: relative;
@@ -338,7 +338,7 @@
   background: var(--color-surface-solid);
   padding: var(--space-5);
   box-shadow: var(--shadow-lg);
-  animation: sheetSlideUp 340ms var(--spring-glide) forwards;
+  animation: sheetSlideUp 275ms cubic-bezier(0.2, 0.82, 0.24, 1);
   transform-origin: bottom center;
 }
 .bottom-sheet::before {
@@ -362,7 +362,7 @@
     inline-size: 100%;
     max-inline-size: 560px;
     border-radius: var(--radius-xl);
-    animation: dialogSpringIn 280ms var(--spring-glide) forwards;
+    animation: dialogSpringIn 215ms var(--ease-out);
     transform-origin: center center;
   }
 }
@@ -999,13 +999,13 @@ a:active,
    `.bottom-sheet-overlay:has(.med-wizard-host)` 的特异性更高，所以这里用 !important 兜底。 */
 .bottom-sheet-overlay.is-leaving,
 .overlay.is-leaving {
-  animation: overlayFadeOut 160ms var(--ease-exit) forwards !important;
+  animation: overlayFadeOut 185ms cubic-bezier(0.4, 0, 0.6, 1) forwards !important;
 }
 .bottom-sheet-overlay.is-leaving .bottom-sheet {
-  animation: sheetSlideDown 210ms var(--ease-exit) forwards !important;
+  animation: sheetSlideDown 185ms cubic-bezier(0.4, 0, 0.8, 0.6) forwards !important;
 }
 .overlay.is-leaving > * {
-  animation: dialogFadeOut 170ms var(--ease-exit) forwards !important;
+  animation: dialogFadeOut 160ms var(--ease-exit) forwards !important;
 }
 .bottom-sheet-overlay.is-leaving .bottom-sheet *,
 .overlay.is-leaving > * * {
@@ -1014,8 +1014,13 @@ a:active,
 }
 @media (min-width: 768px) {
   .bottom-sheet-overlay.is-leaving .bottom-sheet {
-    animation: dialogFadeOut 170ms var(--ease-exit) forwards !important;
+    animation: dialogFadeOut 160ms var(--ease-exit) forwards !important;
   }
+}
+
+/* 交接到下一层时，上一层的退场遮罩不能叠在新对话框之上。 */
+:is(.bottom-sheet-overlay, .overlay).is-leaving:has(~ :is(.bottom-sheet-overlay, .overlay):not(.is-leaving)) {
+  display: none;
 }
 
 @keyframes overlayFadeOut {
@@ -1029,17 +1034,17 @@ a:active,
 @keyframes dialogFadeOut {
   to {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.96);
+    transform: translate3d(0, 6px, 0) scale(0.985);
   }
 }
 
 /* 全局居中弹窗 Dialog（实色暗遮罩，移除高开销背景模糊） */
 .overlay {
-  animation: overlayFadeIn 180ms var(--ease-out) forwards;
+  animation: overlayFadeIn 165ms var(--ease-out);
 }
 
 .overlay > * {
-  animation: dialogSpringIn 280ms var(--spring-glide) forwards;
+  animation: dialogSpringIn 215ms var(--ease-out);
   transform-origin: center center;
 }
 
@@ -1154,20 +1159,20 @@ a:active,
 @keyframes dialogSpringIn {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: translate3d(0, 10px, 0) scale(0.975);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: none;
   }
 }
 
 @keyframes sheetSlideUp {
   from {
-    transform: translateY(100%);
+    transform: translate3d(0, 100%, 0);
   }
   to {
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -1301,15 +1306,16 @@ a:active,
   }
 }
 
-/* 通用无障碍动效降级 (Zero out animations on prefers-reduced-motion) */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  :is(.bottom-sheet-overlay, .overlay, .take-med-overlay),
+  :is(.bottom-sheet-overlay, .overlay, .take-med-overlay) > * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .take-med-overlay.closing .take-med-sheet {
+    transform: none;
+    transition: none;
   }
 }
 
@@ -1356,19 +1362,20 @@ a:active,
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  animation: overlayFadeIn 200ms var(--ease-out) forwards;
+  animation: overlayFadeIn 165ms var(--ease-out);
 }
 
 .take-med-overlay.closing {
+  animation: none;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 170ms var(--ease-exit);
+  transition: opacity 185ms cubic-bezier(0.4, 0, 0.6, 1);
 }
 
 .take-med-overlay.closing .take-med-sheet {
   animation: none;
   transform: translate3d(0, 100%, 0);
-  transition: transform 200ms var(--ease-exit);
+  transition: transform 185ms cubic-bezier(0.4, 0, 0.8, 0.6);
 }
 
 .take-med-sheet {
@@ -1382,7 +1389,7 @@ a:active,
   max-block-size: min(88dvh, 680px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: sheetSlideUp 320ms var(--spring-glide) forwards;
+  animation: sheetSlideUp 275ms cubic-bezier(0.2, 0.82, 0.24, 1);
   box-shadow: var(--shadow-lg);
 }
 

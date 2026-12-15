@@ -222,7 +222,8 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     const bannerVisual = el('div', { class: 'scan-banner-visual' });
     bannerVisual.append(render3dMedia(pillboxBannerImg, getPillboxMachine3dSvg, '盒宝 · 分药小管家', 'scan-banner-img'));
     bannerCard.append(bannerLeft, bannerVisual);
-    home.append(bannerCard);
+    const controls = el('div', { class: 'scan-home-controls' }, [bannerCard]);
+    home.append(controls);
 
     // 2. 两大核心行动卡片
     const actionCards = el('div', { class: 'scan-action-cards' });
@@ -262,7 +263,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     scanCard.onclick = () => void enterMode('code');
 
     actionCards.append(sortCard, scanCard);
-    home.append(actionCards);
+    controls.append(actionCards);
 
     // 3. 快捷操作
     const quickSection = el('div', { class: 'scan-quick-section' });
@@ -294,7 +295,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
 
     quickGrid.append(sheetQuick, pillCountQuick);
     quickSection.append(quickGrid);
-    home.append(quickSection);
+    controls.append(quickSection);
 
     const recordsSection = el('section', { class: 'scan-records-section', 'aria-labelledby': 'scan-records-heading' });
     recordsSection.append(el('h3', { id: 'scan-records-heading', class: 'scan-section-title', text: '历史分药记录' }));
@@ -304,7 +305,11 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
         class: 'scan-record-empty',
         text: sortHistory ? '暂无分药记录' : '分药记录读取失败',
       });
-      if (!sortHistory) {
+      if (sortHistory) {
+        const hint = el('span', { class: 'scan-record-hint', text: '完成分药后，可在这里查看药名、数量和时间。' });
+        empty.prepend(el('span', { class: 'scan-record-symbol', 'aria-hidden': 'true' }, [icon('calendar')]));
+        empty.append(hint);
+      } else {
         empty.append(createButton({ label: '重试', variant: 'text', onClick: () => void refreshHome() }));
       }
       recordsSection.append(empty);

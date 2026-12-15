@@ -111,7 +111,8 @@ export function openSortWizard(
   const grabber = el('div', { class: 'med-wizard-grabber', 'aria-hidden': 'true' } as any);
   const progress = el('div', { class: 'med-wizard-progress' });
   progress.setAttribute('aria-live', 'polite');
-  const quit = el('button', { class: 'med-wizard-skip', type: 'button', html: '先不分了' } as any);
+  const quit = createButton({ label: '先不分了', variant: 'text' });
+  quit.classList.add('med-wizard-skip');
 
   const speakCurrentStep = (force = false): void => {
     if (disposed) return;
@@ -247,15 +248,17 @@ export function openSortWizard(
     if (form) meta.append(el('span', { class: 'med-wizard-chip', html: form }));
     if (item.med.dosageText) meta.append(el('span', { class: 'med-wizard-dosage', text: item.med.dosageText }));
 
-    card.append(photoZone, nameRow);
-    if (meta.childElementCount > 0) card.append(meta);
+    const identity = el('div', { class: 'med-wizard-identity' }, [photoZone, nameRow]);
+    if (meta.childElementCount > 0) identity.append(meta);
+    const plan = el('div', { class: 'med-wizard-plan' });
+    card.append(identity, plan);
 
     if (item.expired) {
-      card.append(banner('warn', '这盒药已经过了有效期，先别分进盒子，尽快换新的。'));
+      plan.append(banner('warn', '这盒药已经过了有效期，先别分进盒子，尽快换新的。'));
     }
 
     if (item.isRest) {
-      card.append(banner('info', '今天是这味药的停药期，这盒今天不用分。'));
+      plan.append(banner('info', '今天是这味药的停药期，这盒今天不用分。'));
       return card;
     }
 
@@ -276,7 +279,7 @@ export function openSortWizard(
       }
       slots.append(cell);
     }
-    card.append(slots);
+    plan.append(el('h4', { class: 'med-wizard-plan-title', text: '分装时段与用量' }), slots);
     return card;
   }
 
@@ -324,13 +327,21 @@ export function openSortWizard(
     step = next;
     const old = currentView;
     const view = step >= items.length ? buildSummary() : buildCard(step);
+    stage.querySelectorAll(':scope > [inert]').forEach(previous => previous.remove());
+    old.inert = true;
+    old.setAttribute('aria-hidden', 'true');
+    old.classList.remove('is-enter-forward', 'is-enter-back');
     view.classList.add(direction > 0 ? 'is-enter-forward' : 'is-enter-back');
     old.classList.add(direction > 0 ? 'is-exit-forward' : 'is-exit-back');
-    const removeOld = () => old.remove();
-    old.addEventListener('animationend', removeOld, { once: true });
-    window.setTimeout(removeOld, 420);
+    const fallback = window.setTimeout(() => old.remove(), 250);
+    old.addEventListener('animationend', (event) => {
+      if (event.target !== old) return;
+      window.clearTimeout(fallback);
+      old.remove();
+    });
     currentView = view;
     stage.append(view);
+    stage.scrollTop = 0;
     updateChrome();
     speakCurrentStep();
   }

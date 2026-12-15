@@ -10,7 +10,7 @@ export async function renderImageGenSubpage(
   await Promise.allSettled([initializeLlmSecretStore()]);
   if (signal?.aborted) return () => {};
 
-  const content = el('div');
+  const content = el('div', { class: 'settings-subpage-split' });
   const formHost = el('div', { class: 'settings-subpage-stack' });
   const part = renderImageGenSettingsContent(formHost);
   content.append(formHost);

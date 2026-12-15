@@ -74,11 +74,11 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: transform 0.18s var(--ease-spring), background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform var(--duration-press) var(--ease-out), background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .today-return-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.96);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }
@@ -143,13 +143,13 @@
   color: var(--color-text-muted);
   cursor: pointer;
   padding: 0;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s var(--ease-spring);
+  transition: background 0.15s ease, color 0.15s ease, transform var(--duration-press) var(--ease-out);
 }
 
 .week-nav-btn:active {
   background: var(--color-surface-muted);
   color: var(--color-primary);
-  transform: scale(0.9);
+  transform: scale(0.96);
 }
 
 .week-nav-btn svg {
@@ -184,7 +184,7 @@
 }
 
 .day:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 
 .day b {
@@ -200,7 +200,6 @@
   background: var(--color-primary, #236a55);
   border-color: var(--color-primary, #236a55);
   box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary, #236a55) 25%, transparent);
-  animation: selectPop 0.36s var(--ease-spring);
 }
 
 .day.selected span.day-name {
@@ -247,15 +246,6 @@
   width: 74px;
   height: 74px;
   flex-shrink: 0;
-}
-
-.today-summary .progress-ring.is-full,
-.today-summary .progress-ring.is-done {
-  animation: celebratePulse 0.9s var(--ease-out);
-}
-
-.today-summary .progress-ring.is-done .ring-center-content {
-  animation: checkmarkPop 0.42s var(--ease-spring);
 }
 
 /* 进度环 100% 满格状态下的字号与间距适配，彻底杜绝溢出内圈 */
@@ -472,7 +462,7 @@
   border: none;
   cursor: pointer;
   flex: 0 0 auto;
-  transition: background 0.18s ease, transform 0.18s var(--ease-spring), box-shadow 0.18s ease;
+  transition: background 0.18s ease, transform var(--duration-press) var(--ease-out), box-shadow 0.18s ease;
 }
 
 .primary.today-primary-btn:hover {
@@ -481,7 +471,7 @@
 }
 
 .primary.today-primary-btn:active {
-  transform: scale(0.93);
+  transform: scale(0.96);
 }
 
 .secondary.today-secondary-btn {
@@ -496,7 +486,7 @@
   color: var(--color-text);
   cursor: pointer;
   flex: 0 0 auto;
-  transition: background 0.18s ease, transform 0.18s var(--ease-spring), border-color 0.18s ease;
+  transition: background 0.18s ease, transform var(--duration-press) var(--ease-out), border-color 0.18s ease;
 }
 
 .secondary.today-secondary-btn:hover {
@@ -505,7 +495,7 @@
 }
 
 .secondary.today-secondary-btn:active {
-  transform: scale(0.93);
+  transform: scale(0.96);
 }
 
 /* 计划时段与时段筛选 */
@@ -547,11 +537,11 @@
   white-space: nowrap;
   flex-shrink: 0;
   min-width: max-content;
-  transition: transform 0.18s var(--ease-spring), background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform var(--duration-press) var(--ease-out), background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .today-filter-pill:active {
-  transform: scale(0.93);
+  transform: scale(0.96);
 }
 
 .today-filter-pill.active {
@@ -559,7 +549,6 @@
   color: var(--color-on-primary);
   border-color: var(--color-primary);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-primary) 25%, transparent);
-  animation: selectPop 0.36s var(--ease-spring);
 }
 
 /* 药品时段列表与卡片 */
@@ -584,6 +573,7 @@
 
 .today-time-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -632,6 +622,9 @@
 }
 
 .today-slot-time-text {
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
   font-size: var(--fs-subheadline, 14px);
   font-weight: 700;
   color: var(--color-text);
@@ -673,7 +666,7 @@
   font-weight: 600;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.18s var(--ease-spring), background 0.18s ease, box-shadow 0.18s ease;
+  transition: transform var(--duration-press) var(--ease-out), background 0.18s ease, box-shadow 0.18s ease;
   white-space: nowrap;
   flex-shrink: 0;
   min-width: max-content;
@@ -685,9 +678,11 @@
   stroke: var(--color-primary);
 }
 
-.today-batch-take-btn:hover {
-  background: var(--color-surface-muted);
-  box-shadow: var(--shadow-md);
+@media (hover: hover) and (pointer: fine) {
+  .today-batch-take-btn:hover {
+    background: var(--color-surface-muted);
+    box-shadow: var(--shadow-md);
+  }
 }
 
 .today-batch-take-btn:active {
@@ -711,10 +706,12 @@
   stroke: var(--color-on-primary);
 }
 
-.today-batch-take-btn.is-primary:hover {
-  background: var(--color-primary-hover, #1a5443);
-  border-color: var(--color-primary-hover, #1a5443);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary) 34%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .today-batch-take-btn.is-primary:hover {
+    background: var(--color-primary-hover, #1a5443);
+    border-color: var(--color-primary-hover, #1a5443);
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary) 34%, transparent);
+  }
 }
 
 .today-batch-take-btn.is-primary:active {
@@ -736,11 +733,11 @@
   gap: 12px;
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-sm);
-  transition: transform 0.2s var(--ease-spring), box-shadow 0.2s ease, opacity 0.28s ease, background 0.25s ease, border-color 0.25s ease;
+  transition: transform var(--duration-press) var(--ease-out), box-shadow 0.2s ease, opacity 0.28s ease, background 0.25s ease, border-color 0.25s ease;
   cursor: pointer;
 }
 
-.today-card-item:active {
+.today-card-item:active:not(:has(.today-radio-btn:active)) {
   transform: scale(0.98);
 }
 
@@ -842,7 +839,7 @@
   place-items: center;
   padding: 0;
   flex-shrink: 0;
-  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.18s var(--ease-spring), box-shadow 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform var(--duration-press) var(--ease-out), box-shadow 0.2s ease;
 }
 
 .today-radio-btn:active {
@@ -871,12 +868,13 @@
   inline-size: 16px;
   block-size: 16px;
   stroke-width: 3;
-  animation: checkmarkPop 0.36s var(--ease-spring);
 }
 
-.today-radio-btn:not(.taken):hover {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
+@media (hover: hover) and (pointer: fine) {
+  .today-radio-btn:not(.taken):hover {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+  }
 }
 
 /* 空状态引导卡片 */
@@ -1124,10 +1122,6 @@
     block-size: var(--tap);
   }
 
-  .today-time-header {
-    flex-wrap: wrap;
-  }
-
   .today-empty-card {
     align-self: center;
     inline-size: min(100%, 560px);
@@ -1135,22 +1129,177 @@
   }
 }
 
-@media (min-width: 1000px) and (min-height: 600px) {
+.today-calendar-link.ui-button { display: none; }
+
+.today-overview,
+.today-timeline {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  gap: inherit;
+}
+
+/* 横屏按功能分栏，时段始终按顺序连排，长短不一的药单不会互相撑高。 */
+@media (orientation: landscape) and (min-width: 720px) {
   .page.today-page {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: clamp(312px, 39%, 422px) minmax(0, 1fr);
     align-content: start;
     align-items: start;
+    gap: clamp(12px, 1.6vw, 24px);
+  }
+
+  .today-overview,
+  .today-timeline {
     gap: var(--space-4);
   }
 
-  .today-page > :is(.week-container, .today-summary) {
-    align-self: stretch;
-    justify-content: space-between;
+  .today-overview .week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
   }
 
-  .today-page > :is(.today-section-header, .today-filter-tabs, .today-empty-card, .banner),
-  .today-page:not(:has(.today-time-group ~ .today-time-group)) > .today-time-group {
-    grid-column: 1 / -1;
+  .today-overview .week-container {
+    margin: 0;
+    gap: 8px;
+  }
+
+  .today-overview .week-range-label {
+    font-size: var(--fs-headline);
+    color: var(--color-text);
+  }
+
+  .today-overview .week-nav-btn {
+    inline-size: var(--tap);
+    block-size: var(--tap);
+  }
+
+  .today-overview .week-nav-btn::before {
+    inset: 0;
+  }
+
+  .today-overview .today-section-header,
+  .today-timeline .today-time-group {
+    margin-block-start: 0;
+  }
+
+  .today-overview .today-filter-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0;
+  }
+
+  .today-timeline .today-time-group {
+    border-radius: var(--radius-lg);
+    padding: var(--space-3);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface-solid);
+    gap: 0;
+  }
+
+  .today-timeline .today-time-group.is-next-focus {
+    border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+  }
+
+  .today-timeline .today-card-item {
+    border: 0;
+    border-block-start: 1px solid var(--color-border);
+    border-radius: 0;
+    padding: var(--space-3) var(--space-2);
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .today-timeline .today-time-header {
+    padding-block-end: var(--space-2);
+  }
+
+  .today-timeline .today-card-item:last-child {
+    padding-block-end: 4px;
+  }
+
+  .today-overview:has(.today-calendar-link) {
+    padding: var(--space-4);
+    background: var(--color-surface-solid);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  .today-calendar-link.ui-button {
+    display: inline-flex;
+    flex: 0 0 auto;
+    min-block-size: var(--tap);
+  }
+
+  .today-overview:has(.today-calendar-link) :is(.today-summary, .today-filter-tabs, .today-section-header) {
+    display: none;
+  }
+
+  .today-timeline .today-empty-card {
+    margin: 0;
+    inline-size: 100%;
+    padding: var(--space-5);
+    justify-content: center;
+    gap: var(--space-3);
+  }
+
+  .today-empty-card .today-empty-img {
+    margin: 0;
+    block-size: clamp(96px, 18dvh, 164px);
+  }
+
+  .today-empty-card .btn {
+    inline-size: min(100%, 280px);
+  }
+}
+
+@media (orientation: landscape) and (min-width: 720px) and (max-height: 599px) {
+  .today-page .today-timeline .today-empty-card {
+    display: grid;
+    grid-template-columns: clamp(74px, 12vw, 104px) minmax(0, 1fr);
+    grid-template-rows: 1fr auto 1fr;
+    padding: var(--space-3);
+    gap: var(--space-2);
+    text-align: start;
+    justify-items: start;
+    align-self: stretch;
+  }
+
+  .today-empty-card .today-empty-img {
+    grid-row: 1 / -1;
+  }
+
+  .today-empty-card .today-empty-title {
+    align-self: end;
+  }
+
+  .today-empty-card .btn {
+    align-self: start;
+  }
+
+  .today-timeline:has(.today-empty-card) {
+    align-self: stretch;
+  }
+
+  .today-timeline .today-empty-card {
+    flex: 1;
+  }
+}
+
+@media (orientation: landscape) and (min-width: 768px) and (min-height: 600px) {
+  .today-overview {
+    position: sticky;
+    inset-block-start: 0;
+  }
+
+  .today-overview .today-summary {
+    min-block-size: 144px;
+  }
+
+  .today-overview .today-progress-ring-wrap {
+    inline-size: 104px;
+    block-size: 104px;
   }
 }
