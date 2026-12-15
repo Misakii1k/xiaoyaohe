@@ -3,8 +3,15 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-15
-Status: v1.3.14 正式构建和全量测试通过
-Latest implementation commit: e44e8b8
+Status: 更新页面改版仅本地提交，用户要求暂不推送、不升版。
+Latest implementation commit: fab4e20
+
+## 应用更新页面 2026-12-15
+
+- 已发布版本 v1.3.14（08f85f3）包含平板及同步优化，GitHub 三个附件哈希匹配，线上检查 10/10 通过。
+- 本地 AppUpdatePanel、settings.css、vite.config.ts、env.d.ts 和 appUpdateButtons 测试调整。显示本版说明、下载方式与大小、重连进度，保留更新通道。未修改已发布附件。
+- 类型检查、27 项相关测试、独立目录 Vite 构建通过。Chrome 模拟浏览器版、检查更新、双通道、完整安装、平板和深色大字，无横向溢出。重连使用模拟测试，未实测 Android 安装。
+- 保留原先三个 PNG 删除记录，构建验证仍按下方说明临时取用图片及 esbuild。
 
 ## Release v1.3.14 (versionCode 106, workspace/gpt)
 
