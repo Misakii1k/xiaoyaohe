@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../cloud/worker';
+import { forwardCloud } from '../functions/api/cloud/[[path]]';
 import { API } from '../src/cloud/api';
 
 // Exercise the Worker and its SQL in memory. No requests or test records reach production.
@@ -56,8 +57,8 @@ test('两人通过家庭邀请注册，换设备登录后可查看家庭和备�
       const request = route.request();
       const body = request.postDataBuffer()!;
       const headers = { ...request.headers(), origin: 'https://localhost', 'content-length': String(body.length) };
-      const response = await worker.fetch(new Request(request.url(), { method: 'POST', headers, body }),
-        env, { waitUntil() {} } as Parameters<typeof worker.fetch>[2]);
+      const response = await forwardCloud(new Request(request.url(), { method: 'POST', headers, body }),
+        upstream => worker.fetch(upstream as Request, env, { waitUntil() {} } as Parameters<typeof worker.fetch>[2]));
       await route.fulfill({ status: response.status, body: await response.text(), contentType: 'application/json',
         headers: { 'access-control-allow-origin': '*' } });
     });

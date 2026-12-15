@@ -1,4 +1,4 @@
-export const API = 'https://xiaoyaohe-cloud.misata121381976.workers.dev';
+export const API = 'https://xiaoyaohe.pages.dev/api/cloud';
 
 export async function api<T>(path: string, body: unknown, token?: string): Promise<T> {
   const controller = new AbortController();
