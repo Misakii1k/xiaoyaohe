@@ -22,6 +22,11 @@ import {
   type SortTtsRate,
 } from './sortTts';
 import {
+  getInventoryDeductionMode,
+  setInventoryDeductionMode,
+  type InventoryDeductionMode,
+} from './inventoryDeductionMode';
+import {
   getAlarmRingtonePreference,
   setAlarmRingtonePreference,
   type AlarmRingtoneId,
@@ -191,6 +196,18 @@ const adjustableSettings: readonly AppSettingDescriptor[] = [
     get: () => getSortTtsRate(),
     async set(value) {
       setSortTtsRate(value as SortTtsRate);
+    },
+  },
+  {
+    key: 'inventoryDeductionMode',
+    label: '库存扣减时机',
+    description: 'sort=分药后扣库存 / intake=确认服药后扣库存',
+    type: 'string',
+    allowedValues: ['sort', 'intake'],
+    risk: 'low',
+    get: () => getInventoryDeductionMode(),
+    async set(value) {
+      setInventoryDeductionMode(value as InventoryDeductionMode);
     },
   },
   {

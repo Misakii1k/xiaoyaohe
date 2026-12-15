@@ -2,6 +2,9 @@
 // 逐盒步骤只做引导，完成页确认后由调用方按具体服药时段预扣库存。
 import { SLOT_LABEL, formatMealRels, type MealRel, type Medication, type Slot } from '../db/schema';
 import {
+  getInventoryDeductionMode,
+} from '../features/inventoryDeductionMode';
+import {
   SORT_TTS_CHANGE_EVENT,
   buildSortCardSpeechText,
   buildSortSummarySpeechText,
@@ -289,7 +292,12 @@ export function openSortWizard(
     check.append(icon('check'));
     const sorted = items.filter((item) => !item.isRest && !item.expired).length;
     const title = el('h3', { class: 'med-wizard-name', html: `${sorted} 盒药都分好了` });
-    const sub = el('p', { class: 'med-wizard-sub', html: '到点会提醒服药；服药后可在「今天」页面勾选记录。' });
+    const sub = el('p', {
+      class: 'med-wizard-sub',
+      text: getInventoryDeductionMode() === 'intake'
+        ? '到点会提醒服药；本次分药不扣库存，在「今天」确认服药后再扣减。'
+        : '到点会提醒服药；完成分药后将自动扣减库存，确认服药时不重复扣。',
+    });
     const list = el('div', { class: 'med-wizard-summary-list' });
     for (const item of items) {
       const row = el('div', { class: 'med-wizard-summary-row' });

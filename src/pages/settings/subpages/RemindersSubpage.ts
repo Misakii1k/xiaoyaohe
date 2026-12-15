@@ -19,6 +19,11 @@ import {
 } from '../../../features/alarmRingtone';
 import { isAlarmSlideUnlockEnabled } from '../../../features/alarmSlideUnlock';
 import { getAlarmScanVerifyPreference } from '../../../features/alarmScanVerify';
+import {
+  getInventoryDeductionModeShortLabel,
+  INVENTORY_DEDUCTION_MODE_CHANGE_EVENT,
+} from '../../../features/inventoryDeductionMode';
+import { openInventoryDeductionModeSheet } from '../../../ui/inventoryDeductionSheet';
 import { nativeMedicationAlarmAvailable } from '../../../features/nativeMedicationAlarm';
 import {
   checkReminderPermissionSummary,
@@ -255,6 +260,28 @@ export async function renderRemindersSubpage(
     },
   });
 
+  const deductionChip = () => ({
+    text: getInventoryDeductionModeShortLabel(),
+    tone: 'muted' as const,
+  });
+
+  const deductionRow = createSettingsNavRow({
+    title: '扣库存时机',
+    iconName: 'box',
+    chip: deductionChip(),
+    testId: 'reminder-row-deduction-mode',
+    onClick: () => {
+      openInventoryDeductionModeSheet(() => {
+        deductionRow.setStatus(deductionChip());
+      });
+    },
+  });
+
+  const handleDeductionChange = () => {
+    deductionRow.setStatus(deductionChip());
+  };
+  window.addEventListener(INVENTORY_DEDUCTION_MODE_CHANGE_EVENT, handleDeductionChange);
+
   const testRow = createSettingsNavRow({
     title: '测试提醒',
     iconName: 'bell-ring',
@@ -280,6 +307,7 @@ export async function renderRemindersSubpage(
     ringtoneRow.element,
     slideRow.element,
     scanRow.element,
+    deductionRow.element,
     testRow.element,
   ]);
   const extrasSection = createSubpageSection('铃声与防误触', [extrasCard], {
@@ -297,6 +325,7 @@ export async function renderRemindersSubpage(
   void refreshPermissionBanner();
 
   const cleanup = () => {
+    window.removeEventListener(INVENTORY_DEDUCTION_MODE_CHANGE_EVENT, handleDeductionChange);
     stopRingtonePreview();
   };
   return cleanup;

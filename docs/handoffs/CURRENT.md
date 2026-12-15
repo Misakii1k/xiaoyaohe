@@ -2,8 +2,15 @@
 
 Updated: 2026-12-15
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.4.1 (versionCode 109)
-Latest integration tag: v1.4.1
+Product version: 1.4.2 (versionCode 110)
+Latest integration tag: v1.4.2
+
+## Release v1.4.2 (versionCode 110, workspace/claude)
+
+- **扣库存时机双模式（「分药后扣库存」/「确认服药后扣库存」）**：新增 `src/features/inventoryDeductionMode.ts`、`src/ui/inventoryDeductionSheet.ts` 并接入 `appSettings.ts` 白名单；「分药」页首屏、「库存 → 更多操作」与「我的 → 时段与提醒」均提供统一切换入口（自绘 `SegmentedControl` / `openBottomSheet`）；选择「确认服药后扣库存」时分药向导仅作核对不扣库存、确认服药后再扣减；`logsRepo.ts` 的 `recordPreDeduction` 补齐同日已确认服药时段的防重扣保护。
+- **云端注册发码容错与诊断增强**：`cloud/auth.ts` 接入 Cloudflare 原生 Email Sending 后补充失败日志、在配置 `RESEND_API_KEY` 时自动回退 Resend 通道，并对 Cloudflare Workers Free 套餐外部收件人受限（`recipient_plan_restricted` / `10208`）返回明确提示；已部署 `xiaoyaohe-cloud` Worker（版本 `02388f4a`）。
+- **发布说明**：`docs/releases/1.4.2.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,120,303` 字节（较 v1.4.1 的 `21,118,376` +1,927），SHA-256 `c97770afd0fbe5d2c6e4ff72ea7c4764f8d6f50e57085506f1d0806e2cf9c6af`；Web Bundle `8,488,791` 字节（较 v1.4.1 的 `8,486,919` +1,872），SHA-256 `5670a20db047a94ffc2e4604960aba49d051b054afca5db8f1dda837906a59df`；`updateScope=web`，`minNativeVersionCode=58`。
 
 ## Release v1.4.1 (versionCode 109, workspace/claude)
 

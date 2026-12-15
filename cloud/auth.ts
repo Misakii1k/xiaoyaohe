@@ -52,7 +52,12 @@ async function sendVerificationEmail(env: Env, to: string, code: string): Promis
         <p style="margin:16px 0 0;font-size:12px;color:#67736e;line-height:1.6;">验证码 10 分钟内有效，请勿泄露给他人。如非本人操作，请忽略本邮件。</p>
       </div>`;
 
-  // 优先使用 Cloudflare 原生 Email Sending 绑定（零第三方密钥）
+  const apiKey = env.RESEND_API_KEY?.trim();
+
+  // 优先使用 Cloudflare 原生 Email Sending 绑定（零第三方密钥）；
+  // 若受限于免费版套餐（如 recipient_plan_restricted / 10208）或临时异常，
+  // 且已配置 RESEND_API_KEY，则自动回退到 Resend 通道，避免直接失败。
+  let nativePlanRestricted = false;
   if (env.EMAIL && from) {
     const match = /<([^<>]+)>/.exec(from);
     const emailAddress = (match ? match[1]! : from).trim();
@@ -65,13 +70,23 @@ async function sendVerificationEmail(env: Env, to: string, code: string): Promis
         html,
       });
       return { ok: true };
-    } catch {
-      return { ok: false, status: 502, message: '验证码邮件发送失败，请稍后重试。' };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error('[auth/send-code] cloudflare email send failed:', detail);
+      nativePlanRestricted = /recipient_plan_restricted|10208/i.test(detail);
+      if (!apiKey) {
+        return {
+          ok: false,
+          status: 502,
+          message: nativePlanRestricted
+            ? '当前发信通道受限于套餐，暂不支持向未验证邮箱发送，请联系管理员配置发信密钥或升级套餐。'
+            : '验证码邮件发送失败，请稍后重试。',
+        };
+      }
     }
   }
 
   // 备选通道：Resend HTTP API
-  const apiKey = env.RESEND_API_KEY?.trim();
   if (!apiKey || !from) {
     return { ok: false, status: 503, message: '邮件发信服务尚未配置，请联系管理员配置发信密钥。' };
   }
@@ -90,6 +105,8 @@ async function sendVerificationEmail(env: Env, to: string, code: string): Promis
     }),
   });
   if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    console.error('[auth/send-code] resend send failed:', response.status, body.slice(0, 300));
     return { ok: false, status: 502, message: '验证码邮件发送失败，请稍后重试。' };
   }
   return { ok: true };

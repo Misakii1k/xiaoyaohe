@@ -170,6 +170,37 @@ describe('云账号邮箱验证与注册策略', () => {
     db.close();
   });
 
+  it('原生发信因免费套餐受限失败时：已配 Resend 自动回退，未配则给出明确受限提示', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const restrictedSend = vi.fn(async () => {
+      throw new Error('email.sending.error.email.recipient_plan_restricted [code: 10208]');
+    });
+
+    // 1. 未配 Resend 时返回 502 并给出明确套餐受限提示
+    const noFallback = createAuthFixture({
+      emailBinding: { send: restrictedSend },
+      emailFrom: 'noreply@xiaoyaohe.zuotiba.cc.cd',
+    });
+    const restrictedRes = await noFallback.call('send-code', { email: 'user@example.com' });
+    expect(restrictedRes.status).toBe(502);
+    expect((await restrictedRes.json()).error).toContain('受限于套餐');
+    noFallback.db.close();
+
+    // 2. 已配 Resend 时自动回退成功发码
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ id: 'msg_fallback' }), { status: 200 }),
+    );
+    const withFallback = createAuthFixture({
+      emailBinding: { send: restrictedSend },
+      resendKey: 're_fallback_key',
+      emailFrom: 'noreply@xiaoyaohe.zuotiba.cc.cd',
+    });
+    const fallbackRes = await withFallback.call('send-code', { email: 'user@example.com' });
+    expect(fallbackRes.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    withFallback.db.close();
+  });
+
   it('兼容已有老用户名账号登录，且管理员可在线切换邮箱验证与邀请码开关', async () => {
     const { db, call, registerPayload, secret } = createAuthFixture({ seedNewConfig: false });
     // 旧库无新配置行时默认 emailVerify=true, inviteRequired=false

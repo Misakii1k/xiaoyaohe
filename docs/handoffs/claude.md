@@ -4,9 +4,20 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-12-15
 Status: active
-Latest version: `1.4.1` (Android `versionCode: 109`, 随 `v1.4.1` 发布上线)
+Latest version: `1.4.2` (Android `versionCode: 110`, 随 `v1.4.2` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 107. 扣库存时机双模式与云端注册发码容错升级（`workspace/claude`）
+
+1. **云端注册发码排查与容错升级**（`cloud/auth.ts`、`tests/cloudAuth.test.ts`）：
+   - 定位线上 `/api/cloud/auth/send-code` 返回 502 根因：Cloudflare Workers Free 套餐对原生 Email Sending 施加 `email.sending.error.email.recipient_plan_restricted [code: 10208]`，仅允许向账号已验证目标邮箱发信，且当前 Worker 未配置 `RESEND_API_KEY`；
+   - 改进 `sendVerificationEmail`：补充 `console.error` 诊断日志；原生发信失败时若配置了 `RESEND_API_KEY` 自动回退至 Resend；未配置且命中套餐受限时返回明确提示；已部署 Worker `xiaoyaohe-cloud`（`02388f4a-67ca-4901-a02b-d63396456037`）。
+2. **扣库存时机双模式（「分药后扣库存」/「确认服药后扣库存」）**（`src/features/inventoryDeductionMode.ts`、`src/ui/inventoryDeductionSheet.ts`、`src/db/repositories/logsRepo.ts`、`src/pages/ScanSort.ts`、`src/ui/SortWizard.ts`、`src/pages/MedInventory.ts`、`src/pages/settings/subpages/RemindersSubpage.ts`、`src/ui/styles/pages/scanner.css`、`src/features/appSettings.ts`）：
+   - 默认保持「分药后扣库存」（兼容既有行为），切换为「确认服药后扣库存」后分药向导不扣库存、在确认服药后扣减（撤销服药同步回滚）；
+   - `recordPreDeduction` 同事务校验 `logs` store，跳过同日已确认服药扣过库存的时段，避免切换模式重复扣减；
+   - 在分药页首屏、库存页「更多操作」及「我的 → 时段与提醒」三处提供统一切换入口并接入 AI 助手设置白名单。
+3. **验证**：新增 `tests/inventoryDeductionMode.test.ts`，扩充 `tests/cloudAuth.test.ts`；Typecheck 0 错误，全量 Vitest 122 文件 / 857 项通过。
 
 ### 106. 「账号与云端同步」页面全面重构并切换为邮箱验证码注册（`workspace/claude`）
 
