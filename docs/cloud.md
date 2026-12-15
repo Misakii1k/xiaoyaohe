@@ -25,5 +25,5 @@ npx playwright test cloud-account cloud-workflow
 1. 云服务使用单独的 Cloudflare Worker。核对 `cloud/wrangler.jsonc` 的 D1 数据库和 LIVE 对象绑定。在新环境中先创建自己的数据库并替换数据库标识。已有数据库先备份。
 2. 在目标数据库依次应用 `cloud/auth.sql`、`cloud/sync.sql`、`cloud/family.sql`。家庭邀请依赖账号表和触发器。
 3. 核对 `cloud/worker.ts` 允许的网页和 Android 来源、`src/cloud/api.ts` 中的地址以及 `index.html` 允许的实时连接地址。部署 Worker 时使用 `cloud/wrangler.jsonc` 配置。客户端通过小药盒域名下的 /api/cloud 访问服务。更换 Worker 时同步修改 functions/api/cloud/[[path]].ts 中的目标地址。单独发布 Pages 不会更新 Worker。
-4. 默认通过 Resend 发送 6 位邮箱注册验证码，需为 Worker 配置密钥 `RESEND_API_KEY` 与 `EMAIL_FROM`（如 `小药盒 <noreply@你的域名>`）。管理员可在账号页「注册与验证管理」中在线切换允许注册、邮箱验证与邀请码开关。不要在仓库或日志中保存发信密钥、邀请码、恢复码或用户资料。
+4. 默认通过 Cloudflare 原生 Email Sending（`send_email` 绑定，`EMAIL_FROM=noreply@xiaoyaohe.zuotiba.cc.cd`）发送 6 位邮箱注册验证码，亦支持备选 Resend 密钥（`RESEND_API_KEY` + `EMAIL_FROM`）。管理员可在账号页「注册与验证管理」中在线切换允许注册、邮箱验证与邀请码开关。不要在仓库或日志中保存发信密钥、邀请码、恢复码或用户资料。
 5. 发布前用专用测试账号验证注册、跨设备同步、恢复、家庭提醒和断线重连。另用两台 Android 真机检查锁屏、后台和回到前台后的行为。内存数据库测试无法证明线上绑定、实时连接或系统后台调度可用。

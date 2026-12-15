@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleAuth } from '../cloud/auth';
 import type { Env } from '../cloud/types';
 
-function createAuthFixture(opts?: { seedNewConfig?: boolean; resendKey?: string; emailFrom?: string }) {
+function createAuthFixture(opts?: {
+  seedNewConfig?: boolean;
+  resendKey?: string;
+  emailFrom?: string;
+  emailBinding?: { send: (msg: unknown) => Promise<unknown> };
+}) {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync('cloud/auth.sql', 'utf8'));
   db.exec(readFileSync('cloud/family.sql', 'utf8'));
@@ -30,6 +35,7 @@ function createAuthFixture(opts?: { seedNewConfig?: boolean; resendKey?: string;
       prepare,
       batch: (statements: ReturnType<typeof prepare>[]) => statements.map(s => s.run()),
     },
+    EMAIL: opts?.emailBinding,
     RESEND_API_KEY: opts?.resendKey,
     EMAIL_FROM: opts?.emailFrom,
   } as unknown as Env;
@@ -137,6 +143,30 @@ describe('云账号邮箱验证与注册策略', () => {
       device: '手机',
     });
     expect(loginRes.ok).toBe(true);
+    db.close();
+  });
+
+  it('优先通过 Cloudflare 原生 EMAIL 绑定发送 6 位验证码并完成注册', async () => {
+    let sentCode = '';
+    const sendMock = vi.fn(async (msg: { from: { email: string; name: string }; to: string; text: string }) => {
+      expect(msg.from).toEqual({ email: 'noreply@xiaoyaohe.zuotiba.cc.cd', name: '小药盒' });
+      expect(msg.to).toBe('native@example.com');
+      sentCode = /(\d{6})/.exec(msg.text)?.[1] ?? '';
+      return { messageId: 'cf-msg-1' };
+    });
+
+    const { db, call, registerPayload } = createAuthFixture({
+      emailBinding: { send: sendMock as unknown as (msg: unknown) => Promise<unknown> },
+      emailFrom: 'noreply@xiaoyaohe.zuotiba.cc.cd',
+    });
+
+    const sendRes = await call('send-code', { email: 'native@example.com' });
+    expect(sendRes.ok).toBe(true);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sentCode).toMatch(/^\d{6}$/);
+
+    const regRes = await call('register', registerPayload('native@example.com', { emailCode: sentCode }));
+    expect(regRes.ok).toBe(true);
     db.close();
   });
 

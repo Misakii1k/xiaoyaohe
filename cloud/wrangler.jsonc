@@ -4,6 +4,11 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "preview_urls": false,
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    "EMAIL_FROM": "noreply@xiaoyaohe.zuotiba.cc.cd",
+    "EMAIL_FROM_NAME": "小药盒"
+  },
   "d1_databases": [{
     "binding": "DB",
     "database_name": "xiaoyaohe-cloud",

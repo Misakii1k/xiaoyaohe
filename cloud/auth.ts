@@ -41,8 +41,37 @@ function bearer(request: Request) {
 }
 
 async function sendVerificationEmail(env: Env, to: string, code: string): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
-  const apiKey = env.RESEND_API_KEY?.trim();
   const from = env.EMAIL_FROM?.trim();
+  const fromName = env.EMAIL_FROM_NAME?.trim() || '小药盒';
+  const subject = `小药盒注册验证码：${code}`;
+  const text = `您的「小药盒」注册验证码为：${code}，10 分钟内有效。如非本人操作，请忽略此邮件。`;
+  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:460px;margin:0 auto;padding:24px;color:#202e2b;">
+        <h2 style="margin:0 0 12px;font-size:18px;color:#236a55;">小药盒邮箱验证</h2>
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">您正在注册小药盒云端账号，请输入下方 6 位验证码完成验证：</p>
+        <div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;border-radius:12px;background:#f2f6f4;color:#202e2b;text-align:center;">${code}</div>
+        <p style="margin:16px 0 0;font-size:12px;color:#67736e;line-height:1.6;">验证码 10 分钟内有效，请勿泄露给他人。如非本人操作，请忽略本邮件。</p>
+      </div>`;
+
+  // 优先使用 Cloudflare 原生 Email Sending 绑定（零第三方密钥）
+  if (env.EMAIL && from) {
+    const match = /<([^<>]+)>/.exec(from);
+    const emailAddress = (match ? match[1]! : from).trim();
+    try {
+      await env.EMAIL.send({
+        from: { email: emailAddress, name: fromName },
+        to,
+        subject,
+        text,
+        html,
+      });
+      return { ok: true };
+    } catch {
+      return { ok: false, status: 502, message: '验证码邮件发送失败，请稍后重试。' };
+    }
+  }
+
+  // 备选通道：Resend HTTP API
+  const apiKey = env.RESEND_API_KEY?.trim();
   if (!apiKey || !from) {
     return { ok: false, status: 503, message: '邮件发信服务尚未配置，请联系管理员配置发信密钥。' };
   }
@@ -53,16 +82,11 @@ async function sendVerificationEmail(env: Env, to: string, code: string): Promis
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      from,
+      from: from.includes('<') ? from : `${fromName} <${from}>`,
       to: [to],
-      subject: `小药盒注册验证码：${code}`,
-      text: `您的「小药盒」注册验证码为：${code}，10 分钟内有效。如非本人操作，请忽略此邮件。`,
-      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:460px;margin:0 auto;padding:24px;color:#202e2b;">
-        <h2 style="margin:0 0 12px;font-size:18px;color:#236a55;">小药盒邮箱验证</h2>
-        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">您正在注册小药盒云端账号，请输入下方 6 位验证码完成验证：</p>
-        <div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;border-radius:12px;background:#f2f6f4;color:#202e2b;text-align:center;">${code}</div>
-        <p style="margin:16px 0 0;font-size:12px;color:#67736e;line-height:1.6;">验证码 10 分钟内有效，请勿泄露给他人。如非本人操作，请忽略本邮件。</p>
-      </div>`,
+      subject,
+      text,
+      html,
     }),
   });
   if (!response.ok) {
