@@ -3,8 +3,15 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-15
-Status: v1.3.15（versionCode 107）已发布，横屏布局、页面动效、应用更新页与首页更新弹窗已进入正式包。
-Latest implementation commit: 4260a28
+Status: v1.3.15（107）已发布，云账号与家庭药箱已本地提交，v1.3.16（108）仍为工作区内发版草稿。
+Latest implementation commit: ee05d51
+
+## 2026-12-15 云服务与平板回归
+
+- c6183a5 接入 cloud/、src/cloud/、设置与今日入口，补齐 docs/cloud.md 和账号、家庭、同步测试。并发补货与服药按流水重算余额，保留撤销能力，软删除与异端打卡需确认。ee05d51 同步开发依赖断言。
+- 在含原有发版草稿的工作区验证。前端及 Worker 类型检查、32 个图标、独立目录 Vite 生产构建和 849 项单测通过。新增局域网计时测试覆盖默认间隔、动态重排、停用和重启。
+- Playwright 首轮 235/236 通过，窄屏时段设置测试因导航中断，四视口复测全部通过。新增 cloud-workflow 四视口均通过，覆盖邀请注册、换机登录、同步昵称、备份恢复、发送和读取家庭提醒。使用内存 SQLite 和本地 Worker 代码，未验证线上 D1、实时连接或 Android 真机后台双机同步。
+- 未发布或推送。保留原有版本号、版本映射、更新测试、说明草稿和两处图片删除记录。发布前仍需真机、云端联调及完整发布流程。
 
 ## Release v1.3.15 (versionCode 107, workspace/gpt)
 
