@@ -3,10 +3,14 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-15
-Status: v1.4.0（108）取代未发布的 v1.3.16 草稿。
+Status: v1.4.0（108）已上线。main、workspace/gpt 和 v1.4.0 远端均指向 5141547。
 Latest implementation commit: 9a24153
 
 ## Release v1.4.0 (versionCode 108)
+
+- 生产实测：Pages 的 main 部署实际为 Preview，生产标识为 workspace/claude。本次从 5141547 的 dist 和 functions 直接部署到生产（ac645161），未变更 Claude 分支。后续发版需核实生产分支和新部署，不能只看 main 的状态。
+- 正式站点临时账号注册、创建家庭、同步、备份、WebSocket 101 与注销通过，临时数据已清理。4 项正常更新链路检查通过，完整下载两个包并比对 SHA-256 均一致。未跑异常请求检查。
+- GitHub Actions 首轮 dosageScanSortSync 测试失败，重跑单测通过，随后缺少 Android 签名配置停止。正式附件使用本地签名构建。d595a35 调整首次加载等待后 320px 页面动效 3 项复测通过。
 
 - 9a24153 将账号、同步、家庭药箱和实时连接统一到小药盒域名，解决当前网络直连 Worker 超时。客户端与 Pages 需一起更新。预览环境实测临时账号注册、创建家庭、同步、备份、实时连接与注销通过。
 - 849 项单测、前端及 Worker 类型检查通过。浏览器回归补齐 Pages 转发后，四视口云流程均通过。并行冷启动出现页面加载超时，单独复测。Android 双机锁屏与后台仍需真机验证。
