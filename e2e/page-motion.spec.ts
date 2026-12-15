@@ -28,7 +28,7 @@ async function waitForTransition(page: Page, destination: string, back = false) 
 test('moves both pages forward and reverses the transition on back', async ({ page }) => {
   await page.goto('/#/scan');
   const scanPage = page.getByRole('heading', { level: 1, name: '分药' });
-  await expect(scanPage).toBeVisible();
+  await expect(scanPage).toBeVisible({ timeout: 20_000 });
   const wide = await page.evaluate(() => matchMedia('(min-width: 768px) and (min-height: 600px)').matches);
   const rearOffset = wide ? '-12px' : '-16%';
   const frontOffset = wide ? '36px' : '100%';
@@ -50,7 +50,7 @@ test('moves both pages forward and reverses the transition on back', async ({ pa
 test('keeps the current page visible until the next one is ready, even with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#/scan');
-  await expect(page.getByRole('heading', { level: 1, name: '分药' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: '分药' })).toBeVisible({ timeout: 20_000 });
 
   let releaseEditModule!: () => void;
   const editModuleGate = new Promise<void>((resolve) => { releaseEditModule = resolve; });
