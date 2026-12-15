@@ -1,5 +1,15 @@
 CREATE TABLE IF NOT EXISTS auth_config(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 INSERT OR IGNORE INTO auth_config VALUES('register', 1);
+INSERT OR IGNORE INTO auth_config VALUES('email_verify', 1);
+INSERT OR IGNORE INTO auth_config VALUES('invite_required', 0);
+CREATE TABLE IF NOT EXISTS auth_email_codes(
+  email TEXT PRIMARY KEY,
+  code_hash TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  sent_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS auth_email_codes_expiry ON auth_email_codes(expires);
 CREATE TABLE IF NOT EXISTS auth_invites(
   hash TEXT PRIMARY KEY,
   admin INTEGER NOT NULL DEFAULT 0,

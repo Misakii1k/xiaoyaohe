@@ -121,26 +121,74 @@ function checkOwner(username: string, registering = false) {
 }
 
 export async function deleteAccount(session: Session, username: string, password: string) {
-  if (username !== session.username) throw new Error('请完整输入当前账号的用户名。');
-  const { proof } = await credentials(username, password);
-  await api('/auth/delete', { username, proof, confirm: true }, session.token);
+  const account = normalizeAccount(username);
+  if (account !== session.username) throw new Error('请完整输入当前账号的邮箱或用户名。');
+  const { proof } = await credentials(account, password);
+  await api('/auth/delete', { username: account, proof, confirm: true }, session.token);
   await clearSession();
 }
 
-export async function signIn(username: string, password: string, registration?: { recoveryCode: string; invite: string }) {
-  checkOwner(username, Boolean(registration));
-  const { proof, wrapping } = await credentials(username, password);
+export interface RegistrationPolicy {
+  registerEnabled: boolean;
+  emailVerify: boolean;
+  inviteRequired: boolean;
+}
+
+export function normalizeAccount(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.includes('@') ? trimmed.toLowerCase() : trimmed;
+}
+
+export async function getRegistrationPolicy(): Promise<RegistrationPolicy> {
+  try {
+    const result = await api<Partial<RegistrationPolicy>>('/auth/policy', {});
+    return {
+      registerEnabled: result.registerEnabled !== false,
+      emailVerify: result.emailVerify !== false,
+      inviteRequired: result.inviteRequired === true,
+    };
+  } catch {
+    return { registerEnabled: true, emailVerify: true, inviteRequired: false };
+  }
+}
+
+export async function sendEmailCode(email: string): Promise<{ ok: true; cooldown: number; expiresIn: number }> {
+  return api<{ ok: true; cooldown: number; expiresIn: number }>('/auth/send-code', {
+    email: email.trim().toLowerCase(),
+  });
+}
+
+export function getBoundOwnerName(): string | null {
+  try {
+    if (!localStorage.getItem(ownerKey)) return null;
+    return localStorage.getItem(ownerName) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function signIn(
+  username: string,
+  password: string,
+  registration?: { recoveryCode: string; emailCode?: string; invite?: string },
+) {
+  const account = normalizeAccount(username);
+  checkOwner(account, Boolean(registration));
+  const { proof, wrapping } = await credentials(account, password);
   const token = randomSecret();
-  const params = { username, proof, token, device: device() };
+  const params = { username: account, proof, token, device: device() };
   if (!registration) {
     await save(await api<AuthResult>('/auth/login', params), token, wrapping);
     return;
   }
   const pair = await crypto.subtle.generateKey(ecdh, true, ['deriveBits']);
   const secrets = { key: randomSecret(), privateKey: encode(await crypto.subtle.exportKey('pkcs8', pair.privateKey)) };
+  const invite = registration.invite?.trim();
+  const emailCode = registration.emailCode?.trim();
   const result = await api<AuthResult>('/auth/register', {
     ...params,
-    invite: registration.invite,
+    ...(invite ? { invite } : {}),
+    ...(emailCode ? { emailCode } : {}),
     publicKey: encode(await crypto.subtle.exportKey('raw', pair.publicKey)),
     wrapped: await wrap(wrapping, secrets),
     recovery: await hash('recover:' + registration.recoveryCode),
@@ -162,13 +210,14 @@ export async function rotateCredentials(session: Session, password: string, reco
 }
 
 export async function resetPassword(username: string, password: string, recoveryCode: string) {
-  checkOwner(username);
-  const { wrapping, proof } = await credentials(username, password);
+  const account = normalizeAccount(username);
+  checkOwner(account);
+  const { wrapping, proof } = await credentials(account, password);
   const recovery = await hash('recover:' + recoveryCode);
-  const box = await api<{ wrapped: string }>('/auth/recover', { username, recovery });
+  const box = await api<{ wrapped: string }>('/auth/recover', { username: account, recovery });
   const secrets = await unwrap(recoveryCode, box.wrapped);
-  await api('/auth/reset', { username, recovery, proof, wrapped: await wrap(wrapping, secrets) });
-  await signIn(username, password);
+  await api('/auth/reset', { username: account, recovery, proof, wrapped: await wrap(wrapping, secrets) });
+  await signIn(account, password);
 }
 
 // Only the digest of the new device's bearer is visible to the approving phone.

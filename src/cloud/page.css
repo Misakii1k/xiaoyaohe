@@ -1,40 +1,836 @@
+/* 账号与云端同步：统一实色微质感卡片、分组导航、两步向导与抽屉布局 */
+
 .cloud-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
   overflow-wrap: anywhere;
 }
 
-.cloud-settings .settings-subpage-section,
-.cloud-settings .stack {
+.cloud-settings-inner {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: 0;
+  gap: var(--space-4);
+  width: 100%;
+  max-inline-size: 720px;
+  margin-inline: auto;
+  min-inline-size: 0;
 }
 
-.cloud-settings :is(h3, p) {
+.cloud-settings :is(h2, h3, h4, p) {
   margin: 0;
 }
 
-.cloud-settings p {
+.cloud-settings p:empty,
+.cloud-stack:empty {
+  display: none;
+}
+
+.cloud-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.cloud-stack > .ui-button,
+.cloud-card > .ui-button,
+.cloud-sheet-body > .ui-button,
+.cloud-sheet-group > .ui-button {
+  flex: 0 0 auto;
+  min-block-size: var(--tap);
+}
+
+/* 通用实色微质感卡片（零液态玻璃/零模糊） */
+.cloud-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid, var(--color-surface));
+  box-shadow: var(--shadow-sm);
+  min-inline-size: 0;
+}
+
+/* 顶部品牌引导卡（未登录态） */
+.cloud-intro-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid, var(--color-surface));
+  box-shadow: var(--shadow-sm);
+}
+
+.cloud-intro-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 42px;
+  block-size: 42px;
+  border-radius: 12px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.cloud-intro-icon svg {
+  inline-size: 22px;
+  block-size: 22px;
+}
+
+.cloud-intro-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.cloud-intro-title {
+  font-size: var(--fs-headline, 16px);
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.35;
+}
+
+.cloud-intro-desc {
+  font-size: var(--fs-footnote, 13px);
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+
+/* 提示横幅（本机原关联账号、暂停注册、警告等） */
+.cloud-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: var(--fs-footnote, 13px);
+  line-height: 1.5;
+}
+
+.cloud-banner-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-block-start: 2px;
+}
+
+.cloud-banner-icon svg {
+  inline-size: 18px;
+  block-size: 18px;
+}
+
+.cloud-banner.is-warn {
+  border-color: var(--tone-warn-border);
+  background: var(--tone-warn-bg);
+  color: var(--tone-warn-fg);
+}
+
+.cloud-banner.is-danger {
+  border-color: var(--tone-danger-border, rgba(220, 38, 38, 0.3));
+  background: var(--tone-danger-bg, rgba(220, 38, 38, 0.08));
+  color: var(--tone-danger-fg, #b91c1c);
+}
+
+.cloud-banner.is-info {
+  border-color: color-mix(in srgb, var(--color-primary) 26%, var(--color-border));
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+/* 表单字段与密码可见性 */
+.cloud-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.cloud-field-label {
+  font-size: var(--fs-footnote, 13px);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.cloud-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.cloud-otp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+  min-inline-size: 0;
+}
+
+.cloud-otp-row > .ui-button {
+  flex: 0 0 auto;
+  min-block-size: var(--tap, 44px);
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+
+.cloud-input,
+.cloud-settings input:not([type="checkbox"]):not([type="radio"]) {
+  width: 100%;
+  min-block-size: var(--tap, 44px);
+  border-radius: var(--radius-md, 12px);
+  padding: 10px 12px;
+  background: var(--color-surface-solid, var(--color-surface));
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  font-size: var(--fs-body, 15px);
+  line-height: 1.4;
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+.cloud-input:focus,
+.cloud-settings input:not([type="checkbox"]):not([type="radio"]):focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+.cloud-input.has-toggle {
+  padding-inline-end: 64px;
+}
+
+.cloud-eye-btn {
+  position: absolute;
+  inset-inline-end: 6px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  min-block-size: 32px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--fs-footnote, 13px);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cloud-eye-btn:active {
+  background: var(--color-primary-soft);
+}
+
+.cloud-field-hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.cloud-field-hint.is-ok {
+  color: var(--tone-ok-fg, var(--color-primary));
+}
+
+.cloud-field-hint.is-error {
+  color: var(--tone-danger-fg, #dc2626);
+}
+
+/* 极简移动端两步向导指示条 */
+.cloud-step-indicator {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+
+.cloud-step-title {
+  font-size: var(--fs-footnote, 13px);
+  font-weight: 700;
+  color: var(--color-text);
+  text-align: center;
+}
+
+.cloud-step-bars {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  inline-size: 100%;
+  max-inline-size: 200px;
+}
+
+.cloud-step-bar {
+  block-size: 4px;
+  border-radius: 999px;
+  background: var(--color-border);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.cloud-step-bar.is-active {
+  background: var(--color-primary);
+}
+
+/* 恢复码展示卡片 */
+.cloud-recovery-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px dashed color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+  background: var(--color-surface-muted);
+}
+
+.cloud-recovery-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.65;
+  letter-spacing: 0.04em;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cloud-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: var(--tap, 44px);
+  padding: 8px 12px;
+  border-radius: var(--radius-md, 12px);
+  background: var(--color-surface-muted);
+  font-size: var(--fs-footnote, 13.5px);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.cloud-checkbox-row input[type="checkbox"] {
+  flex-shrink: 0;
+}
+
+/* 辅助按钮行 */
+.cloud-action-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cloud-action-row > .ui-button {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--tap, 44px);
+}
+
+.cloud-status-msg {
+  font-size: var(--fs-footnote, 13px);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.cloud-status-msg.is-error {
+  color: var(--tone-danger-fg, #dc2626);
+  font-weight: 600;
+}
+
+.cloud-status-msg.is-ok {
+  color: var(--tone-ok-fg, var(--color-primary));
+  font-weight: 600;
+}
+
+/* 已登录态：顶部账号与同步概览卡 */
+.cloud-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid, var(--color-surface));
+  box-shadow: var(--shadow-sm);
+}
+
+.cloud-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.cloud-hero-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.cloud-avatar-badge {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 50%;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 18px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cloud-hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.cloud-hero-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+.cloud-hero-name {
+  font-size: var(--fs-title3, 18px);
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cloud-hero-sub {
+  font-size: var(--fs-footnote, 13px);
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+/* 状态胶囊（严格防折行） */
+.cloud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.cloud-pill.tone-ok {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.cloud-pill.tone-warn {
+  background: var(--tone-warn-bg);
+  color: var(--tone-warn-fg);
+}
+
+.cloud-pill.tone-info {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface-muted));
+  color: var(--color-primary);
+}
+
+.cloud-pill.tone-muted {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+/* 存储空间进度条 */
+.cloud-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cloud-quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.cloud-quota-track {
+  inline-size: 100%;
+  block-size: 6px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  overflow: hidden;
+}
+
+.cloud-quota-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  background: var(--color-primary);
+  transition: width 240ms var(--ease-out);
+}
+
+.cloud-quota-fill.is-warn {
+  background: var(--tone-warn-fg, #d97706);
+}
+
+/* 主卡内的自动同步开关行 */
+.cloud-inline-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: var(--tap, 44px);
+  padding: 6px 2px 0;
+  border-block-start: 1px solid var(--color-border);
+  font-size: var(--fs-body, 15px);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.cloud-inline-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.cloud-inline-toggle-title {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.cloud-inline-toggle-desc {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+/* 冲突双卡对照区 */
+.cloud-conflict-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cloud-conflict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid var(--tone-warn-border);
+  background: var(--color-surface-solid, var(--color-surface));
+  box-shadow: var(--shadow-sm);
+}
+
+.cloud-conflict-reason {
+  font-size: var(--fs-footnote, 13.5px);
+  font-weight: 700;
+  color: var(--tone-warn-fg);
+  line-height: 1.45;
+}
+
+.cloud-conflict-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+
+.cloud-conflict-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.cloud-conflict-side-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.cloud-conflict-side-detail {
+  font-size: 13px;
+  color: var(--color-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* 底部账号退出与注销区 */
+.cloud-footer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: 4px;
+}
+
+.cloud-footer-actions > .ui-button {
+  inline-size: 100%;
+  flex: 0 0 auto;
+  min-block-size: var(--tap, 44px);
+}
+
+/* 抽屉内排版：分组列表、备份项、设备项、家庭卡、消息卡 */
+.cloud-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.cloud-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cloud-sheet-title {
+  margin: 0;
+  font-size: var(--fs-title3, 18px);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.cloud-sheet-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cloud-sheet-group-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  padding-inline-start: 2px;
+}
+
+.cloud-sheet-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid, var(--color-surface));
+  overflow: hidden;
+}
+
+.cloud-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 48px;
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.cloud-sheet-row:last-child {
+  border-block-end: 0;
+}
+
+.cloud-sheet-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.cloud-sheet-row-title {
+  font-size: var(--fs-body, 15px);
+  font-weight: 600;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.cloud-sheet-row-sub {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.cloud-sheet-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cloud-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--color-border);
+  background: #ffffff;
+}
+
+.cloud-qr-box canvas,
+.cloud-qr-box img {
+  display: block;
+  max-inline-size: 220px;
+  block-size: auto;
+}
+
+.cloud-family-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid, var(--color-surface));
+}
+
+.cloud-family-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cloud-family-card-name {
+  font-size: var(--fs-headline, 16px);
+  font-weight: 700;
+  color: var(--color-text);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.cloud-family-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+}
+
+.cloud-family-member-row > .ui-button {
+  min-block-size: 36px;
+}
+
+.cloud-family-member-main {
+  flex: 1;
+  min-inline-size: 0;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.cloud-msg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid, var(--color-surface));
+}
+
+.cloud-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloud-msg-sender {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.cloud-msg-time {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.cloud-msg-text {
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+
+.cloud-empty-state {
+  padding: 18px 14px;
+  border-radius: var(--radius-md, 12px);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--fs-footnote, 13.5px);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.cloud-hint-text {
+  font-size: var(--fs-footnote, 13px);
   color: var(--color-text-secondary);
   line-height: 1.55;
 }
 
-.cloud-settings p:empty,
-.cloud-settings .stack:empty {
-  display: none;
+/* 深色模式适配 */
+[data-theme='dark'] .cloud-card,
+[data-theme='dark'] .cloud-intro-card,
+[data-theme='dark'] .cloud-hero-card,
+[data-theme='dark'] .cloud-sheet-card,
+[data-theme='dark'] .cloud-family-card,
+[data-theme='dark'] .cloud-msg-card,
+[data-theme='dark'] .cloud-conflict-card {
+  background: var(--color-surface);
+  border-color: var(--color-border);
 }
 
-.cloud-settings input:not([type="checkbox"]) {
-  width: 100%;
-  min-height: var(--tap);
-  border-radius: 12px;
-  padding: 10px 12px;
-  background: var(--color-surface-solid);
-  color: inherit;
-  border: 1px solid var(--color-border);
+[data-theme='dark'] .cloud-intro-icon,
+[data-theme='dark'] .cloud-avatar-badge {
+  background: rgba(93, 186, 146, 0.14);
 }
 
-.cloud-settings :is(.stack, .settings-subpage-section) > .ui-button {
-  flex: 0 0 auto;
-  min-block-size: var(--tap);
+/* 窄屏防溢出 */
+@media (max-width: 360px) {
+  .cloud-hero-head {
+    flex-wrap: wrap;
+  }
+
+  .cloud-action-row {
+    grid-template-columns: 1fr;
+  }
+
+  .cloud-sheet-row {
+    flex-wrap: wrap;
+  }
+}
+
+/* 关怀大字模式 */
+:root[data-care='on'] .cloud-input,
+:root[data-care='on'] .cloud-settings input:not([type="checkbox"]):not([type="radio"]) {
+  min-block-size: 52px;
+  font-size: 17px;
+}
+
+:root[data-care='on'] .cloud-sheet-row {
+  min-block-size: 56px;
 }

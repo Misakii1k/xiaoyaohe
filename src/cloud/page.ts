@@ -1,39 +1,63 @@
 import { el } from '../ui/components';
 import { notifyDataChanged } from '../db/databaseEvents';
-import { createSubpageSection, renderSettingsSubpage } from '../pages/settings/components/subpagePrimitives';
-import { renderAuthPanel } from './authPanel';
+import { renderSettingsSubpage } from '../pages/settings/components/subpagePrimitives';
+import { createAccountSecuritySections, renderUnauthenticatedPanel } from './authPanel';
 import { getSession } from './auth';
-import { renderCloudSync } from './sync';
-import { renderFamilyPanel } from './family';
+import { createCloudSyncSections } from './sync';
+import { createCloudFamilySection } from './family';
 import './page.css';
 
 export function renderCloudPage(root: HTMLElement, signal: AbortSignal) {
-  const content = el('div', { class: 'cloud-settings' });
+  const inner = el('div', { class: 'cloud-settings-inner' });
+  const content = el('div', { class: 'cloud-settings' }, [inner]);
   renderSettingsSubpage({ root, title: '账号与云端同步', content });
+
   let view: AbortController | undefined;
   const cleanup = () => view?.abort();
   signal.addEventListener('abort', cleanup, { once: true });
+
+  const handleAuthChange = () => {
+    window.dispatchEvent(new CustomEvent('medbox:cloud-change', { detail: 'auth' }));
+    notifyDataChanged('account');
+    reload();
+  };
+
   async function refresh() {
     cleanup();
     if (signal.aborted) return;
     view = new AbortController();
     const current = view.signal;
-    const account = el('section', { class: 'settings-subpage-section' });
-    content.replaceChildren(account);
-    await renderAuthPanel(account, () => {
-      window.dispatchEvent(new CustomEvent('medbox:cloud-change', { detail: 'auth' }));
-      notifyDataChanged('account');
-      reload();
-    });
-    if (!await getSession() || current.aborted) return;
-    const family = el('div', { class: 'stack' });
-    content.append(createSubpageSection('家庭与成员', [family]));
-    renderCloudSync(content, current);
-    await renderFamilyPanel(family).catch(() => family.replaceChildren('家庭信息暂时无法加载，请联网重试'));
+
+    const session = await getSession();
+    if (current.aborted) return;
+
+    if (!session) {
+      await renderUnauthenticatedPanel(inner, handleAuthChange, current);
+      return;
+    }
+
+    const { heroCard, conflictHost, syncNavGroup } = createCloudSyncSections(session, current);
+    const familyGroup = createCloudFamilySection(session, current);
+    const { securityGroup, footerActions } = createAccountSecuritySections(session, handleAuthChange);
+
+    inner.replaceChildren(
+      heroCard,
+      conflictHost,
+      syncNavGroup,
+      familyGroup,
+      securityGroup,
+      footerActions,
+    );
   }
+
   function reload() {
-    void refresh().catch(() => content.replaceChildren('无法读取账号信息，请重新打开此页'));
+    void refresh().catch(() => {
+      inner.replaceChildren(
+        el('div', { class: 'cloud-empty-state', text: '无法读取账号信息，请重新打开此页。' }),
+      );
+    });
   }
+
   reload();
   return cleanup;
 }

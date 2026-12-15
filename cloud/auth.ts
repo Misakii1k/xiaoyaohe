@@ -2,8 +2,34 @@ import type { Env } from './types';
 
 interface Account { id: string; username: string; admin: boolean; sessionId: string }
 const validSecret = /^[\w-]{43}$/;
+const validLegacyUsername = /^[\p{L}\p{N}_.-]{3,32}$/u;
+const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const validOtp = /^\d{6}$/;
+const EMAIL_CODE_TTL = 600;
+const EMAIL_CODE_COOLDOWN = 60;
+const EMAIL_CODE_MAX_ATTEMPTS = 5;
+
 const error = (message: string, status = 400) => Response.json({ error: message }, { status });
 const denied = () => error('凭据无效或已过期，请重新登录。', 401);
+
+function normalizeAccount(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.includes('@') ? trimmed.toLowerCase() : trimmed;
+}
+
+function isValidEmail(value: string): boolean {
+  return value.length >= 5 && value.length <= 120 && validEmail.test(value);
+}
+
+function isValidAccount(value: string): boolean {
+  return isValidEmail(value) || validLegacyUsername.test(value);
+}
+
+function generateSixDigitCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(buf[0]! % 1000000).padStart(6, '0');
+}
 
 async function hash(value: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -12,6 +38,37 @@ async function hash(value: string) {
 
 function bearer(request: Request) {
   return /^Bearer ([\w-]{43})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+}
+
+async function sendVerificationEmail(env: Env, to: string, code: string): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  const apiKey = env.RESEND_API_KEY?.trim();
+  const from = env.EMAIL_FROM?.trim();
+  if (!apiKey || !from) {
+    return { ok: false, status: 503, message: '邮件发信服务尚未配置，请联系管理员配置发信密钥。' };
+  }
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + apiKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: `小药盒注册验证码：${code}`,
+      text: `您的「小药盒」注册验证码为：${code}，10 分钟内有效。如非本人操作，请忽略此邮件。`,
+      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:460px;margin:0 auto;padding:24px;color:#202e2b;">
+        <h2 style="margin:0 0 12px;font-size:18px;color:#236a55;">小药盒邮箱验证</h2>
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">您正在注册小药盒云端账号，请输入下方 6 位验证码完成验证：</p>
+        <div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;border-radius:12px;background:#f2f6f4;color:#202e2b;text-align:center;">${code}</div>
+        <p style="margin:16px 0 0;font-size:12px;color:#67736e;line-height:1.6;">验证码 10 分钟内有效，请勿泄露给他人。如非本人操作，请忽略本邮件。</p>
+      </div>`,
+    }),
+  });
+  if (!response.ok) {
+    return { ok: false, status: 502, message: '验证码邮件发送失败，请稍后重试。' };
+  }
+  return { ok: true };
 }
 
 export async function authenticate(request: Request, env: Env): Promise<Account | null> {
@@ -36,7 +93,7 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
     if (!data || typeof data !== 'object') return error('请求格式错误');
   } catch { return error('请求格式错误'); }
   const field = (name: string) => typeof data[name] === 'string' ? data[name] as string : '';
-  const username = field('username');
+  const username = normalizeAccount(field('username'));
   const device = field('device').slice(0, 50) || '其他设备';
   const proof = field('proof');
   const recovery = field('recovery');
@@ -44,6 +101,65 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
   const token = field('token');
   const response = (payload: unknown) => Response.json(payload);
   const sessionId = crypto.randomUUID();
+
+  const readPolicy = async () => {
+    const rows = await db
+      .prepare("SELECT name,value FROM auth_config WHERE name IN ('register','email_verify','invite_required')")
+      .all<{ name: string; value: number }>();
+    const map = new Map(rows.results.map(r => [r.name, Boolean(r.value)]));
+    return {
+      registerEnabled: map.get('register') ?? true,
+      emailVerify: map.get('email_verify') ?? true,
+      inviteRequired: map.get('invite_required') ?? false,
+    };
+  };
+
+  const bumpRateLimit = async (limit = 30) => {
+    const source = await hash(request.headers.get('CF-Connecting-IP') ?? 'local');
+    const hits = await db.prepare(`INSERT INTO auth_attempts VALUES (?,1,unixepoch()+600)
+      ON CONFLICT(source) DO UPDATE SET count=IIF(expires<=unixepoch(),1,count+1),
+      expires=IIF(expires<=unixepoch(),unixepoch()+600,expires) RETURNING count`).bind(source).first<{ count: number }>();
+    return Boolean(hits && hits.count <= limit);
+  };
+
+  if (action === 'policy') {
+    return response(await readPolicy());
+  }
+
+  if (action === 'send-code') {
+    const email = field('email').trim().toLowerCase();
+    if (!isValidEmail(email)) return error('请输入正确的邮箱地址。');
+    if (!await bumpRateLimit(20)) return error('尝试过多，十分钟后再试。', 429);
+    const policy = await readPolicy();
+    if (!policy.registerEnabled) return error('当前已暂停新账号注册。');
+
+    const exists = await db.prepare('SELECT 1 AS found FROM auth_users WHERE username=?').bind(email).first();
+    if (exists) return error('该邮箱已注册，请直接登录。');
+
+    const existingCode = await db
+      .prepare('SELECT sent_at AS sentAt FROM auth_email_codes WHERE email=?')
+      .bind(email)
+      .first<{ sentAt: number }>();
+    const now = Math.floor(Date.now() / 1000);
+    if (existingCode && now - existingCode.sentAt < EMAIL_CODE_COOLDOWN) {
+      const wait = EMAIL_CODE_COOLDOWN - (now - existingCode.sentAt);
+      return error(`发送过于频繁，请 ${wait} 秒后再试。`, 429);
+    }
+
+    const code = generateSixDigitCode();
+    const sent = await sendVerificationEmail(env, email, code);
+    if (!sent.ok) return error(sent.message, sent.status);
+
+    const codeHash = await hash('otp:' + email + ':' + code);
+    await db.batch([
+      db.prepare(`INSERT INTO auth_email_codes(email,code_hash,expires,sent_at,attempts)
+        VALUES(?,?,unixepoch()+?,unixepoch(),0)
+        ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash,expires=excluded.expires,
+        sent_at=excluded.sent_at,attempts=0`).bind(email, codeHash, EMAIL_CODE_TTL),
+      db.prepare('DELETE FROM auth_email_codes WHERE expires<=unixepoch()'),
+    ]);
+    return response({ ok: true, cooldown: EMAIL_CODE_COOLDOWN, expiresIn: EMAIL_CODE_TTL });
+  }
 
   if (action === 'claim') {
     const key = bearer(request);
@@ -61,12 +177,9 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
   }
 
   if (['register', 'login', 'recover', 'reset'].includes(action ?? '')) {
-    if (!/^[\p{L}\p{N}_.-]{3,32}$/u.test(username)) return error('用户名限 3 至 32 个文字、数字、点、横线或下划线');
-    const source = await hash(request.headers.get('CF-Connecting-IP') ?? 'local');
-    const hits = await db.prepare(`INSERT INTO auth_attempts VALUES (?,1,unixepoch()+600)
-      ON CONFLICT(source) DO UPDATE SET count=IIF(expires<=unixepoch(),1,count+1),
-      expires=IIF(expires<=unixepoch(),unixepoch()+600,expires) RETURNING count`).bind(source).first<{ count: number }>();
-    if (!hits || hits.count > 30) return error('尝试过多，十分钟后再试。', 429);
+    if (!isValidAccount(username)) return error('请输入正确的邮箱地址或 3 至 32 位用户名。');
+    if (!await bumpRateLimit(30)) return error('尝试过多，十分钟后再试。', 429);
+
     if (action === 'recover' || action === 'reset') {
       if (!validSecret.test(recovery)) return denied();
       const recoveryHash = await hash(recovery);
@@ -82,19 +195,73 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
     }
     if (!validSecret.test(proof) || !validSecret.test(token)) return denied();
     const verifier = await hash(proof);
+
     if (action === 'register') {
+      const policy = await readPolicy();
+      if (!policy.registerEnabled) return error('当前已暂停新账号注册。');
+      if (!field('publicKey') || !wrapped || !field('recoveryBox') || !validSecret.test(recovery)) {
+        return error('请核对注册资料。');
+      }
+
       const invite = field('invite').trim();
-      if (invite.length < 16 || invite.length > 100 || !field('publicKey') || !wrapped ||
-          !field('recoveryBox') || !validSecret.test(recovery)) return error('请核对邀请码和注册资料。');
-      const user = await db.prepare(`INSERT OR IGNORE INTO auth_users
-        (id,username,admin,public_key,verifier,wrapped,recovery_hash,recovery_box,invite_hash)
-        SELECT ?,?,admin,?,?,?,?,?,hash FROM auth_invites
-        WHERE hash=? AND remaining>0 AND expires>unixepoch()
-        AND (SELECT value FROM auth_config WHERE name='register')=1 RETURNING id`)
-        .bind(crypto.randomUUID(), username, field('publicKey'), verifier, wrapped, await hash(recovery),
-          field('recoveryBox'), await hash(invite)).first();
-      if (!user) return error('用户名已使用、邀请码失效或已暂停注册。');
+      const emailCode = field('emailCode').trim();
+
+      // 邮箱验证开启时（默认），注册账号必须是有效邮箱并通过 6 位验证码校验
+      let consumedEmail: string | null = null;
+      if (policy.emailVerify) {
+        if (!isValidEmail(username)) return error('请使用有效的邮箱地址注册。');
+        if (!validOtp.test(emailCode)) return error('请输入 6 位邮箱验证码。');
+        const codeRow = await db
+          .prepare('SELECT code_hash AS codeHash,expires,attempts FROM auth_email_codes WHERE email=?')
+          .bind(username)
+          .first<{ codeHash: string; expires: number; attempts: number }>();
+        const now = Math.floor(Date.now() / 1000);
+        if (!codeRow || codeRow.expires <= now) {
+          return error('验证码无效或已过期，请重新获取。');
+        }
+        if (codeRow.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
+          return error('验证码错误次数过多，请重新获取验证码。', 429);
+        }
+        const expectedHash = await hash('otp:' + username + ':' + emailCode);
+        if (codeRow.codeHash !== expectedHash) {
+          await db.prepare('UPDATE auth_email_codes SET attempts=attempts+1 WHERE email=?').bind(username).run();
+          return error('验证码错误，请核对后重试。');
+        }
+        consumedEmail = username;
+      }
+
+      if (invite) {
+        if (invite.length < 16 || invite.length > 100) return error('请核对邀请码和注册资料。');
+        const user = await db.prepare(`INSERT OR IGNORE INTO auth_users
+          (id,username,admin,public_key,verifier,wrapped,recovery_hash,recovery_box,invite_hash)
+          SELECT ?,?,admin,?,?,?,?,?,hash FROM auth_invites
+          WHERE hash=? AND remaining>0 AND expires>unixepoch()
+          AND (SELECT value FROM auth_config WHERE name='register')=1 RETURNING id`)
+          .bind(crypto.randomUUID(), username, field('publicKey'), verifier, wrapped, await hash(recovery),
+            field('recoveryBox'), await hash(invite)).first();
+        if (!user) return error('该邮箱已注册、邀请码失效或已暂停注册。');
+      } else {
+        if (policy.inviteRequired) return error('当前需要邀请码才能注册。');
+        const user = await db.prepare(`INSERT OR IGNORE INTO auth_users
+          (id,username,admin,public_key,verifier,wrapped,recovery_hash,recovery_box,invite_hash)
+          SELECT ?,?,0,?,?,?,?,?,''
+          WHERE (SELECT value FROM auth_config WHERE name='register')=1
+          AND COALESCE((SELECT value FROM auth_config WHERE name='invite_required'),0)=0 RETURNING id`)
+          .bind(crypto.randomUUID(), username, field('publicKey'), verifier, wrapped, await hash(recovery),
+            field('recoveryBox')).first();
+        if (!user) {
+          const latest = await readPolicy();
+          if (!latest.registerEnabled) return error('当前已暂停新账号注册。');
+          if (latest.inviteRequired) return error('当前需要邀请码才能注册。');
+          return error(isValidEmail(username) ? '该邮箱已注册，请直接登录。' : '用户名已被使用，请换一个再试。');
+        }
+      }
+
+      if (consumedEmail) {
+        await db.prepare('DELETE FROM auth_email_codes WHERE email=?').bind(consumedEmail).run();
+      }
     }
+
     const [issued, user] = await db.batch([
       db.prepare(`INSERT OR IGNORE INTO auth_sessions(hash,id,user_id,device,expires)
         SELECT ?,?,id,?,unixepoch()+2592000 FROM auth_users WHERE username=? AND verifier=? RETURNING id`)
@@ -112,7 +279,7 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
   switch (action) {
     case 'delete': {
       if (username !== account.username || !validSecret.test(proof) || data.confirm !== true) {
-        return error('请输入当前用户名和密码，确认注销。');
+        return error('请输入当前账号和密码，确认注销。');
       }
       const removed = await db.prepare(`DELETE FROM auth_users WHERE id=? AND verifier=?
         AND EXISTS(SELECT 1 FROM auth_sessions WHERE id=? AND expires>unixepoch()) RETURNING id`)
@@ -132,8 +299,14 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
     case 'devices': {
       const devices = await db.prepare(`SELECT id,device,created,expires FROM auth_sessions
         WHERE user_id=? AND expires>unixepoch() ORDER BY created DESC`).bind(account.id).all();
-      const enabled = account.admin && await db.prepare("SELECT value FROM auth_config WHERE name='register'").first<{ value: number }>();
-      return response({ devices: devices.results, current: account.sessionId, enabled: Boolean(enabled && enabled.value) });
+      const policy = account.admin ? await readPolicy() : { registerEnabled: false, emailVerify: true, inviteRequired: false };
+      return response({
+        devices: devices.results,
+        current: account.sessionId,
+        enabled: policy.registerEnabled,
+        emailVerify: policy.emailVerify,
+        inviteRequired: policy.inviteRequired,
+      });
     }
     case 'revoke':
       await db.prepare('DELETE FROM auth_sessions WHERE user_id=? AND id=?')
@@ -159,10 +332,22 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
         .bind(await hash(invite), uses, days * 86400).run();
       return response({ invite });
     }
-    case 'registration':
+    case 'registration': {
       if (!account.admin) return error('仅管理员可修改。', 403);
-      await db.prepare("UPDATE auth_config SET value=? WHERE name='register'").bind(data.enabled === true ? 1 : 0).run();
+      const statements: D1PreparedStatement[] = [];
+      if (typeof data.enabled === 'boolean') {
+        statements.push(db.prepare("INSERT INTO auth_config(name,value) VALUES('register',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value").bind(data.enabled ? 1 : 0));
+      }
+      if (typeof data.emailVerify === 'boolean') {
+        statements.push(db.prepare("INSERT INTO auth_config(name,value) VALUES('email_verify',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value").bind(data.emailVerify ? 1 : 0));
+      }
+      if (typeof data.inviteRequired === 'boolean') {
+        statements.push(db.prepare("INSERT INTO auth_config(name,value) VALUES('invite_required',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value").bind(data.inviteRequired ? 1 : 0));
+      }
+      if (!statements.length) return error('请指定需要修改的注册设置。');
+      await db.batch(statements);
       break;
+    }
     default: return error('未知操作', 404);
   }
   return response({ ok: true });

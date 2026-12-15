@@ -10,6 +10,11 @@ import { createStepper } from '../ui/primitives/Stepper';
 import { onDataChanged } from '../db/databaseEvents';
 import { setOccurrenceAction } from '../db/local';
 import { findLogForOccurrence, toLocalDate } from '../domain/medicationSchedule';
+import { navigate } from '../router';
+import {
+  createSettingsNavGroup,
+  createSettingsNavRow,
+} from '../pages/settings/components/subpagePrimitives';
 import {
   cardSchema,
   careReport,
@@ -26,8 +31,8 @@ import {
   type Session,
 } from './familyData';
 
-const paragraph = (text: string) => el('p', { text });
-const heading = (text: string) => el('h3', { text });
+const paragraph = (text: string) => el('p', { class: 'cloud-hint-text', text });
+const heading = (text: string) => el('h3', { class: 'cloud-sheet-group-title', text });
 const target = (m: Member) => ({ family: m.family, recipient: m.uid });
 const key = (me: Session) => 'medbox.family.' + me.id;
 const identity = (peer: Member) => peer.scope;
@@ -79,32 +84,48 @@ function action(
 }
 
 function panel() {
-  const body = el('div');
-  body.style.cssText = 'display:grid;gap:12px;min-width:0;overflow-wrap:anywhere';
-  return body;
+  return el('div', { class: 'cloud-sheet-body' });
 }
 
 function sheet(label: string) {
   const body = panel();
   const handle = openBottomSheet({ label, content: body });
-  body.append(heading(label), action('关闭', handle.close, 'text'));
+  body.append(
+    el('div', { class: 'cloud-sheet-head' }, [
+      el('h2', { class: 'cloud-sheet-title', text: label }),
+      createButton({ label: '关闭', variant: 'text', onClick: () => handle.close() }),
+    ]),
+  );
   return { body, close: handle.close };
 }
 
+function makeSwitchRow(label: string, checked: boolean, desc?: string) {
+  const box = el('input', { type: 'checkbox', role: 'switch', checked }) as HTMLInputElement;
+  const row = el('label', { class: 'cloud-sheet-row' }, [
+    el('span', { class: 'cloud-sheet-row-copy' }, [
+      el('span', { class: 'cloud-sheet-row-title', text: label }),
+      ...(desc ? [el('span', { class: 'cloud-sheet-row-sub', text: desc })] : []),
+    ]),
+    box,
+  ]);
+  return { row, box };
+}
+
 function option(host: HTMLElement, label: string, checked: boolean) {
-  const box = el('input', { type: 'checkbox', checked });
-  host.append(el('label', {}, [box, ' ' + label]));
+  const box = el('input', { type: 'checkbox', checked }) as HTMLInputElement;
+  host.append(el('label', { class: 'cloud-checkbox-row' }, [box, el('span', { text: label })]));
   return box;
 }
 
-function preferences(me: Session) {
+function preferences(me: Session, onSaved?: () => void) {
   const { body, close } = sheet('关怀通知');
   const config = settings(me);
-  const alerts = option(body, '接收家庭消息提示', config.alerts);
+
+  const alertsRow = makeSwitchRow('接收家庭消息提示', config.alerts, '关闭后不再提醒家人发来的消息');
   const from = createTimeControl({ value: config.from, ariaLabel: '免打扰开始' });
   const to = createTimeControl({ value: config.to, ariaLabel: '免打扰结束' });
-  body.append('免打扰开始', from.root, '免打扰结束', to.root, heading('本机向已授权家人发送'));
-  const late = option(body, '超时未确认', config.late);
+
+  const lateRow = makeSwitchRow('超时未确认提醒', config.late);
   const delay = createStepper({
     value: config.delay,
     min: 5,
@@ -113,35 +134,64 @@ function preferences(me: Session) {
     unit: '分钟',
     ariaLabel: '超时多久提醒',
   });
-  body.append(delay.root);
-  const low = option(body, '库存不足', config.low);
-  const expiry = option(body, '30 天内到期或已过期', config.expiry);
-  const taken = option(body, '已服用', config.taken);
-  const daily = option(body, '每天汇总昨日打卡', config.daily);
-  const weekly = option(body, '每周一汇总过去七天打卡', config.weekly);
+  const lowRow = makeSwitchRow('库存不足提醒', config.low);
+  const expiryRow = makeSwitchRow('30 天内到期或已过期提醒', config.expiry);
+  const takenRow = makeSwitchRow('已服用通知', config.taken);
+  const dailyRow = makeSwitchRow('每天汇总昨日打卡', config.daily);
+  const weeklyRow = makeSwitchRow('每周一汇总过去七天打卡', config.weekly);
+
   body.append(
+    el('div', { class: 'cloud-sheet-card' }, [alertsRow.row]),
+    el('div', { class: 'cloud-card' }, [
+      el('div', { class: 'cloud-field' }, [
+        el('span', { class: 'cloud-field-label', text: '免打扰开始' }),
+        from.root,
+      ]),
+      el('div', { class: 'cloud-field' }, [
+        el('span', { class: 'cloud-field-label', text: '免打扰结束' }),
+        to.root,
+      ]),
+    ]),
+    heading('本机向已授权家人发送'),
+    el('div', { class: 'cloud-sheet-card' }, [
+      lateRow.row,
+      lowRow.row,
+      expiryRow.row,
+      takenRow.row,
+      dailyRow.row,
+      weeklyRow.row,
+    ]),
+    el('div', { class: 'cloud-card' }, [
+      el('div', { class: 'cloud-field' }, [
+        el('span', { class: 'cloud-field-label', text: '超时多久后提醒家人' }),
+        delay.root,
+      ]),
+    ]),
     action(
-      '保存',
+      '保存设置',
       () => {
         const minutes = Number(delay.input.value);
-        if (!Number.isInteger(minutes) || minutes < 5 || minutes > 240)
+        if (!Number.isInteger(minutes) || minutes < 5 || minutes > 240) {
           throw new Error('请输入 5 到 240 分钟');
+        }
         localStorage.setItem(
           key(me) + '.settings',
           JSON.stringify({
-            alerts: alerts.checked,
+            alerts: alertsRow.box.checked,
             from: from.input.value,
             to: to.input.value,
-            low: low.checked,
-            expiry: expiry.checked,
-            late: late.checked,
-            taken: taken.checked,
-            daily: daily.checked,
-            weekly: weekly.checked,
+            low: lowRow.box.checked,
+            expiry: expiryRow.box.checked,
+            late: lateRow.box.checked,
+            taken: takenRow.box.checked,
+            daily: dailyRow.box.checked,
+            weekly: weeklyRow.box.checked,
             delay: minutes,
           }),
         );
         close();
+        toast('关怀通知设置已保存');
+        onSaved?.();
       },
       'primary',
     ),
@@ -158,26 +208,35 @@ async function invite(me: Session, family: string) {
   const qr = await import('qrcode');
   const { body } = sheet('邀请家人');
   const image = el('img', { src: await qr.toDataURL('xyh-register:' + invite), alt: '家庭邀请码' });
-  image.style.maxWidth = '100%';
   body.append(
-    image,
-    paragraph(invite),
-    paragraph('7 天内可注册或加入一次。重新生成会使上一张邀请失效。'),
-    action('复制邀请码', async () => {
-      await navigator.clipboard.writeText(invite);
-      toast('已复制');
-    }),
+    el('div', { class: 'cloud-qr-box' }, [image]),
+    el('div', { class: 'cloud-recovery-card' }, [
+      el('div', { class: 'cloud-recovery-code', text: invite }),
+      action('复制家庭邀请码', async () => {
+        await navigator.clipboard.writeText(invite);
+        toast('已复制家庭邀请码');
+      }),
+    ]),
+    paragraph('家人登录后，可在「家庭成员与药箱 → 加入家庭」扫码或粘贴此码加入。7 天内有效，重新生成会替换上一张邀请。'),
   );
 }
 
 async function scan(input: HTMLInputElement) {
   const { startScan } = await import('../features/scanner');
-  const container = el('div', { id: 'family-scan-' + crypto.randomUUID() });
+  const container = el('div', { id: 'family-scan-' + crypto.randomUUID(), class: 'lan-sync-reader' });
   let camera: Awaited<ReturnType<typeof startScan>> | undefined;
   let closed = false;
   const handle = openBottomSheet({
     label: '扫描家庭邀请',
-    content: [container, action('取消', () => handle.close())],
+    content: [
+      el('div', { class: 'cloud-sheet-body' }, [
+        el('div', { class: 'cloud-sheet-head' }, [
+          el('h2', { class: 'cloud-sheet-title', text: '扫描家庭邀请' }),
+          createButton({ label: '取消', variant: 'text', onClick: () => handle.close() }),
+        ]),
+        container,
+      ]),
+    ],
     onClose: () => {
       closed = true;
       void camera?.stop();
@@ -278,7 +337,7 @@ async function choose(me: Session, peer: Member) {
     id: m.id,
     box: option(body, m.name, saved?.ids.includes(m.id) ?? false),
   }));
-  if (!meds.length) body.append('本机暂无药品');
+  if (!meds.length) body.append(el('div', { class: 'cloud-empty-state', text: '本机暂无药品' }));
   const history = option(
     body,
     '允许查看所选药品过去 7 天的打卡记录，包括已开启的日报或周报',
@@ -318,7 +377,7 @@ function view(me: Session, initial: Member, members: Member[]) {
     const peer = peers.find((m) => m.scope === selection.input.value);
     const mine = members.find((m) => m.family === peer?.family && m.uid === me.id);
     if (!peer || !mine) return;
-    host.replaceChildren('正在读取 ' + peer.username + ' 的药箱…');
+    host.replaceChildren(el('div', { class: 'cloud-empty-state', text: '正在读取 ' + peer.username + ' 的药箱…' }));
     try {
       const { post } = await familyRequest<{ post: Post | null }>(me, 'view', target(peer));
       const data = post && cardSchema.parse(await decode(me, peer, post));
@@ -327,21 +386,23 @@ function view(me: Session, initial: Member, members: Member[]) {
       if (data?.meds.length && post) {
         host.append(paragraph('更新于 ' + new Date(post.created * 1000).toLocaleString()));
         renderSharedTabs(host, me, peer, mine, data);
-      } else host.append('对方暂未分享药品');
+      } else host.append(el('div', { class: 'cloud-empty-state', text: '对方暂未分享药品' }));
       if (mine.rights & 1)
         host.append(
           action('提醒 ' + peer.username + ' 查看用药安排', async () => {
             await send(me, peer, 'nudge', { text: '请查看今天的用药安排' });
             toast('已发送');
-          }),
+          }, 'primary'),
         );
     } catch {
       if (turn !== request) return;
-      host.replaceChildren('暂时无法读取，请检查网络或联系对方重新分享。');
+      host.replaceChildren(el('div', { class: 'cloud-empty-state', text: '暂时无法读取，请检查网络或联系对方重新分享。' }));
     }
     host.append(
-      action('选择我分享给 ' + peer.username + ' 的药品', () => choose(me, peer)),
-      action('刷新药箱', load, 'text'),
+      el('div', { class: 'cloud-action-row' }, [
+        action('分享给 ' + peer.username, () => choose(me, peer)),
+        action('刷新药箱', load),
+      ]),
     );
   }
   selection.input.addEventListener('change', () => void load());
@@ -360,47 +421,54 @@ function renderSharedTabs(host: HTMLElement, me: Session, peer: Member, mine: Me
     content.replaceChildren();
     if (tab === '历史') {
       if (!data.meds.some((med) => med.history)) {
-        content.append('对方未授权查看历史记录');
+        content.append(el('div', { class: 'cloud-empty-state', text: '对方未授权查看历史记录' }));
         return;
       }
       const logs = data.meds
         .flatMap((med) => (med.history ?? []).map((log) => ({ ...log, name: med.name })))
         .sort((a, b) => b.due - a.due);
-      content.append('截至 ' + data.day + ' 前 7 天');
-      if (!logs.length) content.append('暂无打卡记录');
+      content.append(paragraph('截至 ' + data.day + ' 前 7 天'));
+      if (!logs.length) content.append(el('div', { class: 'cloud-empty-state', text: '暂无打卡记录' }));
       for (const log of logs)
         content.append(
-          paragraph(new Date(log.due).toLocaleString() + ' · ' + log.name + ' · ' + state(log.state)),
+          el('div', { class: 'cloud-msg-card' }, [
+            el('div', { class: 'cloud-msg-head' }, [
+              el('span', { class: 'cloud-msg-sender', text: log.name }),
+              el('span', { class: 'cloud-pill tone-muted', text: state(log.state) }),
+            ]),
+            el('span', { class: 'cloud-msg-time', text: new Date(log.due).toLocaleString() }),
+          ]),
         );
       return;
     }
     if (tab === '药品' || tab === '库存') {
+      const card = el('div', { class: 'cloud-sheet-card' });
       for (const med of data.meds) {
-        content.append(heading(med.name));
-        if (tab === '库存')
-          content.append(
-            [
+        const sub = tab === '库存'
+          ? [
               med.stock ? '剩余 ' + med.stock : '未记录库存',
               med.low ? '库存不足' : '',
               med.expiry ? '有效期 ' + med.expiry : '',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          );
-        else
-          content.append(
-            [med.dose, med.items.map((i) => i.time).join('、')].filter(Boolean).join(' · ') ||
-              '未设置剂量和时段',
-          );
+            ].filter(Boolean).join(' · ')
+          : [med.dose, med.items.map((i) => i.time).join('、')].filter(Boolean).join(' · ') || '未设置剂量和时段';
+        card.append(
+          el('div', { class: 'cloud-sheet-row' }, [
+            el('span', { class: 'cloud-sheet-row-copy' }, [
+              el('span', { class: 'cloud-sheet-row-title', text: med.name }),
+              el('span', { class: 'cloud-sheet-row-sub', text: sub }),
+            ]),
+          ]),
+        );
       }
+      content.append(card);
       return;
     }
     if (data.day !== toLocalDate(new Date())) {
-      content.append('对方最后同步于 ' + data.day + '，尚未收到今天的安排');
+      content.append(el('div', { class: 'cloud-empty-state', text: '对方最后同步于 ' + data.day + '，尚未收到今天的安排' }));
       return;
     }
     if (!items.length) {
-      content.append('今天没有已分享的用药安排');
+      content.append(el('div', { class: 'cloud-empty-state', text: '今天没有已分享的用药安排' }));
       return;
     }
     if (tab === '分药') {
@@ -408,18 +476,34 @@ function renderSharedTabs(host: HTMLElement, me: Session, peer: Member, mine: Me
         const group = items.filter((item) => item.slot === slot);
         if (!group.length) continue;
         content.append(heading(slot ? SLOT_LABEL[slot] : '其他时段'));
-        for (const item of group)
-          content.append(paragraph([item.time, item.name, item.dose].filter(Boolean).join(' · ')));
+        const card = el('div', { class: 'cloud-sheet-card' });
+        for (const item of group) {
+          card.append(
+            el('div', { class: 'cloud-sheet-row' }, [
+              el('span', { class: 'cloud-sheet-row-copy' }, [
+                el('span', { class: 'cloud-sheet-row-title', text: item.name }),
+                el('span', { class: 'cloud-sheet-row-sub', text: [item.time, item.dose].filter(Boolean).join(' · ') }),
+              ]),
+            ]),
+          );
+        }
+        content.append(card);
       }
       return;
     }
     for (const item of items) {
-      content.append(
-        heading(item.time + ' · ' + item.name),
-        [item.dose, state(item.state)].filter(Boolean).join(' · '),
-      );
-      if (item.state === 'pending' && mine.rights & 2)
-        content.append(
+      const card = el('div', { class: 'cloud-msg-card' }, [
+        el('div', { class: 'cloud-msg-head' }, [
+          el('span', { class: 'cloud-msg-sender', text: item.time + ' · ' + item.name }),
+          el('span', {
+            class: item.state === 'taken' ? 'cloud-pill tone-ok' : 'cloud-pill tone-muted',
+            text: state(item.state),
+          }),
+        ]),
+        ...(item.dose ? [el('span', { class: 'cloud-msg-time', text: item.dose })] : []),
+      ]);
+      if (item.state === 'pending' && mine.rights & 2) {
+        card.append(
           action('代打卡，发送给本人确认', async () => {
             await send(me, peer, 'taken', {
               text: item.name + ' ' + item.time + ' 已服用，请核实',
@@ -428,6 +512,8 @@ function renderSharedTabs(host: HTMLElement, me: Session, peer: Member, mine: Me
             toast('已请本人确认');
           }),
         );
+      }
+      content.append(card);
     }
   };
   const tabs = createSegmentedControl(
@@ -442,17 +528,28 @@ function renderSharedTabs(host: HTMLElement, me: Session, peer: Member, mine: Me
   render('今日');
 }
 
-async function inbox(me: Session, members: Member[]) {
-  const { posts } = await familyRequest<{ posts: Post[] }>(me, 'inbox');
+async function inbox(me: Session, members?: Member[]) {
+  const [resolvedMembers, { posts }] = await Promise.all([
+    members ? Promise.resolve(members) : people(me),
+    familyRequest<{ posts: Post[] }>(me, 'inbox'),
+  ]);
   const { body } = sheet('家庭消息');
-  if (!posts.length) body.append('暂无消息');
+  if (!posts.length) {
+    body.append(el('div', { class: 'cloud-empty-state', text: '暂无家庭消息' }));
+    return;
+  }
   for (const post of posts) {
-    const peer = members.find((m) => m.family === post.family && m.uid === post.sender);
+    const peer = resolvedMembers.find((m) => m.family === post.family && m.uid === post.sender);
     if (!peer) continue;
-    body.append(heading(peer.username + ' · ' + peer.name), new Date(post.created * 1000).toLocaleString());
+    const card = el('div', { class: 'cloud-msg-card' }, [
+      el('div', { class: 'cloud-msg-head' }, [
+        el('span', { class: 'cloud-msg-sender', text: peer.username + ' · ' + peer.name }),
+        el('span', { class: 'cloud-msg-time', text: new Date(post.created * 1000).toLocaleString() }),
+      ]),
+    ]);
     try {
       const message = messageSchema.parse(await decode(me, peer, post));
-      body.append(paragraph(message.text));
+      card.append(el('p', { class: 'cloud-msg-text', text: message.text }));
       if (post.kind === 'taken' && message.occurrence && peer.rights & 2) {
         const { meds, occurrences, logs } = await currentDay();
         const item = occurrences.find((o) => o.id === message.occurrence);
@@ -463,102 +560,33 @@ async function inbox(me: Session, members: Member[]) {
           !findLogForOccurrence(item, logs) &&
           shares(me)[identity(peer)]?.ids.includes(item.medId)
         ) {
-          body.append(
-            action('确认本人已服 ' + med.name + ' ' + item.timeLocal, async () => {
-              const fresh = await currentDay();
-              if (findLogForOccurrence(item, fresh.logs)) throw new Error('该记录已处理');
-              await setOccurrenceAction(item, 'taken');
-              toast('已打卡');
-            }),
+          card.append(
+            action(
+              '确认本人已服 ' + med.name + ' ' + item.timeLocal,
+              async () => {
+                const fresh = await currentDay();
+                if (findLogForOccurrence(item, fresh.logs)) throw new Error('该记录已处理');
+                await setOccurrenceAction(item, 'taken');
+                toast('已打卡');
+              },
+              'primary',
+            ),
           );
         }
       }
-      if (post.kind !== 'reply')
-        body.append(
+      if (post.kind !== 'reply') {
+        card.append(
           action('回复收到', async () => {
             await send(me, peer, 'reply', { text: '收到' });
             toast('已回复');
           }),
         );
+      }
     } catch {
-      body.append('消息无法解密或已过期');
+      card.append(paragraph('消息无法解密或已过期'));
     }
+    body.append(card);
   }
-}
-
-export async function renderFamilyPanel(host: HTMLElement) {
-  const me = await getSession();
-  if (!me) {
-    host.replaceChildren(paragraph('登录后可邀请家人'));
-    return;
-  }
-  const members = await people(me);
-  const body = panel();
-  const refresh = () => renderFamilyPanel(host);
-  body.append(
-    action('消息中心', () => inbox(me, members)),
-    action('关怀通知设置', () => preferences(me)),
-  );
-  for (const mine of members.filter((m) => m.uid === me.id)) {
-    body.append(heading(mine.name));
-    for (const peer of members.filter((m) => m.family === mine.family && m.uid !== me.id)) {
-      body.append(action(peer.username + ' 的药箱', () => view(me, peer, members)));
-      if (mine.owner === me.id)
-        body.append(
-          action(
-            '管理 ' + peer.username + ' 的权限',
-            () => {
-              const { body, close } = sheet('成员权限');
-              const nudge = option(body, '发送提醒', Boolean(peer.rights & 1));
-              const take = option(body, '发起代打卡', Boolean(peer.rights & 2));
-              const invite = option(body, '邀请新成员', Boolean(peer.rights & 4));
-              body.append(
-                action(
-                  '保存',
-                  async () => {
-                    const rights =
-                      Number(nudge.checked) + 2 * Number(take.checked) + 4 * Number(invite.checked);
-                    await familyRequest(me, 'grant', { ...target(peer), rights });
-                    close();
-                    await refresh();
-                  },
-                  'primary',
-                ),
-                action(
-                  '移除 ' + peer.username,
-                  () => confirmRemoval(me, peer, false, refresh, close),
-                  'danger',
-                ),
-              );
-            },
-            'text',
-          ),
-        );
-    }
-    if (mine.rights & 4) body.append(action('生成邀请，替换上次邀请码', () => invite(me, mine.family)));
-    const owner = mine.owner === me.id;
-    body.append(
-      action(owner ? '解散家庭' : '退出家庭', () => confirmRemoval(me, mine, owner, refresh), 'text'),
-    );
-  }
-  const name = el('input', { placeholder: '家庭名称', maxLength: 24, 'aria-label': '家庭名称' });
-  const code = el('input', { placeholder: '家庭邀请码', maxLength: 100, 'aria-label': '家庭邀请码' });
-  body.append(
-    heading('加入家庭'),
-    code,
-    action('扫码填写', () => scan(code)),
-    action('加入', async () => {
-      await joinInvitedFamily(code.value);
-      await refresh();
-    }),
-    heading('创建家庭'),
-    name,
-    action('创建', async () => {
-      await familyRequest(me, 'create', { name: name.value });
-      await refresh();
-    }),
-  );
-  host.replaceChildren(body);
 }
 
 function confirmRemoval(
@@ -570,13 +598,14 @@ function confirmRemoval(
 ) {
   const { body, close } = sheet(owner ? '确认解散 ' + peer.name : '确认移除 ' + peer.username);
   body.append(
-    '相关家庭消息和分享将被删除。',
+    paragraph('相关家庭消息和药箱分享将被一并删除，此操作无法撤销。'),
     action(
       '确认删除',
       async () => {
         await familyRequest(me, owner ? 'dissolve' : 'remove', target(peer));
         close();
         done?.();
+        toast(owner ? '家庭已解散' : '已移除成员');
         await refresh();
       },
       'danger',
@@ -584,12 +613,314 @@ function confirmRemoval(
   );
 }
 
+function openCreateFamilySheet(me: Session, onUpdated: () => Promise<void>) {
+  const { body, close } = sheet('创建家庭');
+  const nameInput = el('input', {
+    class: 'cloud-input',
+    placeholder: '例如：爸妈家、我的小家（1～24 字）',
+    maxLength: 24,
+    'aria-label': '家庭名称',
+  }) as HTMLInputElement;
+  body.append(
+    el('div', { class: 'cloud-field' }, [
+      el('label', { class: 'cloud-field-label', text: '家庭名称' }),
+      nameInput,
+    ]),
+    paragraph('创建后可生成家庭邀请码，邀请家人加入并按需互相查看药箱。'),
+    action(
+      '创建',
+      async () => {
+        const trimmed = nameInput.value.trim();
+        if (!trimmed) throw new Error('请输入家庭名称');
+        await familyRequest(me, 'create', { name: trimmed });
+        close();
+        toast('家庭已创建');
+        await onUpdated();
+      },
+      'primary',
+    ),
+  );
+}
+
+function openJoinFamilySheet(me: Session, onUpdated: () => Promise<void>) {
+  const { body, close } = sheet('加入家庭');
+  const codeInput = el('input', {
+    class: 'cloud-input',
+    placeholder: '粘贴家人发来的家庭邀请码',
+    maxLength: 100,
+    'aria-label': '家庭邀请码',
+  }) as HTMLInputElement;
+  body.append(
+    el('div', { class: 'cloud-field' }, [
+      el('label', { class: 'cloud-field-label', text: '家庭邀请码' }),
+      codeInput,
+    ]),
+    paragraph('家庭邀请码由家庭成员在「邀请家人」中生成，7 天内有效。'),
+    action('扫码填写', () => scan(codeInput)),
+    action(
+      '加入',
+      async () => {
+        if (!codeInput.value.trim()) throw new Error('请输入或扫描家庭邀请码');
+        await familyRequest(me, 'join', { code: codeInput.value.trim().replace(/^xyh-register:/, '') });
+        close();
+        toast('已加入家庭');
+        await onUpdated();
+      },
+      'primary',
+    ),
+  );
+}
+
+function openManageFamiliesSheet(me: Session, onSummaryChange?: (members: Member[]) => void) {
+  const { body } = sheet('家庭成员与药箱');
+  const listHost = el('div', { class: 'cloud-stack' }, [
+    el('div', { class: 'cloud-empty-state', text: '正在加载家庭信息…' }),
+  ]);
+
+  const reload = async () => {
+    try {
+      const members = await people(me);
+      onSummaryChange?.(members);
+      listHost.replaceChildren();
+      const myFamilies = members.filter((m) => m.uid === me.id);
+      if (!myFamilies.length) {
+        listHost.append(
+          el('div', {
+            class: 'cloud-empty-state',
+            text: '还没有加入家庭。点下方按钮创建新家庭，或用家人的家庭邀请码加入。',
+          }),
+        );
+      }
+      for (const mine of myFamilies) {
+        const isOwner = mine.owner === me.id;
+        const peers = members.filter((m) => m.family === mine.family && m.uid !== me.id);
+        const card = el('div', { class: 'cloud-family-card' }, [
+          el('div', { class: 'cloud-family-card-head' }, [
+            el('span', { class: 'cloud-family-card-name', text: mine.name }),
+            el('span', { class: isOwner ? 'cloud-pill tone-ok' : 'cloud-pill tone-muted', text: isOwner ? '创建者' : '成员' }),
+          ]),
+        ]);
+
+        if (!peers.length) {
+          card.append(paragraph('还没有其他成员，可点下方「邀请家人」生成家庭邀请码。'));
+        }
+        for (const peer of peers) {
+          const openBtn = action(peer.username + ' 的药箱', () => view(me, peer, members));
+          openBtn.classList.add('cloud-family-member-main');
+          const rowNodes: HTMLElement[] = [openBtn];
+          if (isOwner) {
+            rowNodes.push(
+              action(
+                '权限',
+                () => {
+                  const { body: permBody, close: closePerm } = sheet('管理 ' + peer.username + ' 的权限');
+                  const nudge = makeSwitchRow('发送用药提醒', Boolean(peer.rights & 1));
+                  const take = makeSwitchRow('发起代打卡（需本人确认）', Boolean(peer.rights & 2));
+                  const inv = makeSwitchRow('邀请新成员', Boolean(peer.rights & 4));
+                  permBody.append(
+                    el('div', { class: 'cloud-sheet-card' }, [nudge.row, take.row, inv.row]),
+                    action(
+                      '保存权限',
+                      async () => {
+                        const rights =
+                          Number(nudge.box.checked) + 2 * Number(take.box.checked) + 4 * Number(inv.box.checked);
+                        await familyRequest(me, 'grant', { ...target(peer), rights });
+                        closePerm();
+                        toast('成员权限已更新');
+                        await reload();
+                      },
+                      'primary',
+                    ),
+                    action(
+                      '移除 ' + peer.username,
+                      () => confirmRemoval(me, peer, false, reload, closePerm),
+                      'danger',
+                    ),
+                  );
+                },
+                'text',
+              ),
+            );
+          }
+          card.append(el('div', { class: 'cloud-family-member-row' }, rowNodes));
+        }
+
+        const footerButtons: HTMLElement[] = [];
+        if (mine.rights & 4) {
+          footerButtons.push(action('邀请家人', () => invite(me, mine.family), 'secondary'));
+        }
+        footerButtons.push(
+          action(isOwner ? '解散家庭' : '退出家庭', () => confirmRemoval(me, mine, isOwner, reload), 'text'),
+        );
+        card.append(el('div', { class: 'cloud-action-row' }, footerButtons));
+        listHost.append(card);
+      }
+    } catch (error) {
+      listHost.replaceChildren(
+        el('div', {
+          class: 'cloud-empty-state',
+          text: error instanceof Error ? error.message : '家庭信息暂时无法加载，请联网重试。',
+        }),
+      );
+    }
+  };
+
+  body.append(
+    listHost,
+    el('div', { class: 'cloud-action-row' }, [
+      action('创建家庭', () => openCreateFamilySheet(me, reload), 'primary'),
+      action('加入家庭', () => openJoinFamilySheet(me, reload), 'secondary'),
+    ]),
+  );
+
+  void reload();
+}
+
+export function createCloudFamilySection(me: Session, signal?: AbortSignal): HTMLElement {
+  const membersRow = createSettingsNavRow({
+    title: '家庭成员与药箱',
+    iconName: 'user',
+    chip: { text: '加载中', tone: 'muted' },
+    testId: 'cloud-row-family-members',
+    onClick: () => openManageFamiliesSheet(me, updateSummary),
+  });
+
+  const inboxRow = createSettingsNavRow({
+    title: '家庭消息',
+    iconName: 'bell',
+    chip: { text: '查看', tone: 'muted' },
+    testId: 'cloud-row-family-inbox',
+    onClick: () => void inbox(me).catch(err => toast(err instanceof Error ? err.message : '无法加载消息')),
+  });
+
+  const computeCareChip = () => (settings(me).alerts
+    ? { text: '已开启', tone: 'ok' as const }
+    : { text: '已关闭', tone: 'muted' as const });
+
+  const careRow = createSettingsNavRow({
+    title: '关怀通知',
+    iconName: 'bell-ring',
+    chip: computeCareChip(),
+    testId: 'cloud-row-family-care',
+    onClick: () => preferences(me, () => careRow.setStatus(computeCareChip())),
+  });
+
+  function updateSummary(members: Member[]) {
+    if (signal?.aborted) return;
+    const familiesCount = members.filter((m) => m.uid === me.id).length;
+    const peersCount = members.filter((m) => m.uid !== me.id).length;
+    if (!familiesCount) {
+      membersRow.setStatus({ text: '未加入', tone: 'muted' });
+    } else if (peersCount > 0) {
+      membersRow.setStatus({ text: `${familiesCount} 个家庭 · ${peersCount} 位成员`, tone: 'ok' });
+    } else {
+      membersRow.setStatus({ text: `${familiesCount} 个家庭`, tone: 'info' });
+    }
+  }
+
+  void people(me)
+    .then(updateSummary)
+    .catch(() => {
+      if (!signal?.aborted) membersRow.setStatus({ text: '离线', tone: 'muted' });
+    });
+
+  return createSettingsNavGroup('家庭与成员', 'home', [
+    membersRow.element,
+    inboxRow.element,
+    careRow.element,
+  ]);
+}
+
+/** 兼容导出：直接渲染家庭导航组 */
+export async function renderFamilyPanel(host: HTMLElement) {
+  const me = await getSession();
+  if (!me) {
+    host.replaceChildren(paragraph('登录后可创建家庭并邀请家人'));
+    return;
+  }
+  host.replaceChildren(createCloudFamilySection(me));
+}
+
 export function openFamilySwitcher() {
   const { body, close } = sheet('家庭药箱');
-  body.append(action('我的药箱', close));
-  const host = panel();
+  const host = el('div', { class: 'cloud-stack' }, [
+    el('div', { class: 'cloud-empty-state', text: '正在加载家庭药箱…' }),
+  ]);
   body.append(host);
-  void renderFamilyPanel(host).catch(() => host.replaceChildren('家庭信息暂时无法加载，请联网重试'));
+
+  void (async () => {
+    const me = await getSession();
+    if (!me) {
+      host.replaceChildren(
+        el('div', { class: 'cloud-empty-state', text: '登录后可创建家庭、查看家人分享的药箱和关怀提醒。' }),
+        createButton({
+          label: '前往账号与云端同步',
+          variant: 'primary',
+          onClick: () => {
+            close();
+            navigate('/settings/cloud');
+          },
+        }),
+      );
+      return;
+    }
+    try {
+      const members = await people(me);
+      const myFamilies = members.filter((m) => m.uid === me.id);
+      const nodes: HTMLElement[] = [
+        createButton({ label: '我的药箱（当前）', variant: 'primary', onClick: () => close() }),
+      ];
+
+      let peerTotal = 0;
+      for (const mine of myFamilies) {
+        const peers = members.filter((m) => m.family === mine.family && m.uid !== me.id);
+        if (!peers.length) continue;
+        peerTotal += peers.length;
+        const card = el('div', { class: 'cloud-family-card' }, [
+          el('div', { class: 'cloud-family-card-head' }, [
+            el('span', { class: 'cloud-family-card-name', text: mine.name }),
+          ]),
+        ]);
+        for (const peer of peers) {
+          card.append(
+            action(peer.username + ' 的药箱', () => view(me, peer, members), 'secondary'),
+          );
+        }
+        nodes.push(card);
+      }
+
+      if (!peerTotal) {
+        nodes.push(
+          el('div', {
+            class: 'cloud-empty-state',
+            text: myFamilies.length
+              ? '家庭里还没有其他成员，点下方「管理家庭与邀请」生成家庭邀请码。'
+              : '还没有加入家庭，点下方「管理家庭与邀请」创建或加入家庭。',
+          }),
+        );
+      }
+
+      nodes.push(
+        el('div', { class: 'cloud-action-row' }, [
+          action('家庭消息', () => inbox(me, members), 'secondary'),
+          action('管理家庭与邀请', () => openManageFamiliesSheet(me), 'secondary'),
+        ]),
+      );
+      host.replaceChildren(...nodes);
+    } catch {
+      host.replaceChildren(
+        el('div', { class: 'cloud-empty-state', text: '家庭信息暂时无法加载，请联网重试。' }),
+        createButton({
+          label: '管理家庭与账号',
+          variant: 'secondary',
+          onClick: () => {
+            close();
+            navigate('/settings/cloud');
+          },
+        }),
+      );
+    }
+  })();
 }
 
 async function updateFamily() {
