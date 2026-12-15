@@ -885,7 +885,8 @@ describe('Android-only distribution contract', () => {
     expect(packageJson.scripts['worker:dev']).toBeUndefined();
     expect(packageJson.scripts['worker:deploy']).toBeUndefined();
     expect(packageJson.devDependencies['vite-plugin-pwa']).toBeUndefined();
-    expect(packageJson.devDependencies['@cloudflare/workers-types']).toBeUndefined();
+    expect(packageJson.devDependencies['@cloudflare/workers-types']).toBeTruthy();
+    expect(packageJson.dependencies['@cloudflare/workers-types']).toBeUndefined();
     expect(packageJson.devDependencies.wrangler).toBeUndefined();
     expect(existsSync(join(root, 'scripts', 'package-dist.mjs'))).toBe(false);
     expect(existsSync(join(root, 'scripts', 'deploy-pages.cmd'))).toBe(false);
