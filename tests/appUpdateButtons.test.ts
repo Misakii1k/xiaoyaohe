@@ -27,11 +27,11 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('若更新的内容通过增量更新无法落实 (updateType === full)，只提供全量更新按钮', () => {
     const fullOnlyUpdate: AvailableUpdate = {
-      version: '1.4.2',
-      versionCode: 110,
+      version: '1.4.3',
+      versionCode: 111,
       source: 'cloud',
       updateType: 'full',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3',
       minNativeVersionCode: 58,
       releaseNotes: '包含全屏滑动解锁原生组件升级',
       discoveredAt: Date.now(),
@@ -48,8 +48,8 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('重连时保留进度并锁定操作，下载失败后可再试', async () => {
     saveAvailableUpdate({
-      version: '1.4.2', versionCode: 110, source: 'cloud', updateType: 'full',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2',
+      version: '1.4.3', versionCode: 111, source: 'cloud', updateType: 'full',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3',
       discoveredAt: Date.now(),
     });
     const download = vi.spyOn(transport, 'downloadUpdate').mockImplementation(async (_, progress) => {
@@ -73,12 +73,12 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('反之若支持增量更新 (updateType === incremental)，则两个按钮都提供 (一键秒级更新 + 下载完整包)', () => {
     const incrementalUpdate: AvailableUpdate = {
-      version: '1.4.2',
-      versionCode: 110,
+      version: '1.4.3',
+      versionCode: 111,
       source: 'cloud',
       updateType: 'incremental',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3&asset=bundle',
       bundleSize: 1800000,
       bundleSha256: 'a'.repeat(64),
       minNativeVersionCode: 58,
@@ -98,11 +98,11 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('只能完整安装时，推荐行指向「下载并安装」并给出一句大白话理由', () => {
     saveAvailableUpdate({
-      version: '1.4.2',
-      versionCode: 110,
+      version: '1.4.3',
+      versionCode: 111,
       source: 'cloud',
       updateType: 'full',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3',
       fileSize: 20 * 1024 * 1024,
       discoveredAt: Date.now(),
     });
@@ -120,12 +120,12 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('展示的更新说明剥掉注释元数据与黑话行', () => {
     saveAvailableUpdate({
-      version: '1.4.2',
-      versionCode: 110,
+      version: '1.4.3',
+      versionCode: 111,
       source: 'cloud',
       updateType: 'full',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2',
-      releaseNotes: '# 小药盒 v1.4.2 更新说明\n\n1. 打卡更顺手。\n2. 优化 DOM 渲染。\n\n<!-- versionCode: 110 -->',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3',
+      releaseNotes: '# 小药盒 v1.4.3 更新说明\n\n1. 打卡更顺手。\n2. 优化 DOM 渲染。\n\n<!-- versionCode: 111 -->',
       discoveredAt: Date.now(),
     });
     buildAppUpdateBody(body, panelEl, true);
@@ -139,13 +139,13 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('底层原生更新（updateScope === native）即使带有轻量资源地址也关闭秒级更新按钮', () => {
     const nativeUpdate: AvailableUpdate = {
-      version: '1.4.2',
-      versionCode: 110,
+      version: '1.4.3',
+      versionCode: 111,
       source: 'cloud',
       updateType: 'incremental',
       updateScope: 'native',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3&asset=bundle',
       bundleSize: 1800000,
       bundleSha256: 'a'.repeat(64),
       fileSize: 21 * 1024 * 1024,
@@ -169,13 +169,13 @@ describe('软件更新操作按钮展示策略 (用户规则验证)', () => {
 
   it('首页更新弹窗在原生底层更新时同样关闭秒级更新按钮并展示推荐理由', () => {
     const nativeUpdate: AvailableUpdate = {
-      version: '1.4.2',
-      versionCode: 110,
+      version: '1.4.3',
+      versionCode: 111,
       source: 'cloud',
       updateType: 'full',
       updateScope: 'native',
-      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2',
-      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.2&asset=bundle',
+      downloadUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3',
+      bundleUrl: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3&asset=bundle',
       fileSize: 21 * 1024 * 1024,
       minNativeVersionCode: 100,
       releaseNotes: '升级更新下载断点重连能力',
