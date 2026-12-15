@@ -527,3 +527,33 @@ body.camera-capture-active .tabbar {
   font-size: var(--fs-headline);
   font-weight: 700;
 }
+
+@media (min-width: 768px) and (min-height: 600px) {
+  .scan-banner-visual {
+    inset-inline-end: 18px;
+  }
+
+  .scan-action-cards,
+  .scan-record-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    align-items: start;
+  }
+
+  .scan-hero-card {
+    align-self: stretch;
+    min-block-size: 100px;
+    padding-inline: var(--space-4);
+    gap: var(--space-3);
+  }
+
+  .scan-workbench > :is(.scan-back-row, #scan-mode-panel) {
+    inline-size: min(100%, 760px);
+    margin-inline: auto;
+    min-inline-size: 0;
+  }
+
+  .scan-workbench .camera-actions {
+    margin-inline: auto;
+  }
+}

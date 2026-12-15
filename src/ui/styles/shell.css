@@ -358,7 +358,9 @@
 @media (min-width: 768px) and (min-height: 600px) {
   .app-shell {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
+    --page-limit: 1120px;
+    --rail-size: clamp(156px, 16vw, 212px);
+    grid-template-columns: var(--rail-size) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     max-inline-size: none;
     height: 100vh;
@@ -370,10 +372,24 @@
   .app-header {
     grid-column: 2;
     grid-row: 1;
-    max-inline-size: 960px;
+    max-inline-size: var(--page-limit);
     inline-size: 100%;
     margin-inline: auto;
     box-sizing: border-box;
+  }
+
+  /* 无导航的详情页和相机模式不能保留空侧栏。 */
+  .app-shell:not(:has(> .app-navigation)),
+  body.camera-capture-active .app-shell {
+    --rail-size: 0px;
+  }
+
+  .app-shell:has(> .settings-subpage) {
+    --page-limit: 760px;
+  }
+
+  .app-shell:has(> .settings-subpage-split) {
+    --page-limit: 1040px;
   }
 
   .app-main { grid-column: 2; grid-row: 2; }
@@ -384,13 +400,18 @@
     min-block-size: 0;
   }
 
+  /* 底部操作独占一行，正文无需再为浮动按钮预留高度。 */
+  .app-shell:has(> .action-dock) > .app-main {
+    padding-block-end: var(--space-4);
+  }
+
   .action-dock { grid-column: 2; grid-row: 3; }
 
   .app-shell > .action-dock,
   .action-dock {
     position: static;
     inset: auto;
-    max-inline-size: 960px;
+    max-inline-size: var(--page-limit);
     inline-size: 100%;
     margin-inline: auto;
     box-sizing: border-box;
@@ -404,6 +425,7 @@
     max-inline-size: none;
     grid-column: 1;
     grid-row: 1 / span 3;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -513,9 +535,9 @@
   }
 
   .page {
-    max-inline-size: 960px;
+    max-inline-size: var(--page-limit);
     margin-inline: auto;
-    padding-block-end: var(--space-6);
+    padding-block-end: calc(var(--space-6) + var(--safe-bottom));
   }
 }
 
@@ -565,4 +587,21 @@
 
 :root[data-care='on'] .ui-page-header-title {
   font-weight: 800;
+}
+
+@media (min-width: 768px) and (max-width: 999px) and (min-height: 600px) {
+  .app-shell:has(> .app-navigation) {
+    --rail-size: calc(92px + var(--safe-left));
+  }
+
+  .app-shell > .tabbar.app-navigation {
+    padding-inline: calc(8px + var(--safe-left)) 8px;
+  }
+
+  .tabbar.app-navigation a {
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    padding: 12px 4px;
+  }
 }

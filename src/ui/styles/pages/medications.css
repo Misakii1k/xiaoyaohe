@@ -707,6 +707,56 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+@media (min-width: 768px) and (min-height: 600px) {
+  .app-shell:has(.medication-list-page) > .action-dock {
+    padding: var(--space-2) max(var(--space-4), var(--safe-right)) max(var(--space-4), var(--safe-bottom));
+  }
+
+  .medication-list-page {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    gap: var(--space-4);
+  }
+
+  .medication-list-page > .med-search-row {
+    min-inline-size: 0;
+    inline-size: min(100%, 460px);
+    justify-self: end;
+  }
+
+  .medication-list-page > :is(.med-category-tabs, .section-label, .med-card-list) {
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+  }
+
+  .med-card-list,
+  .medication-batch-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+    gap: var(--space-4);
+  }
+
+  .med-item-card .med-item-thumb {
+    max-inline-size: none;
+    height: auto;
+  }
+
+  .med-item-card .amount {
+    flex-wrap: wrap;
+    margin-block-start: auto;
+    padding-block-start: var(--space-2);
+  }
+
+  .med-item-card .amount small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :root[data-care='on'] .page > :is(.med-card-list, .medication-batch-list) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  }
+}
+
 /* ============ 关怀大字模式适配 ============ */
 :root[data-care='on'] .medicine-grid,
 :root[data-care='on'] .med-card-list,

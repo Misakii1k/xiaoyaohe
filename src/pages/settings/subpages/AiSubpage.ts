@@ -24,7 +24,7 @@ export async function renderAiSubpage(
   const [secretInit] = await Promise.allSettled([initializeLlmSecretStore()]);
   if (signal?.aborted) return () => {};
 
-  const content = el('div');
+  const content = el('div', { class: 'settings-subpage-split' });
 
   if (secretInit.status === 'rejected') {
     content.append(el('div', {
@@ -50,6 +50,7 @@ export async function renderAiSubpage(
   });
   const llmSection = createSubpageSection('对话模型', [llmStack], {
     iconName: 'robot',
+    className: 'settings-model-section',
   });
 
   // 3. 更多 AI 设置（收拢长表单的生图模型 + 低频的外发授权）

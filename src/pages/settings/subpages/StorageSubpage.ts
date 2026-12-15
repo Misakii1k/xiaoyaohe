@@ -18,7 +18,7 @@ export async function renderStorageSubpage(
   ]);
   if (signal?.aborted) return () => {};
 
-  const content = el('div');
+  const content = el('div', { class: 'settings-subpage-split' });
 
   const backupHost = el('div', { class: 'settings-subpage-stack' });
   const backupCleanup = buildBackupBody(

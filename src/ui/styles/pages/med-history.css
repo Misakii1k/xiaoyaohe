@@ -260,3 +260,25 @@
     transition: none;
   }
 }
+
+@media (min-width: 768px) and (min-height: 600px) {
+  .history-page {
+    align-content: start;
+    align-items: start;
+  }
+
+  .history-plan-section {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (min-width: 1000px) and (min-height: 600px) {
+  .history-page {
+    grid-template-columns: minmax(380px, 1.1fr) minmax(0, 1fr);
+  }
+
+  .history-stats-grid {
+    grid-column: 1 / -1;
+  }
+}

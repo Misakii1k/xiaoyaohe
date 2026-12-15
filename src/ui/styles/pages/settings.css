@@ -1430,66 +1430,6 @@ fieldset.lan-sync-extras legend {
   .settings-page .panel-chip { padding-inline: 6px; }
 }
 
-@media (min-width: 768px) {
-  .settings-page {
-    max-inline-size: 960px;
-    margin-inline: auto;
-    padding-block-end: var(--space-6);
-  }
-
-  .profile-page {
-    padding-block-end: var(--space-6);
-  }
-
-  /* 我的数据 统计卡片在宽屏下自适应并排排布 */
-  .profile-stats-grid {
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: var(--space-3);
-  }
-
-  .profile-stat-card {
-    min-height: 84px;
-    /* 顶部保持收紧，让 3D 图标在宽屏下同样突破上边框 */
-    padding: 4px var(--space-4) var(--space-3);
-  }
-
-  /* 设置功能面板卡片在宽屏下自适应 2 列网格排布 */
-  .settings-group-card:not(.settings-about-card) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    overflow: visible;
-    align-items: start;
-  }
-
-  .settings-group-card:not(.settings-about-card) > .panel {
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-xl);
-    background: var(--color-surface);
-    box-shadow: 0 4px 16px rgba(32, 46, 43, 0.04);
-    min-block-size: 56px;
-    box-sizing: border-box;
-    overflow: hidden;
-  }
-
-  [data-theme='dark'] .settings-group-card:not(.settings-about-card) > .panel {
-    background: var(--color-surface);
-    border-color: var(--color-border);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-  }
-
-  .settings-group-card:not(.settings-about-card) > .panel + .panel {
-    border: 1px solid var(--color-border);
-    margin-block-start: 0;
-  }
-
-  .settings-group-card:not(.settings-about-card) > .panel:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-}
 /* 个人中心 Profile (Screen 8 我的) */
 .profile-page {
   display: flex;
@@ -3421,4 +3361,109 @@ fieldset.lan-sync-extras legend {
 
 .settings-subpage .lan-sync-status {
   margin-block-start: 0;
+}
+
+/* 平板按主栏实际可用宽度排版。分组卡内始终保留完整列表与分隔线。 */
+@media (min-width: 768px) and (min-height: 600px) {
+  .settings-page {
+    margin-inline: auto;
+    padding-block-end: calc(var(--space-6) + var(--safe-bottom));
+  }
+
+  .profile-page {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 372px), 1fr));
+    container: profile / inline-size;
+  }
+
+  .profile-hero-card {
+    block-size: 100%;
+    justify-content: center;
+  }
+
+  .profile-stats-section,
+  .profile-advanced-wrapper > .settings-group-section {
+    margin-block-start: 0;
+  }
+
+  .settings-storage-warning,
+  .profile-advanced-wrapper,
+  .settings-subpage-wide {
+    grid-column: 1 / -1;
+  }
+
+  .profile-advanced-wrapper {
+    display: grid;
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  @container profile (min-width: 604px) {
+    .profile-advanced-wrapper {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .settings-group-section:last-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container profile (min-width: 924px) {
+    .profile-advanced-wrapper {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .settings-group-section:last-child {
+      grid-column: auto;
+    }
+  }
+
+  .settings-subpage {
+    max-inline-size: 760px;
+  }
+
+  .settings-subpage-split,
+  .keepalive-check-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+    align-items: start;
+  }
+
+  .settings-subpage-split {
+    max-inline-size: 1040px;
+    container: settings-split / inline-size;
+  }
+
+  .settings-subpage-split:has(> .settings-model-section) {
+    grid-template-rows: max-content 1fr;
+    align-content: start;
+  }
+
+  .settings-subpage-split:has(> .settings-model-section):has(> .settings-storage-warning) {
+    grid-template-rows: max-content max-content 1fr;
+  }
+
+  @container settings-split (min-width: 716px) {
+    .settings-model-section {
+      grid-column: 2;
+      grid-row: span 2;
+    }
+  }
+
+  .settings-subpage-section,
+  .settings-group-section,
+  .settings-nav-row {
+    min-inline-size: 0;
+  }
+
+  .llm-provider-name,
+  .settings-nav-title,
+  .settings-nav-subtitle {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .settings-perm-alert-slot:empty {
+    display: none;
+  }
 }

@@ -152,7 +152,7 @@ describe('0.7.0 UI architecture contracts', () => {
     const settings = source('src/ui/styles/pages/settings.css');
 
     // Shell grid contracts
-    expect(shell).toContain('grid-template-columns: 220px minmax(0, 1fr)');
+    expect(shell).toContain('grid-template-columns: var(--rail-size) minmax(0, 1fr)');
     expect(shell).toContain('grid-template-rows: auto minmax(0, 1fr) auto');
     expect(shell).toContain('height: 100dvh');
 
@@ -161,14 +161,17 @@ describe('0.7.0 UI architecture contracts', () => {
     expect(shell).toContain('grid-column: 1');
     expect(shell).toContain('grid-row: 1 / span 3');
 
-    // Desktop page constraint
-    expect(shell).toMatch(/\.page\s*\{[\s\S]*?max-inline-size:\s*960px;[\s\S]*?margin-inline:\s*auto;/);
+    expect(shell).toContain('.app-shell:not(:has(> .app-navigation))');
+    expect(shell).toContain('--rail-size: 0px');
+
+    // Shared width for the page, header and actions
+    expect(shell).toMatch(/\.page\s*\{[\s\S]*?max-inline-size:\s*var\(--page-limit\);[\s\S]*?margin-inline:\s*auto;/);
 
     // Bottom sheet dialog modal constraint
     expect(primitives).toMatch(/\.bottom-sheet\s*\{[\s\S]*?max-inline-size:\s*560px;[\s\S]*?border-radius:\s*var\(--radius-xl\);/);
 
-    // Settings adaptive 2-column grid
-    expect(settings).toMatch(/\.settings-group-card:not\(\.settings-about-card\)\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+    // Settings groups adapt together while rows stay intact
+    expect(settings).toMatch(/\.profile-advanced-wrapper\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
     expect(settings).toContain('.profile-stats-grid');
   });
 

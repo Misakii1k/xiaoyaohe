@@ -40,10 +40,10 @@ export async function renderRemindersSubpage(
 ): Promise<() => void> {
   if (signal?.aborted) return () => {};
 
-  const content = el('div');
+  const content = el('div', { class: 'settings-subpage-split' });
 
   // 1. 按需权限异常引导条（权限全就绪时不占位；仅关键权限缺失时显示单行跳转）
-  const permissionBannerSlot = el('div', { class: 'settings-perm-alert-slot' });
+  const permissionBannerSlot = el('div', { class: 'settings-perm-alert-slot settings-subpage-wide' });
   permissionBannerSlot.hidden = true;
 
   const refreshPermissionBanner = async () => {
@@ -106,7 +106,7 @@ export async function renderRemindersSubpage(
   };
 
   // 2. 应用内提醒总开关卡片
-  const switchCard = el('div', { class: 'settings-subcard' });
+  const switchCard = el('div', { class: 'settings-subcard settings-subpage-wide' });
   const renderSwitchCard = () => {
     const appEnabled = isAppNotificationsEnabled();
     switchCard.replaceChildren();

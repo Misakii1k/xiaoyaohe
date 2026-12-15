@@ -254,6 +254,7 @@ export async function renderMedEditPage(
 
   // 1.3 药品基本档案卡
   const profileCard = createSectionCard('基本档案', 'pill', '药品的通用名称与包装规格');
+  profileCard.classList.add('med-profile-card');
   profileCard.append(field('药名 *', nameInput));
   profileCard.append(field('规格', dosageInput));
   step1.append(profileCard);
@@ -352,6 +353,7 @@ export async function renderMedEditPage(
   }
 
   const scheduleCard = createSectionCard('服药计划', 'clock', '设定每天的服药时段、餐前餐后与提醒时间');
+  scheduleCard.classList.add('med-schedule-card');
   scheduleCard.append(field('服药时段（可多选）', slotChips));
   scheduleCard.append(scheduleWrap);
   scheduleCard.append(reminderHint);

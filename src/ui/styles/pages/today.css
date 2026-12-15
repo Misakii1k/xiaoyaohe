@@ -1117,3 +1117,40 @@
   font-size: 16px;
   font-weight: 700;
 }
+
+@media (min-width: 768px) and (min-height: 600px) {
+  .today-page .week-nav-btn {
+    inline-size: var(--tap);
+    block-size: var(--tap);
+  }
+
+  .today-time-header {
+    flex-wrap: wrap;
+  }
+
+  .today-empty-card {
+    align-self: center;
+    inline-size: min(100%, 560px);
+    justify-self: center;
+  }
+}
+
+@media (min-width: 1000px) and (min-height: 600px) {
+  .page.today-page {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    align-items: start;
+    gap: var(--space-4);
+  }
+
+  .today-page > :is(.week-container, .today-summary) {
+    align-self: stretch;
+    justify-content: space-between;
+  }
+
+  .today-page > :is(.today-section-header, .today-filter-tabs, .today-empty-card, .banner),
+  .today-page:not(:has(.today-time-group ~ .today-time-group)) > .today-time-group {
+    grid-column: 1 / -1;
+  }
+}
