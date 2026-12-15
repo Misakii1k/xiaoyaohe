@@ -1,5 +1,6 @@
 import './styles/components/home-update-sheet.css';
 import { el, icon, toast } from './components';
+import { createButton } from './primitives/Button';
 import { openBottomSheet, type BottomSheetHandle } from './primitives/BottomSheet';
 import {
   compareVersion,
@@ -71,7 +72,7 @@ export function shouldShowHomeUpdatePrompt(update: AvailableUpdate | null = getA
 }
 
 /**
- * 在首页弹出新版本更新抽屉（career-ops 形式）。
+ * 在首页弹出新版本更新抽屉。
  */
 export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetHandle {
   if (activeHomeUpdateHandle) {
@@ -81,32 +82,21 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
 
   const container = el('div', { class: 'home-update-sheet-content' });
 
-  // 1. 顶部拖拽把手
-  container.append(el('div', { class: 'home-update-handle' }));
-
-  // 2. 数据安全保障承诺（career-ops 样式）
-  const safetyBanner = el('div', { class: 'home-update-safety-banner' });
-  const safetyIcon = el('span', { class: 'home-update-safety-icon' });
-  safetyIcon.append(icon('shield'));
-  const safetyText = el('span', {
-    class: 'home-update-safety-text',
-    text: '升级会保留服药记录、药品清单和库存数据。',
-  });
-  safetyBanner.append(safetyIcon, safetyText);
-  container.append(safetyBanner);
-
-  // 3. 版本跃迁与类型徽章
+  const details = el('div', { class: 'home-update-details' });
+  const footer = el('div', { class: 'home-update-footer' });
+  container.append(details, footer);
   const recommendation = recommendForUpdate(update);
   const isIncremental = update.updateType === 'incremental' && recommendation.incrementalAvailable;
   const recommendFull = !isIncremental || recommendation.recommended === 'full';
 
-  const header = el('div', { class: 'home-update-header' });
-  const versionRow = el('div', { class: 'home-update-version-transition' });
-  versionRow.append(
-    el('span', { class: 'home-update-version-from', text: `v${LOCAL_APP_VERSION}` }),
-    el('span', { class: 'home-update-version-arrow', text: '→' }),
-    el('strong', { class: 'home-update-version-to', text: `v${update.version}` }),
-  );
+  const identity = el('div', { class: 'home-update-identity' }, [
+    el('h2', { text: '发现新版本' }),
+    el('strong', { class: 'home-update-version-to', text: 'v' + update.version.replace(/^v/i, '') }),
+  ]);
+  details.append(el('div', { class: 'home-update-header' }, [
+    el('img', { class: 'home-update-logo', src: './icons/icon-192-full.png', alt: '' }),
+    identity,
+  ]));
 
   const badgeText = isIncremental
     ? '轻量更新'
@@ -115,63 +105,60 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     class: `home-update-badge ${isIncremental ? 'is-incremental' : 'is-full'}`,
     text: badgeText,
   });
-  header.append(versionRow, badge);
-  container.append(header);
+  identity.append(badge);
 
-  // 4. 来源与包体积元信息
-  const bundleMb = formatUpdateSizeMb(update.bundleSize);
-  const fullMb = formatUpdateSizeMb(update.fileSize);
-  const metaParts: string[] = [];
-  if (update.source === 'lan') {
-    metaParts.push(`来源：同一 Wi-Fi 设备 ${update.peerHost ?? ''}`.trim());
-  } else if (update.source === 'github') {
-    metaParts.push('来源：官方发布');
-  } else {
-    metaParts.push('来源：官方更新服务');
+  const source = update.source === 'lan'
+    ? ('同一 Wi-Fi 下的设备 ' + (update.peerHost ?? '')).trim()
+    : update.source === 'github' ? 'GitHub 官方发布' : '官方更新服务';
+  details.append(el('div', { class: 'home-update-meta' }, [
+    el('span', { text: '当前版本 v' + LOCAL_APP_VERSION }),
+    el('span', { text: source }),
+  ]));
+
+  const cleanNotes = sanitizeReleaseNotesForDisplay(update.releaseNotes).replace(/^#\s+.*更新说明\s*/, '').trim();
+  if (cleanNotes) {
+    details.append(el('section', { class: 'home-update-notes-wrapper' }, [
+      el('h3', { text: '更新内容' }),
+      renderFormattedReleaseNotes(cleanNotes.replace(/^\s*\d+[.)、]\s+/gm, '- ')),
+    ]));
   }
-  if (isIncremental && bundleMb) metaParts.push(`轻量更新约 ${bundleMb} MB`);
-  if (fullMb) metaParts.push(`完整包约 ${fullMb} MB`);
+  details.append(el('div', { class: 'home-update-safety-banner' }, [
+    icon('shield'),
+    el('span', { class: 'home-update-safety-text', text: '升级会保留服药记录、药品清单和库存数据。' }),
+  ]));
 
-  const metaEl = el('div', { class: 'home-update-meta', text: metaParts.join(' · ') });
-  container.append(metaEl);
-
-  // 4.5 动态推荐方式说明条
-  const recommendReasonText = isIncremental
-    ? recommendation.reason
-    : (recommendation.incrementalAvailable
-      ? '这次更新需要安装完整安装包，下载后按提示安装即可。'
-      : recommendation.reason);
+  const recommendReasonText = !isIncremental && recommendation.incrementalAvailable
+    ? '下载后按提示安装即可。'
+    : recommendation.code === 'incremental-ready'
+      ? '更新后自动刷新，无需重新安装。'
+      : recommendation.reason;
   const recommendRow = el('div', {
     class: `home-update-recommend ${recommendFull ? 'is-full' : 'is-incremental'}`,
     'data-recommend': recommendFull ? 'full' : 'incremental',
     'data-reason-code': isIncremental ? recommendation.code : (recommendation.incrementalAvailable ? 'no-bundle' : recommendation.code),
   });
-  recommendRow.append(
-    el('span', { class: 'home-update-recommend-tag', text: '推荐' }),
-    el('span', {
-      class: 'home-update-recommend-text',
-      text: `${recommendFull ? '下载完整包' : '轻量更新'}：${recommendReasonText}`,
-    }),
-  );
-  container.append(recommendRow);
+  const reason = el('span', {
+    text: (recommendFull ? '下载完整包' : '轻量更新') + '，' + recommendReasonText,
+  });
+  recommendRow.append(el('span', { class: 'home-update-recommend-tag', text: '推荐' }), reason);
+  details.append(recommendRow);
 
-  // 5. 更新说明（脱敏并渲染）
-  const cleanNotes = sanitizeReleaseNotesForDisplay(update.releaseNotes ?? '');
-  const notesWrapper = el('div', { class: 'home-update-notes-wrapper' });
-  notesWrapper.append(renderFormattedReleaseNotes(cleanNotes));
-  container.append(notesWrapper);
-
-  // 6. 进度条（初始隐藏）
-  const progressBox = el('div', { class: 'home-update-progress-box', style: 'display: none;' });
+  const progressBox = el('div', { class: 'home-update-progress-box', role: 'status', hidden: true });
   const progressLabels = el('div', { class: 'home-update-progress-labels' });
   const progressText = el('span', { text: '正在下载...' });
   const progressDetail = el('span', { text: '0%' });
   progressLabels.append(progressText, progressDetail);
-  const progressTrack = el('div', { class: 'home-update-progress-track' });
+  const progressTrack = el('div', { class: 'home-update-progress-track', role: 'progressbar', 'aria-label': '下载进度' });
   const progressFill = el('div', { class: 'home-update-progress-fill' });
   progressTrack.append(progressFill);
   progressBox.append(progressLabels, progressTrack);
-  container.append(progressBox);
+  footer.append(progressBox);
+  const showProgress = (percent: number) => {
+    const value = Math.max(0, Math.min(100, Math.round(percent)));
+    progressTrack.setAttribute('aria-valuenow', String(value));
+    progressFill.style.transform = 'scaleX(' + value / 100 + ')';
+    progressDetail.textContent = value + '%';
+  };
 
   // 7. 操作按钮区
   const actions = el('div', { class: 'home-update-actions' });
@@ -188,20 +175,18 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     if (triggerBtn.getAttribute('aria-busy') === 'true') return;
     triggerBtn.setAttribute('aria-busy', 'true');
     setButtonsDisabled(true);
-    progressBox.style.display = 'block';
-    progressFill.style.width = '0%';
-    progressDetail.textContent = '0%';
+    progressBox.hidden = false;
+    showProgress(0);
     progressText.textContent = '准备下载安装包...';
     triggerBtn.textContent = '准备下载...';
 
     try {
       const apkPath = await downloadUpdate(update, (percent, received, total, info) => {
-        progressFill.style.width = `${percent}%`;
-        progressDetail.textContent = `${percent}%`;
+        showProgress(percent);
         if (info?.reconnecting) {
           const attemptText = info.attempt && info.maxAttempts ? `（第 ${info.attempt}/${info.maxAttempts} 次）` : '';
-          progressText.textContent = `网络波动，正在断点重连${attemptText}...`;
-          triggerBtn.textContent = '断点重连中...';
+          progressText.textContent = `网络不稳定，正在重连${attemptText}...`;
+          triggerBtn.textContent = '正在重连…';
           return;
         }
         const sizeLabel = total > 0
@@ -219,33 +204,32 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
       toast(`更新失败：${msg}`, 4200);
     } finally {
       triggerBtn.removeAttribute('aria-busy');
-      triggerBtn.textContent = isIncremental ? '下载完整包' : '下载完整包并安装';
+      triggerBtn.textContent = '下载完整包';
       setButtonsDisabled(false);
-      progressBox.style.display = 'none';
+      progressBox.hidden = true;
     }
   };
 
-  let incBtnEl: HTMLButtonElement | null = null;
-  let fullBtnEl: HTMLButtonElement | null = null;
+  const fullBtn = createButton({ label: '下载完整包', variant: recommendFull ? 'primary' : 'secondary' });
+  fullBtn.onclick = () => void executeFullInstall(fullBtn);
+  buttonsToDisable.push(fullBtn);
 
   // 秒级更新安装逻辑
   const executeIncrementalInstall = async (triggerBtn: HTMLButtonElement) => {
     if (triggerBtn.getAttribute('aria-busy') === 'true') return;
     triggerBtn.setAttribute('aria-busy', 'true');
     setButtonsDisabled(true);
-    progressBox.style.display = 'block';
-    progressFill.style.width = '0%';
-    progressDetail.textContent = '0%';
+    progressBox.hidden = false;
+    showProgress(0);
     triggerBtn.textContent = '正在下载更新...';
     progressText.textContent = '正在下载更新内容...';
 
     try {
       await downloadAndApplyWebBundle(update, (status, info) => {
-        triggerBtn.textContent = info?.reconnecting ? '断点重连中...' : status;
+        triggerBtn.textContent = info?.reconnecting ? '正在重连…' : '更新中…';
         progressText.textContent = status;
         if (info && typeof info.percent === 'number') {
-          progressFill.style.width = `${info.percent}%`;
-          progressDetail.textContent = `${info.percent}%`;
+          showProgress(info.percent);
         }
       });
       toast(`已更新至 v${update.version}，正在刷新生效...`, 2500);
@@ -255,57 +239,48 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     } catch (error) {
       const msg = error instanceof Error ? error.message : '未知错误';
       toast(`轻量更新未成功（${msg}），已切换为下载完整包`, 4200);
-      if (incBtnEl) {
-        incBtnEl.style.display = 'none';
-      }
-      if (fullBtnEl) {
-        fullBtnEl.className = 'btn ui-button ui-button-primary';
-        fullBtnEl.focus();
-      }
+      triggerBtn.style.display = 'none';
+      triggerBtn.removeAttribute('data-recommended');
+      triggerBtn.parentElement!.hidden = true;
+      fullBtn.classList.replace('ui-button-secondary', 'ui-button-primary');
+      fullBtn.dataset.recommended = 'true';
+      recommendRow.dataset.recommend = 'full';
+      recommendRow.dataset.reasonCode = 'incremental-failed';
+      reason.textContent = '轻量更新未成功，请下载完整包。';
+      badge.textContent = '完整更新';
     } finally {
       triggerBtn.removeAttribute('aria-busy');
       triggerBtn.textContent = '轻量更新';
       setButtonsDisabled(false);
-      progressBox.style.display = 'none';
+      progressBox.hidden = true;
+      if (triggerBtn.hidden || triggerBtn.style.display === 'none') fullBtn.focus({ preventScroll: true });
     }
   };
 
-  // 双通道动态渲染：仅支持完整包时直接关闭轻量更新按钮；支持轻量更新时按推荐方式排序主次
-  if (isIncremental) {
-    const incBtn = el('button', {
-      class: recommendFull ? 'btn tonal' : 'btn ui-button ui-button-primary',
-      text: '轻量更新',
-    }) as HTMLButtonElement;
-    incBtn.onclick = () => void executeIncrementalInstall(incBtn);
-    buttonsToDisable.push(incBtn);
-    incBtnEl = incBtn;
-
-    const fullBtn = el('button', {
-      class: recommendFull ? 'btn ui-button ui-button-primary' : 'btn tonal',
-      text: '下载完整包',
-    }) as HTMLButtonElement;
-    fullBtn.onclick = () => void executeFullInstall(fullBtn);
-    buttonsToDisable.push(fullBtn);
-    fullBtnEl = fullBtn;
-
-    if (recommendFull) {
-      fullBtn.dataset.recommended = 'true';
-      actions.append(fullBtn, incBtn);
-    } else {
-      incBtn.dataset.recommended = 'true';
-      actions.append(incBtn, fullBtn);
+  const choice = (button: HTMLButtonElement, bytes?: number) => {
+    const wrap = el('div', { class: 'home-update-choice' }, [button]);
+    const mb = formatUpdateSizeMb(bytes);
+    if (mb) {
+      wrap.append(el('span', { text: mb + ' MB' }));
+      button.setAttribute('aria-description', mb + ' MB');
     }
-  } else {
-    const fullBtn = el('button', { class: 'btn ui-button ui-button-primary', text: '下载完整包' }) as HTMLButtonElement;
-    fullBtn.dataset.recommended = 'true';
-    fullBtn.onclick = () => void executeFullInstall(fullBtn);
-    buttonsToDisable.push(fullBtn);
-    fullBtnEl = fullBtn;
-    actions.append(fullBtn);
+    return wrap;
+  };
+  if (recommendFull) fullBtn.dataset.recommended = 'true';
+  actions.append(choice(fullBtn, update.fileSize));
+  if (isIncremental) {
+    const light = createButton({ label: '轻量更新', variant: recommendFull ? 'secondary' : 'primary' });
+    light.onclick = () => void executeIncrementalInstall(light);
+    buttonsToDisable.push(light);
+    if (recommendFull) actions.append(choice(light, update.bundleSize));
+    else {
+      light.dataset.recommended = 'true';
+      actions.prepend(choice(light, update.bundleSize));
+    }
   }
 
-  // 本次跳过按钮
-  const skipBtn = el('button', { class: 'btn home-update-skip-btn', text: '本次跳过' }) as HTMLButtonElement;
+  const laterBtn = createButton({ label: '明天提醒', variant: 'text', onClick: () => handle.close() });
+  const skipBtn = createButton({ label: '本次跳过', variant: 'text', ariaLabel: '本次跳过，不再提醒这个版本' });
   skipBtn.onclick = () => {
     skippedClicked = true;
     try {
@@ -315,10 +290,8 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
     }
     handle.close();
   };
-  buttonsToDisable.push(skipBtn);
-  actions.append(skipBtn);
-
-  container.append(actions);
+  buttonsToDisable.push(skipBtn, laterBtn);
+  footer.append(actions, el('div', { class: 'home-update-tools' }, [laterBtn, skipBtn]));
 
   const handle = openBottomSheet({
     label: `发现新版本 v${update.version}`,

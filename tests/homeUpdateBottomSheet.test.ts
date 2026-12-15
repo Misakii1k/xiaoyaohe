@@ -24,7 +24,7 @@ const mockUpdate: AvailableUpdate = {
   discoveredAt: Date.now(),
 };
 
-describe('首页更新提醒抽屉（career-ops 规范）', () => {
+describe('首页更新提醒抽屉', () => {
   beforeEach(() => {
     localStorage.clear();
     document.body.replaceChildren();
@@ -65,6 +65,25 @@ describe('首页更新提醒抽屉（career-ops 规范）', () => {
     expect(buttons).toContain('本次跳过');
 
     handle.close();
+  });
+
+  it('用版本标题和分行说明展示更新，下载大小紧跟对应操作', () => {
+    const { overlay } = openHomeUpdateBottomSheet({
+      ...mockUpdate, releaseNotes: '# 小药盒 v2.0.0 更新说明\n' + mockUpdate.releaseNotes,
+    });
+    expect(overlay.querySelector('.home-update-header h2')?.textContent).toBe('发现新版本');
+    expect(overlay.querySelector('.home-update-notes-wrapper')?.textContent).not.toContain('v2.0.0');
+    expect(overlay.querySelectorAll('.app-update-notes-li')).toHaveLength(2);
+    const choices = Array.from(overlay.querySelectorAll('.home-update-choice'), item => item.textContent);
+    expect(choices).toEqual(['轻量更新1.0 MB', '下载完整包20.0 MB']);
+  });
+
+  it('明天提醒只记录今天的日期，不跳过整个版本', () => {
+    const { overlay } = openHomeUpdateBottomSheet(mockUpdate);
+    const later = Array.from(overlay.querySelectorAll('button')).find(b => b.textContent === '明天提醒')!;
+    later.click();
+    expect(localStorage.getItem(LAST_UPDATE_PROMPT_DATE_KEY)).toBe(toLocalDate(new Date()));
+    expect(localStorage.getItem(DISMISSED_UPDATE_VERSION_KEY)).toBeNull();
   });
 
   it('当仅支持完整更新时展示完整更新徽章与单通道', () => {
@@ -167,6 +186,9 @@ describe('首页更新提醒抽屉（career-ops 规范）', () => {
 
     expect(incBtn.style.display).toBe('none');
     expect(fullBtn.className).toContain('ui-button-primary');
+    expect(fullBtn.dataset.recommended).toBe('true');
+    expect(document.activeElement).toBe(fullBtn);
+    expect(sheet.querySelector('.home-update-recommend')?.getAttribute('data-recommend')).toBe('full');
 
     handle.close();
   });
