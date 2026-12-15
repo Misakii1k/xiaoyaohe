@@ -2,9 +2,16 @@
 
 Tool: GPT/Codex
 Branch: `workspace/gpt`
-Updated: 2026-12-07
-Status: v1.3.13 正式包与全量门禁通过，待发布
-Latest implementation commit: `fe6104f`
+Updated: 2026-12-15
+Status: 本地已验证，未推送或发版
+Latest implementation commit: `e44e8b8`
+
+## 平板布局和家庭同步
+
+- `c597db1` 在 src/sync/lan 的 settingsPanel 和 autoSync 中记住四项额外同步选择，默认 10 分钟，支持手输，最短 1 分钟。已开启时重排定时器，沿用现有配对分享权限。
+- `e44e8b8` 调整 shell.css、pages 样式、MedEdit 和设置子页。平板按可用宽度调整侧栏与分栏，无导航页居中。新增 e2e/tablet-and-sync.spec.ts。
+- typecheck、826 项单测、21 项 Chrome 浏览器测试、Web 构建通过。最后微调 AI 设置间距后重测平板旋转与同步，Vite 构建通过。已停 4187 服务。未验真机旋转、双机同步和后台保活。
+- 保留工作树原有 3 个 PNG 删除状态。验证时临时用 HEAD 中的 src/assets/images3d/nature-header-bokeh.png 和 ../../medbox/node_modules/@esbuild/win32-x64/esbuild.exe（0.25.12）。本地旧版 Web 包已按原哈希 7f1738e5 恢复。
 
 ## Release v1.3.13 (versionCode 105, workspace/gpt)
 
