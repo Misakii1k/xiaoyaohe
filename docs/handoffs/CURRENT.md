@@ -1,9 +1,15 @@
 # Current Integration State
 
-Updated: 2026-12-07
+Updated: 2026-12-15
 Integration branch: main (同步自 workspace/gpt)
-Product version: 1.3.13 (versionCode 105)
-Latest integration tag: v1.3.13
+Product version: 1.3.14 (versionCode 106)
+Latest integration tag: v1.3.14
+
+## Release v1.3.14 (versionCode 106, workspace/gpt)
+
+- 平板主导航与二级页按实际宽度分栏，家庭同步记住额外选项，默认间隔 10 分钟，最低 1 分钟。
+- 类型检查、826 项单测、224 项浏览器测试及两轮签名构建通过，校验 122 个内嵌文件。尚未实测 Android 后台双机同步。
+- APK 21,075,215 字节，较上一版增加 2,008 字节，签名证书一致。增量包 8,443,973 字节。
 
 ## Release v1.3.13 (versionCode 105, workspace/gpt)
 

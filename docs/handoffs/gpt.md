@@ -3,8 +3,14 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-15
-Status: 本地已验证，未推送或发版
-Latest implementation commit: `e44e8b8`
+Status: v1.3.14 正式构建和全量测试通过
+Latest implementation commit: e44e8b8
+
+## Release v1.3.14 (versionCode 106, workspace/gpt)
+
+- 平板主导航与二级页按实际宽度分栏，家庭同步记住额外选项，默认间隔 10 分钟，最低 1 分钟。
+- 类型检查、826 项单测、224 项浏览器测试及两轮签名构建通过，校验 122 个内嵌文件。尚未实测 Android 后台双机同步。
+- APK 21,075,215 字节，较上一版增加 2,008 字节，签名证书一致。增量包 8,443,973 字节。
 
 ## 平板布局和家庭同步
 
