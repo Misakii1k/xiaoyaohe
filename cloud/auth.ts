@@ -5,12 +5,32 @@ const validSecret = /^[\w-]{43}$/;
 const validLegacyUsername = /^[\p{L}\p{N}_.-]{3,32}$/u;
 const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const validOtp = /^\d{6}$/;
+const validDeviceId = /^[A-Za-z0-9._-]{8,80}$/;
 const EMAIL_CODE_TTL = 600;
 const EMAIL_CODE_COOLDOWN = 60;
 const EMAIL_CODE_MAX_ATTEMPTS = 5;
 
 const error = (message: string, status = 400) => Response.json({ error: message }, { status });
 const denied = () => error('凭据无效或已过期，请重新登录。', 401);
+
+function normalizeDeviceId(raw: string): string {
+  const trimmed = raw.trim();
+  return validDeviceId.test(trimmed) ? trimmed : '';
+}
+
+function extractClientIp(request: Request): string {
+  return (
+    request.headers.get('X-Medbox-Client-IP')?.trim()
+    || request.headers.get('CF-Connecting-IP')?.trim()
+    || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim()
+    || ''
+  );
+}
+
+async function resolveClientIpHash(request: Request): Promise<string> {
+  const ip = extractClientIp(request);
+  return ip ? hash('ip:' + ip) : '';
+}
 
 function normalizeAccount(raw: string): string {
   const trimmed = raw.trim();
@@ -51,6 +71,47 @@ async function sendVerificationEmail(env: Env, to: string, code: string): Promis
         <div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;border-radius:12px;background:#f2f6f4;color:#202e2b;text-align:center;">${code}</div>
         <p style="margin:16px 0 0;font-size:12px;color:#67736e;line-height:1.6;">验证码 10 分钟内有效，请勿泄露给他人。如非本人操作，请忽略本邮件。</p>
       </div>`;
+
+  const webhookUrl = env.EMAIL_WEBHOOK_URL?.trim();
+  const webhookSecret = env.EMAIL_WEBHOOK_SECRET?.trim() || '';
+  if (webhookUrl) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        redirect: 'follow',
+        body: JSON.stringify({
+          secret: webhookSecret,
+          to,
+          name: fromName,
+          subject,
+          text,
+          html,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        console.error('[auth/send-code] webhook failed:', res.status, body.slice(0, 300));
+        return { ok: false, status: 502, message: '验证码邮件发送失败，请稍后重试。' };
+      }
+      const raw = await res.text().catch(() => '');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as { ok?: boolean; error?: string };
+          if (parsed && parsed.ok === false) {
+            console.error('[auth/send-code] webhook rejected:', parsed.error ?? raw.slice(0, 200));
+            return { ok: false, status: 502, message: '验证码邮件发送失败，请稍后重试。' };
+          }
+        } catch {
+          // 非 JSON 响应且 HTTP 2xx 视为已接收
+        }
+      }
+      return { ok: true };
+    } catch (err) {
+      console.error('[auth/send-code] webhook error:', err instanceof Error ? err.message : String(err));
+      return { ok: false, status: 502, message: '验证码邮件发送失败，请稍后重试。' };
+    }
+  }
 
   const apiKey = env.RESEND_API_KEY?.trim();
 
@@ -135,7 +196,8 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
   } catch { return error('请求格式错误'); }
   const field = (name: string) => typeof data[name] === 'string' ? data[name] as string : '';
   const username = normalizeAccount(field('username'));
-  const device = field('device').slice(0, 50) || '其他设备';
+  const device = field('device').replaceAll(':', ' ').trim().slice(0, 50) || '其他设备';
+  const deviceId = normalizeDeviceId(field('deviceId'));
   const proof = field('proof');
   const recovery = field('recovery');
   const wrapped = field('wrapped');
@@ -206,15 +268,94 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
     const key = bearer(request);
     if (!key) return denied();
     const digest = await hash(key);
-    // Consume the one-time transfer and activate the new session atomically.
-    const [pending] = await db.batch([
-      db.prepare(`SELECT u.id,u.username,u.admin,u.public_key AS publicKey,s.grant_box AS wrapped
-        FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id
-        WHERE s.hash=? AND s.expires>unixepoch() AND s.grant_box IS NOT NULL`).bind(digest),
-      db.prepare(`UPDATE auth_sessions SET grant_box=NULL,expires=unixepoch()+2592000
-        WHERE hash=? AND expires>unixepoch() AND grant_box IS NOT NULL`).bind(digest),
-    ]);
-    return response(pending!.results[0] ?? { pending: true });
+    // 轻量只读探测：等待授权期间零写入，避免轮询产生额外数据库写开销。
+    const pending = await db.prepare(`SELECT u.id,u.username,u.admin,u.public_key AS publicKey,
+      s.grant_box AS wrapped,s.device,s.device_id AS deviceId,s.approver_id AS approverId
+      FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id
+      WHERE s.hash=? AND s.expires>unixepoch() AND s.grant_box IS NOT NULL`)
+      .bind(digest)
+      .first<{
+        id: string;
+        username: string;
+        admin: number;
+        publicKey: string;
+        wrapped: string;
+        device: string;
+        deviceId: string | null;
+        approverId: string | null;
+      }>();
+    if (!pending) return response({ pending: true });
+
+    const claimedDeviceId = normalizeDeviceId(pending.deviceId ?? '') || deviceId;
+    const claimedDevice = pending.device || device;
+    const ipHash = await resolveClientIpHash(request);
+    const approverId = pending.approverId ?? '';
+
+    const statements: D1PreparedStatement[] = [
+      db.prepare(`UPDATE auth_sessions
+        SET grant_box=NULL,expires=unixepoch()+2592000,created=unixepoch(),
+            ip_hash=?,device_id=CASE WHEN ?<>'' THEN ? ELSE device_id END
+        WHERE hash=? AND expires>unixepoch() AND grant_box IS NOT NULL RETURNING id`)
+        .bind(ipHash, claimedDeviceId, claimedDeviceId, digest),
+    ];
+
+    // 两层去重策略：
+    // 1. 若该 device_id 已有历史会话，仅替换同一 device_id 的旧会话（绝不误伤同 IP 下其他已注册 device_id 的真机）；
+    // 2. 若该 device_id 为首次出现（新设备、清缓存/无痕浏览器或旧版客户端），再回落按 (ip_hash, device) 去重，同时保护授权方自身。
+    if (claimedDeviceId || ipHash) {
+      if (claimedDeviceId && ipHash) {
+        statements.push(
+          db.prepare(`DELETE FROM auth_sessions
+            WHERE user_id=? AND hash<>? AND grant_box IS NULL
+              AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=? AND grant_box IS NULL)
+              AND (
+                (device_id<>'' AND device_id=?)
+                OR (
+                  NOT EXISTS(
+                    SELECT 1 FROM auth_sessions
+                    WHERE user_id=? AND hash<>? AND grant_box IS NULL AND device_id<>'' AND device_id=?
+                  )
+                  AND ip_hash<>'' AND ip_hash=? AND device=? AND id<>?
+                )
+              )`)
+            .bind(
+              pending.id, digest, digest,
+              claimedDeviceId,
+              pending.id, digest, claimedDeviceId,
+              ipHash, claimedDevice, approverId,
+            ),
+        );
+      } else if (claimedDeviceId) {
+        statements.push(
+          db.prepare(`DELETE FROM auth_sessions
+            WHERE user_id=? AND hash<>? AND grant_box IS NULL
+              AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=? AND grant_box IS NULL)
+              AND device_id<>'' AND device_id=?`)
+            .bind(pending.id, digest, digest, claimedDeviceId),
+        );
+      } else {
+        statements.push(
+          db.prepare(`DELETE FROM auth_sessions
+            WHERE user_id=? AND hash<>? AND grant_box IS NULL
+              AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=? AND grant_box IS NULL)
+              AND ip_hash<>'' AND ip_hash=? AND device=? AND id<>?`)
+            .bind(pending.id, digest, digest, ipHash, claimedDevice, approverId),
+        );
+      }
+    }
+    statements.push(
+      db.prepare('DELETE FROM auth_sessions WHERE user_id=? AND expires<=unixepoch()').bind(pending.id),
+    );
+
+    const [activated] = await db.batch<{ id: string }>(statements);
+    if (!activated?.results[0]) return response({ pending: true });
+    return response({
+      id: pending.id,
+      username: pending.username,
+      admin: pending.admin,
+      publicKey: pending.publicKey,
+      wrapped: pending.wrapped,
+    });
   }
 
   if (['register', 'login', 'recover', 'reset'].includes(action ?? '')) {
@@ -303,15 +444,59 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
       }
     }
 
-    const [issued, user] = await db.batch([
-      db.prepare(`INSERT OR IGNORE INTO auth_sessions(hash,id,user_id,device,expires)
-        SELECT ?,?,id,?,unixepoch()+2592000 FROM auth_users WHERE username=? AND verifier=? RETURNING id`)
-        .bind(await hash(token), sessionId, device, username, verifier),
+    const tokenHash = await hash(token);
+    const ipHash = await resolveClientIpHash(request);
+    const loginStatements: D1PreparedStatement[] = [
+      db.prepare(`INSERT OR IGNORE INTO auth_sessions(hash,id,user_id,device,device_id,ip_hash,expires)
+        SELECT ?,?,id,?,?,?,unixepoch()+2592000 FROM auth_users WHERE username=? AND verifier=? RETURNING id`)
+        .bind(tokenHash, sessionId, device, deviceId, ipHash, username, verifier),
       db.prepare(`SELECT id,username,admin,public_key AS publicKey,wrapped FROM auth_users
         WHERE username=? AND verifier=?`).bind(username, verifier),
+    ];
+
+    if (deviceId && ipHash) {
+      loginStatements.push(
+        db.prepare(`DELETE FROM auth_sessions
+          WHERE user_id=(SELECT id FROM auth_users WHERE username=?)
+            AND hash<>? AND grant_box IS NULL
+            AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)
+            AND (
+              (device_id<>'' AND device_id=?)
+              OR (
+                NOT EXISTS(
+                  SELECT 1 FROM auth_sessions
+                  WHERE user_id=(SELECT id FROM auth_users WHERE username=?)
+                    AND hash<>? AND grant_box IS NULL AND device_id<>'' AND device_id=?
+                )
+                AND ip_hash<>'' AND ip_hash=? AND device=?
+              )
+            )`)
+          .bind(username, tokenHash, tokenHash, deviceId, username, tokenHash, deviceId, ipHash, device),
+      );
+    } else if (deviceId) {
+      loginStatements.push(
+        db.prepare(`DELETE FROM auth_sessions
+          WHERE user_id=(SELECT id FROM auth_users WHERE username=?)
+            AND hash<>? AND grant_box IS NULL
+            AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)
+            AND device_id<>'' AND device_id=?`)
+          .bind(username, tokenHash, tokenHash, deviceId),
+      );
+    } else if (ipHash) {
+      loginStatements.push(
+        db.prepare(`DELETE FROM auth_sessions
+          WHERE user_id=(SELECT id FROM auth_users WHERE username=?)
+            AND hash<>? AND grant_box IS NULL
+            AND EXISTS(SELECT 1 FROM auth_sessions WHERE hash=?)
+            AND ip_hash<>'' AND ip_hash=? AND device=?`)
+          .bind(username, tokenHash, tokenHash, ipHash, device),
+      );
+    }
+    loginStatements.push(
       db.prepare('DELETE FROM auth_attempts WHERE expires<=unixepoch()'),
       db.prepare('DELETE FROM auth_sessions WHERE user_id=(SELECT id FROM auth_users WHERE username=?) AND expires<=unixepoch()').bind(username),
-    ]);
+    );
+    const [issued, user] = await db.batch(loginStatements);
     return issued!.results[0] ? response(user!.results[0]) : denied();
   }
 
@@ -338,8 +523,8 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
       return changed ? response({ ok: true }) : denied();
     }
     case 'devices': {
-      const devices = await db.prepare(`SELECT id,device,created,expires FROM auth_sessions
-        WHERE user_id=? AND expires>unixepoch() ORDER BY created DESC`).bind(account.id).all();
+      const devices = await db.prepare(`SELECT id,device,device_id AS deviceId,created,expires FROM auth_sessions
+        WHERE user_id=? AND expires>unixepoch() AND grant_box IS NULL ORDER BY created DESC`).bind(account.id).all();
       const policy = account.admin ? await readPolicy() : { registerEnabled: false, emailVerify: true, inviteRequired: false };
       return response({
         devices: devices.results,
@@ -355,9 +540,22 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
       break;
     case 'approve': {
       if (!validSecret.test(field('digest')) || !wrapped) return denied();
-      const inserted = await db.prepare(`INSERT OR IGNORE INTO auth_sessions(hash,id,user_id,device,expires,grant_box)
-        SELECT ?,?,user_id,?,unixepoch()+120,? FROM auth_sessions WHERE id=? AND expires>unixepoch() RETURNING id`)
-        .bind(field('digest'), sessionId, device, wrapped, account.sessionId).first();
+      const approveStatements: D1PreparedStatement[] = [
+        db.prepare('DELETE FROM auth_sessions WHERE user_id=? AND expires<=unixepoch()').bind(account.id),
+      ];
+      if (deviceId) {
+        approveStatements.push(
+          db.prepare(`DELETE FROM auth_sessions WHERE user_id=? AND grant_box IS NOT NULL AND device_id=?`)
+            .bind(account.id, deviceId),
+        );
+      }
+      approveStatements.push(
+        db.prepare(`INSERT OR IGNORE INTO auth_sessions(hash,id,user_id,device,device_id,approver_id,expires,grant_box)
+          SELECT ?,?,user_id,?,?,?,unixepoch()+120,? FROM auth_sessions WHERE id=? AND expires>unixepoch() RETURNING id`)
+          .bind(field('digest'), sessionId, device, deviceId, account.sessionId, wrapped, account.sessionId),
+      );
+      const results = await db.batch<{ id: string }>(approveStatements);
+      const inserted = results.at(-1)?.results[0];
       if (!inserted) return error('此设备已授权或会话过期。');
       break;
     }

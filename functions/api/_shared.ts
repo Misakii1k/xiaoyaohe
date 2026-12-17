@@ -156,7 +156,8 @@ export function corsHeaders(request: Request, methods = 'GET, OPTIONS'): Record<
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': methods,
-    'Access-Control-Allow-Headers': 'Content-Type, Range',
+    'Access-Control-Allow-Headers': 'Content-Type, Range, If-Range',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, ETag',
     Vary: 'Origin',
   };
 }

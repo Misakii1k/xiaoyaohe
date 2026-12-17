@@ -8,6 +8,12 @@ export function forwardCloud(request: Request, send: typeof fetch): Promise<Resp
   }
   const upstream = new Request(service + path, request);
   upstream.headers.delete('cookie');
+  upstream.headers.delete('x-medbox-client-ip');
+  const clientIp = request.headers.get('CF-Connecting-IP')?.trim()
+    || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim();
+  if (clientIp) {
+    upstream.headers.set('x-medbox-client-ip', clientIp);
+  }
   return send(upstream, { redirect: 'manual' });
 }
 

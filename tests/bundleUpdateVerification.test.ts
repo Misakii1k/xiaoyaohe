@@ -186,6 +186,7 @@ describe('Web 增量热更新机制与判断逻辑', () => {
       url: 'https://xiaoyaohe.pages.dev/api/download?tag=v1.0.9&asset=bundle',
       version: '1.0.9',
       sha256: 'd'.repeat(64),
+      threads: 4,
     });
     expect(nativePlugin.applyWebBundle).toHaveBeenCalledWith({
       basePath: '/data/user/0/com.medbox.app/files/bundles/1.0.9',

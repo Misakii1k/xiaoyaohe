@@ -8,7 +8,7 @@ const lifetime = 30 * 86400000;
 
 export async function handleSync(request: Request, env: Env, owner: string, ctx: ExecutionContext) {
   const path = new URL(request.url).pathname;
-  const { id, rev, data, cursor } = await request.json<Record<string, unknown>>();
+  const { id, rev, data, cursor, skipRevs } = await request.json<Record<string, unknown>>();
   const db = env.DB;
   const sql = (query: string, ...args: (number | string)[]) => db.prepare(query).bind(...args);
   const cutoff = Date.now() - lifetime;
@@ -21,16 +21,32 @@ export async function handleSync(request: Request, env: Env, owner: string, ctx:
   }
   if (path === '/sync/pull') {
     if (typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor < 0) return fail('进度无效');
-    const rows = await sql('SELECT rev,id,stamp,size FROM sync_records WHERE owner=? AND backup=0 AND rev>? ORDER BY rev LIMIT 21',
+    const skip = new Set<number>();
+    if (Array.isArray(skipRevs)) {
+      for (const value of skipRevs.slice(0, 200)) {
+        if (typeof value === 'number' && Number.isSafeInteger(value) && value > cursor) skip.add(value);
+      }
+    }
+    const rows = await sql('SELECT rev,id,stamp,size FROM sync_records WHERE owner=? AND backup=0 AND rev>? ORDER BY rev LIMIT 41',
       owner, cursor).all<Entry>();
     const items = [];
     let bytes = 0;
+    let scanned = 0;
+    let nextCursor = cursor;
     for (const row of rows.results) {
+      if (scanned === 40) break;
+      if (skip.has(row.rev)) {
+        scanned += 1;
+        nextCursor = row.rev;
+        continue;
+      }
       if (items.length === 20 || (bytes && bytes + row.size > 2000000)) break;
       items.push({ rev: row.rev, id: row.id, data: await read(row) });
       bytes += row.size;
+      scanned += 1;
+      nextCursor = row.rev;
     }
-    return Response.json({ items, cursor: items.at(-1)?.rev ?? cursor, more: rows.results.length > items.length });
+    return Response.json({ items, cursor: nextCursor, more: rows.results.length > scanned });
   }
   if (path === '/sync/list') {
     await expire.run();

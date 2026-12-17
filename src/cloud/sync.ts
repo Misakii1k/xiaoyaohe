@@ -1,6 +1,6 @@
 import { getSession, type Session } from './auth';
 import { api } from './api';
-import { labels, type Category, type Doc, type Options } from './syncData';
+import { isApplyingCloudChanges, labels, type Category, type Options } from './syncData';
 import { backup, optionsFor, restore, synchronize, waitForWifi, type Conflict, type Listing, type Resolution } from './syncEngine';
 import { el, toast } from '../ui/components';
 import { createButton } from '../ui/primitives/Button';
@@ -51,10 +51,11 @@ async function execute(action: Action, expected?: Session) {
     return;
   }
   pending = true;
-  let user;
+  let user: Session | null | undefined;
   try {
     user = await getSession();
     if (!user || (expected && expected.token !== user.token)) return;
+    const activeUser = user;
     const options = optionsFor(user);
     if (action === 'auto' && !options.auto) return;
     show(user, '正在同步…');
@@ -71,23 +72,32 @@ async function execute(action: Action, expected?: Session) {
       toast(saved ? '云端加密备份已完成' : '内容未变化，无需重复备份');
       return;
     }
-    const conflicts = await synchronize(user, options, typeof action === 'object' ? action : undefined);
+    let autoMerged = 0;
+    await synchronize(activeUser, options, {
+      onProgress(progress) {
+        if (progress.phase === 'push' && progress.total > 1) {
+          show(activeUser, `正在同步（${progress.processed}/${progress.total}）…`, []);
+        } else if (progress.phase === 'apply' && progress.total > 5) {
+          show(activeUser, `正在更新本机数据（${progress.total} 项）…`, []);
+        }
+      },
+      onAutoMerged(count) {
+        autoMerged = count;
+      },
+    });
     failures = 0;
-    if (conflicts.length) {
-      show(user, '有 ' + conflicts.length + ' 项需要确认', conflicts);
-      return;
-    }
     const at = new Date().toLocaleString();
     localStorage.setItem('medbox.sync.at.' + user.id, at);
+    const mergeHint = autoMerged > 0 ? `（已自动合并 ${autoMerged} 项最新数据）` : '';
     if (waitForWifi(options)) {
-      show(user, '照片和备份等待 Wi-Fi 连接，其他数据已同步', []);
+      show(user, '照片和备份等待 Wi-Fi 连接，其他数据已同步' + mergeHint, []);
       return;
     }
-    show(user, '上次同步 ' + at, []);
+    show(user, '上次同步 ' + at + mergeHint, []);
     const last = Number(localStorage.getItem('medbox.sync.backup.' + user.id));
     if (options.daily && Date.now() - last >= 86400000) {
       try {
-        if (await backup(user, options)) show(user, '已同步并备份 ' + at);
+        if (await backup(user, options)) show(user, '已同步并备份 ' + at + mergeHint);
       } catch (error) {
         show(user, '数据已同步，备份失败。' + errorMessage(error));
       }
@@ -104,7 +114,9 @@ export function startCloudSync() {
   if (started) return;
   started = true;
   window.addEventListener('online', () => schedule());
-  window.addEventListener('medbox:data-changed', () => schedule());
+  window.addEventListener('medbox:data-changed', () => {
+    if (!isApplyingCloudChanges()) schedule();
+  });
   window.addEventListener('medbox:cloud-change', event => {
     if ((event as CustomEvent).detail === 'family') return;
     if ((event as CustomEvent).detail === 'auth') current = undefined;
@@ -119,44 +131,21 @@ export function startCloudSync() {
   schedule();
 }
 
+function isSyncBusy(status?: string): boolean {
+  return Boolean(status && (status.startsWith('正在同步') || status.startsWith('正在更新本机')));
+}
+
 export async function getCloudEntryChip(): Promise<PanelChip> {
   try {
     const session = await getSession();
     if (!session) return { text: '未登录', tone: 'muted' };
     const state = current?.id === session.id ? current : undefined;
-    if (state?.conflicts.length) return { text: `${state.conflicts.length} 项待确认`, tone: 'warn' };
-    if (state?.status === '正在同步…') return { text: '同步中', tone: 'info' };
+    if (isSyncBusy(state?.status)) return { text: '同步中', tone: 'info' };
     if (localStorage.getItem('medbox.sync.at.' + session.id)) return { text: '已同步', tone: 'ok' };
     return { text: session.username, tone: 'ok' };
   } catch {
     return { text: '未登录', tone: 'muted' };
   }
-}
-
-function summary(doc?: Doc) {
-  if (!doc) return '已删除';
-  if (doc.kind === 'medicine') {
-    const med = doc.value.meds[0];
-    if (!med || med.deleted) return '已删除';
-    const timing = doc.value.rules.filter(r => !r.deleted && r.enabled).map(r => r.timeLocal).join('、');
-    const stock = med.inventory ? '剩余 ' + med.inventory.remaining + med.inventory.unit : '';
-    return [
-      med.name,
-      med.dosageText,
-      med.amountPerDose,
-      timing,
-      stock,
-      doc.value.logs.length + ' 条记录',
-      new Date(med.updatedAt).toLocaleString(),
-    ].filter(Boolean).join(' · ');
-  }
-  if (doc.kind === 'appearance') {
-    return { dark: '深色', light: '浅色', system: '跟随系统' }[doc.value.theme]
-      + (doc.value.care ? ' · 关怀大字' : '');
-  }
-  if (doc.kind === 'periods') return doc.value.timeLocal;
-  if (doc.kind === 'profile') return doc.value.name || '头像';
-  return labels[doc.kind];
 }
 
 function confirmAction(label: string, message: string, accept: () => void, danger = false) {
@@ -184,9 +173,8 @@ function countSelectedCategories(options: Options): number {
   return (Object.keys(labels) as Category[]).filter(k => options[k]).length;
 }
 
-function resolveBadge(statusText: string, conflictCount: number): { text: string; tone: 'ok' | 'warn' | 'info' | 'muted' } {
-  if (conflictCount > 0) return { text: `${conflictCount} 项待确认`, tone: 'warn' };
-  if (statusText === '正在同步…') return { text: '同步中', tone: 'info' };
+function resolveBadge(statusText: string): { text: string; tone: 'ok' | 'warn' | 'info' | 'muted' } {
+  if (isSyncBusy(statusText)) return { text: '同步中', tone: 'info' };
   if (statusText.includes('离线') || statusText.includes('未完成') || statusText.includes('失败')) {
     return { text: '待重试', tone: 'warn' };
   }
@@ -257,7 +245,7 @@ export function createCloudSyncSections(user: Session, signal?: AbortSignal): Cl
   const autoRow = el('label', { class: 'cloud-inline-toggle' }, [
     el('span', { class: 'cloud-inline-toggle-copy' }, [
       el('span', { class: 'cloud-inline-toggle-title', text: '自动同步' }),
-      el('span', { class: 'cloud-inline-toggle-desc', text: '数据变动或切回应用时自动与云端保持一致' }),
+      el('span', { class: 'cloud-inline-toggle-desc', text: '自动合并各设备最新数据，无需手动逐条确认' }),
     ]),
     autoSwitch,
   ]);
@@ -371,7 +359,7 @@ export function createCloudSyncSections(user: Session, signal?: AbortSignal): Cl
     ]);
 
     const renderList = () => {
-      const busy = current?.id === user.id && current.status === '正在同步…';
+      const busy = current?.id === user.id && isSyncBusy(current.status);
       backupBtn.disabled = busy;
       if (listingError) {
         quotaSummary.textContent = listingError;
@@ -511,62 +499,14 @@ export function createCloudSyncSections(user: Session, signal?: AbortSignal): Cl
     const last = localStorage.getItem('medbox.sync.at.' + user.id);
     const state = current?.id === user.id ? current : undefined;
     const text = state?.status ?? (last ? '上次同步 ' + last : '等待首次同步');
-    const conflictCount = state?.conflicts.length ?? 0;
     statusLine.textContent = text;
-    const badge = resolveBadge(text, conflictCount);
+    const badge = resolveBadge(text);
     badgeEl.className = `cloud-pill tone-${badge.tone}`;
     badgeEl.textContent = badge.text;
-    manualBtn.disabled = state?.status === '正在同步…';
+    manualBtn.disabled = isSyncBusy(state?.status);
 
     conflictHost.replaceChildren();
-    conflictHost.hidden = conflictCount === 0;
-    if (conflictCount > 0) {
-      conflictHost.append(
-        el('div', { class: 'cloud-banner is-warn' }, [
-          el('span', { text: `发现 ${conflictCount} 项数据在两台设备上同时修改，请逐项选择保留哪一端。` }),
-        ]),
-      );
-      for (const entry of state?.conflicts ?? []) {
-        const localDetails = summary(entry.local);
-        const remoteDetails = summary(entry.remote);
-        const card = el('div', { class: 'cloud-conflict-card' }, [
-          el('p', { class: 'cloud-conflict-reason', text: entry.reason }),
-          el('div', { class: 'cloud-conflict-grid' }, [
-            el('div', { class: 'cloud-conflict-side' }, [
-              el('div', { class: 'cloud-stack' }, [
-                el('span', { class: 'cloud-conflict-side-label', text: '本机版本' }),
-                el('p', { class: 'cloud-conflict-side-detail', text: localDetails }),
-              ]),
-              createButton({
-                label: '保留本机',
-                variant: 'secondary',
-                onClick: () => confirmAction(
-                  '保留本机',
-                  '所选版本将覆盖云端这组记录：' + localDetails,
-                  () => void run({ ...entry.version, keepLocal: true }, user),
-                ),
-              }),
-            ]),
-            el('div', { class: 'cloud-conflict-side' }, [
-              el('div', { class: 'cloud-stack' }, [
-                el('span', { class: 'cloud-conflict-side-label', text: '云端版本' }),
-                el('p', { class: 'cloud-conflict-side-detail', text: remoteDetails }),
-              ]),
-              createButton({
-                label: '保留云端',
-                variant: 'secondary',
-                onClick: () => confirmAction(
-                  '保留云端',
-                  '所选版本将覆盖本机这组记录：' + remoteDetails,
-                  () => void run({ ...entry.version, keepLocal: false }, user),
-                ),
-              }),
-            ]),
-          ]),
-        ]);
-        conflictHost.append(card);
-      }
-    }
+    conflictHost.hidden = true;
 
     if (state?.status.includes('备份') || state?.status.includes('已恢复')) {
       void fetchListing();

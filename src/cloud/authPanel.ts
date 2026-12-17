@@ -18,6 +18,7 @@ import {
   getRegistrationPolicy,
   getSession,
   loginTicket,
+  parseLoginQr,
   randomSecret,
   resetPassword,
   rotateCredentials,
@@ -190,7 +191,7 @@ interface DeviceList {
   devices: { id: string; device: string; created: number }[];
 }
 
-function openQrLoginSheet(onChange: () => void) {
+function openQrLoginSheet(onChange: () => void, signal?: AbortSignal) {
   const body = el('div', { class: 'cloud-sheet-body' });
   const status = el('p', { class: 'cloud-status-msg', role: 'status' });
   const setStatus = (msg: string, tone: 'error' | 'ok' | 'default' = 'default') => {
@@ -201,41 +202,166 @@ function openQrLoginSheet(onChange: () => void) {
     el('div', { class: 'cloud-empty-state', text: '正在生成登录二维码…' }),
   ]);
 
+  let closed = false;
+  let generation = 0;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let countdownTimer: ReturnType<typeof setInterval> | undefined;
+  let activePoll: (() => void) | null = null;
+
+  const clearTimers = () => {
+    if (pollTimer !== undefined) {
+      clearTimeout(pollTimer);
+      pollTimer = undefined;
+    }
+    if (countdownTimer !== undefined) {
+      clearInterval(countdownTimer);
+      countdownTimer = undefined;
+    }
+  };
+
+  const onVisibility = () => {
+    if (!document.hidden && !closed) activePoll?.();
+  };
+
+  const cleanup = () => {
+    closed = true;
+    generation += 1;
+    activePoll = null;
+    clearTimers();
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
+
   const sheet = openBottomSheet({
     label: '扫码登录',
     content: [body],
+    onClose: cleanup,
   });
+
+  document.addEventListener('visibilitychange', onVisibility);
+  signal?.addEventListener('abort', () => {
+    if (!closed) sheet.close();
+  }, { once: true });
 
   body.append(
     el('div', { class: 'cloud-sheet-head' }, [
       el('h2', { class: 'cloud-sheet-title', text: '扫码登录' }),
       createButton({ label: '关闭', variant: 'text', onClick: () => sheet.close() }),
     ]),
-    el('p', { class: 'cloud-hint-text', text: '请在两分钟内，使用已登录的手机进入「账号与云端同步 → 登录设备与扫码授权」扫描下方二维码。' }),
+    el('p', { class: 'cloud-hint-text', text: '请使用已登录的手机进入「账号与云端同步 → 登录设备与扫码授权」扫描下方二维码，对方确认后本机将自动登录。' }),
     qrSlot,
     status,
   );
 
-  void (async () => {
+  const startTicket = async () => {
+    const gen = ++generation;
+    clearTimers();
+    activePoll = null;
+    setStatus('');
+    qrSlot.replaceChildren(el('div', { class: 'cloud-empty-state', text: '正在生成登录二维码…' }));
+
     try {
       const ticket = await loginTicket();
+      if (closed || gen !== generation) return;
       const canvas = await createQrCanvas(ticket.qr);
-      const claimBtn = makeActionButton(
-        '已授权，完成登录',
-        async () => {
-          await ticket.claim();
-          sheet.close();
-          toast('登录成功');
-          onChange();
-        },
-        'primary',
-        setStatus,
-      );
-      qrSlot.replaceChildren(el('div', { class: 'cloud-qr-box' }, [canvas]), claimBtn);
+      if (closed || gen !== generation) return;
+
+      const qrBox = el('div', { class: 'cloud-qr-box', 'data-testid': 'cloud-qr-login-box' }, [canvas]);
+      qrBox.dataset.qr = ticket.qr;
+      qrSlot.replaceChildren(qrBox);
+
+      const showExpired = () => {
+        if (closed || gen !== generation) return;
+        clearTimers();
+        activePoll = null;
+        setStatus('登录码已过期，请重新生成后再扫码。', 'error');
+        qrSlot.replaceChildren(
+          el('div', { class: 'cloud-empty-state', text: '当前登录二维码已失效' }),
+          createButton({
+            label: '重新生成二维码',
+            variant: 'primary',
+            onClick: () => void startTicket(),
+          }),
+        );
+      };
+
+      const updateCountdown = () => {
+        if (closed || gen !== generation) return;
+        const left = Math.ceil((ticket.expiresAt - Date.now()) / 1000);
+        if (left <= 0) {
+          showExpired();
+          return;
+        }
+        if (!status.classList.contains('is-error')) {
+          setStatus(`等待已登录设备确认授权（剩余 ${left} 秒）…`, 'default');
+        }
+      };
+
+      updateCountdown();
+      countdownTimer = setInterval(updateCountdown, 1000);
+
+      let polling = false;
+      const pollOnce = async () => {
+        if (closed || gen !== generation || polling) return;
+        if (Date.now() >= ticket.expiresAt) {
+          showExpired();
+          return;
+        }
+        polling = true;
+        try {
+          const state = await ticket.tryClaim();
+          if (closed || gen !== generation) return;
+          if (state === 'claimed') {
+            clearTimers();
+            activePoll = null;
+            sheet.close();
+            toast('登录成功');
+            onChange();
+            return;
+          }
+          if (status.classList.contains('is-error')) {
+            status.className = 'cloud-status-msg';
+            updateCountdown();
+          }
+          pollTimer = setTimeout(() => void pollOnce(), 1500);
+        } catch (error) {
+          if (closed || gen !== generation) return;
+          const message = error instanceof Error ? error.message : '网络波动，正在自动重试…';
+          const isFatal = /已关联其他账号|密钥格式错误|凭据无效/.test(message);
+          if (isFatal) {
+            clearTimers();
+            activePoll = null;
+            setStatus(message, 'error');
+            return;
+          }
+          setStatus('网络波动，正在自动等待确认…', 'default');
+          pollTimer = setTimeout(() => void pollOnce(), 2500);
+        } finally {
+          polling = false;
+        }
+      };
+
+      activePoll = () => {
+        if (pollTimer !== undefined) {
+          clearTimeout(pollTimer);
+          pollTimer = undefined;
+        }
+        void pollOnce();
+      };
+      pollTimer = setTimeout(() => void pollOnce(), 1200);
     } catch (error) {
+      if (closed || gen !== generation) return;
       setStatus(error instanceof Error ? error.message : '生成二维码失败，请重试。', 'error');
+      qrSlot.replaceChildren(
+        createButton({
+          label: '重新生成二维码',
+          variant: 'primary',
+          onClick: () => void startTicket(),
+        }),
+      );
     }
-  })();
+  };
+
+  void startTicket();
 }
 
 function openRecoverPasswordSheet(prefillAccount: string, onChange: () => void) {
@@ -404,7 +530,7 @@ export async function renderUnauthenticatedPanel(host: HTMLElement, onChange: ()
       createButton({
         label: '扫码登录',
         variant: 'secondary',
-        onClick: () => openQrLoginSheet(onChange),
+        onClick: () => openQrLoginSheet(onChange, signal),
       }),
       createButton({
         label: '忘记密码',
@@ -857,15 +983,26 @@ export function createAccountSecuritySections(session: Session, onChange: () => 
       }
     };
 
+    let sheetClosed = false;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
     const scanBtn = createButton({
       label: '扫码授权新设备',
       variant: 'primary',
       onClick: () => void openQrScanner('扫描新设备登录码', qr => {
+        setStatus('');
+        let targetName = '新设备';
+        try {
+          targetName = parseLoginQr(qr).deviceName;
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : '登录码无效或已过期，请重新生成。', 'error');
+          return;
+        }
         approveSlot.replaceChildren(
           el('div', { class: 'cloud-card' }, [
             el('p', {
               class: 'cloud-hint-text',
-              text: '请确认这是您自己的设备。授权后，该设备可以解密并同步此账号下的用药数据。',
+              text: `请确认这是您自己的设备（${targetName}）。确认授权后，对方将自动完成登录并同步此账号下的用药数据。`,
             }),
             el('div', { class: 'cloud-action-row' }, [
               createButton({
@@ -879,10 +1016,14 @@ export function createAccountSecuritySections(session: Session, onChange: () => 
                   await approveDevice(session, qr);
                   approveSlot.replaceChildren(
                     el('div', { class: 'cloud-banner is-info' }, [
-                      el('span', { text: '已授权，请在新设备上点击「已授权，完成登录」。' }),
+                      el('span', { text: `已确认授权「${targetName}」，新设备将自动完成登录。` }),
                     ]),
                   );
                   await loadDevices();
+                  if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+                  refreshTimer = setTimeout(() => {
+                    if (!sheetClosed) void loadDevices();
+                  }, 2500);
                 },
                 'primary',
                 setStatus,
@@ -895,6 +1036,13 @@ export function createAccountSecuritySections(session: Session, onChange: () => 
 
     const sheet = openBottomSheet({
       label: '登录设备与扫码授权',
+      onClose: () => {
+        sheetClosed = true;
+        if (refreshTimer !== undefined) {
+          clearTimeout(refreshTimer);
+          refreshTimer = undefined;
+        }
+      },
       content: [
         el('div', { class: 'cloud-sheet-body' }, [
           el('div', { class: 'cloud-sheet-head' }, [

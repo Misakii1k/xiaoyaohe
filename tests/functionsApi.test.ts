@@ -9,6 +9,7 @@ import {
   onRequestPost as downloadPost,
 } from '../functions/api/download';
 import { onRequestGet as versionGet, onRequestHead as versionHead } from '../functions/version.json';
+import { forwardCloud } from '../functions/api/cloud/[[path]]';
 import { parseReleaseTag, releaseApiUrl, pickApkAsset, sanitizeDownloadFilename } from '../functions/api/_shared';
 
 const TOKEN = 'test-token';
@@ -236,6 +237,79 @@ describe('Cloudflare Functions: download 代理', () => {
     expect(verHeadRes.status).toBe(200);
 
     expect(sanitizeDownloadFilename('evil"\r\nname.apk')).toBe('evil___name.apk');
+  });
+
+  it('HEAD 与 GET 返回强 ETag，支持 Range/If-Range 校验以适配多线程分片下载', async () => {
+    const seenRanges: Array<string | undefined> = [];
+    globalThis.fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/assets/')) {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenRanges.push(headers.Range);
+        if (headers.Range) {
+          return new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 206,
+            headers: {
+              'content-length': '4',
+              'content-range': 'bytes 0-3/32095374',
+            },
+          });
+        }
+        return new Response(new Uint8Array([9, 9]), {
+          status: 200,
+          headers: { 'content-length': '32095374' },
+        });
+      }
+      return jsonResponse(RELEASE_FIXTURE);
+    }) as unknown as typeof fetch;
+
+    const headRes = await downloadHead({
+      request: request('/api/download?tag=v1.0.0'),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    const etag = headRes.headers.get('etag');
+    expect(etag).toBe('"gh-asset-2-32095374"');
+    expect(headRes.headers.get('accept-ranges')).toBe('bytes');
+
+    // If-Range 与强 ETag 一致时，透传 Range 返回 206
+    const partialRes = await downloadGet({
+      request: new Request('https://xiaoyaohe.pages.dev/api/download?tag=v1.0.0', {
+        headers: { Range: 'bytes=0-3', 'If-Range': etag! },
+      }),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    expect(partialRes.status).toBe(206);
+    expect(partialRes.headers.get('content-range')).toBe('bytes 0-3/32095374');
+    expect(partialRes.headers.get('etag')).toBe(etag);
+    expect(seenRanges[0]).toBe('bytes=0-3');
+
+    // If-Range 不一致时（资源已更新），忽略 Range 回落完整 200
+    const mismatchRes = await downloadGet({
+      request: new Request('https://xiaoyaohe.pages.dev/api/download?tag=v1.0.0', {
+        headers: { Range: 'bytes=0-3', 'If-Range': '"stale-etag"' },
+      }),
+      env: { GITHUB_TOKEN: TOKEN },
+    });
+    expect(mismatchRes.status).toBe(200);
+    expect(seenRanges[1]).toBeUndefined();
+  });
+
+  it('cloud 转发代理剥离伪造 IP 头并注入可信 CF-Connecting-IP', async () => {
+    let forwardedIp: string | null = null;
+    const req = new Request('https://xiaoyaohe.pages.dev/api/cloud/auth/claim', {
+      method: 'POST',
+      headers: {
+        'CF-Connecting-IP': '203.0.113.88',
+        'X-Medbox-Client-IP': '1.2.3.4',
+      },
+      body: '{}',
+    });
+    const res = await forwardCloud(req, async upstream => {
+      forwardedIp = (upstream as Request).headers.get('x-medbox-client-ip');
+      return Response.json({ pending: true });
+    });
+    expect(res.ok).toBe(true);
+    expect(forwardedIp).toBe('203.0.113.88');
   });
 });
 
