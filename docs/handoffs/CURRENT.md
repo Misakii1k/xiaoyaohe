@@ -1,9 +1,17 @@
 # Current Integration State
 
-Updated: 2026-12-15
+Updated: 2026-12-17
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.4.2 (versionCode 110)
-Latest integration tag: v1.4.2
+Product version: 1.4.3 (versionCode 111)
+Latest integration tag: v1.4.3
+
+## Release v1.4.3 (versionCode 111, workspace/claude)
+
+- **扫码登录设备去重与单向授权自动登录**：远程 D1 `auth_sessions` 增量添加 `device_id`、`ip_hash`、`approver_id` 及联合索引 `auth_sessions_dedup`，Pages 代理 `functions/api/cloud/[[path]].ts` 透传可信客户端 IP；`/auth/devices` 过滤未认领临时授权，`/auth/claim` 与 `/auth/login` 按 `device_id` 与 `(ip_hash, device)`（保护 `approver_id`）两层去重；被授权方移除手动确认按钮并自动 1.5s 只读轮询认领，授权方确认后新设备自动登录。
+- **云端智能自动同步与大数据量优化**：重构 `src/cloud/{syncMerge,syncData,syncEngine,sync}.ts` 为字段级三路合并 + 最新时间戳自动收敛引擎，取消逐条手动冲突确认；新增 O(1) 未变更跳过解密、照片编码缓存、`@remote` 轻量基线物化、4 路并发上传、`/sync/pull` `skipRevs` 跳过回传、同步落库防回环及并发冲突自动重试自愈；远程 Worker `xiaoyaohe-cloud` 已部署（版本 `1d955840`）。
+- **更新下载默认 4 线程分片并发与断点续传**：升级 Android 原生 `ResumableHttpDownloader.java` 与 `ApkDistributionPlugin.java` 默认 4 线程 HTTP Range 分片并发 + 分片级断点续传 + 自动降级单线程；`functions/api/download.ts` 新增 120s 边缘资产元数据短缓存、强 `ETag` 与 `If-Range` 校验；完整包与轻量包进度条展示实时下载速率与并发线程数。
+- **发布说明**：`docs/releases/1.4.3.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,140,651` 字节（较 v1.4.2 的 `21,120,303` +20,348），SHA-256 `bd6bce18c733cad98682ef9943fef48c741521bb299eab71f511570e7a04072d`；Web Bundle `8,492,835` 字节（较 v1.4.2 的 `8,488,791` +4,044），SHA-256 `25c38e4c6790c245341b1b357ed86988d294847edb0652a70e113365f39043ac`；`updateScope=native`，`minNativeVersionCode=111`。
 
 ## Release v1.4.2 (versionCode 110, workspace/claude)
 

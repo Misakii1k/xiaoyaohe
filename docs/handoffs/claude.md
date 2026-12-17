@@ -2,11 +2,31 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-15
+Updated: 2026-12-17
 Status: active
-Latest version: `1.4.2` (Android `versionCode: 110`, 随 `v1.4.2` 发布上线)
+Latest version: `1.4.3` (Android `versionCode: 111`, 随 `v1.4.3` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 108. 扫码设备去重、单向扫码确认、智能云同步与默认多线程更新下载（`workspace/claude`，随 v1.4.3 / 111 发布）
+
+1. **登录设备去重（同设备 / 同 IP 不重复累积）**（`cloud/auth.sql`、`cloud/auth.ts`、`functions/api/cloud/[[path]].ts`、`src/cloud/auth.ts`）：
+   - `auth_sessions` 表增量扩展 `device_id`、`ip_hash`、`approver_id` 列及联合索引 `auth_sessions_dedup`；Pages 转发代理剥离伪造头并注入可信 `X-Medbox-Client-IP`；
+   - 客户端新增持久 `getCloudDeviceId()`（落盘 `localStorage`，关闭标签页不丢）与更细粒度设备标识（区分平台/浏览器/机型）；
+   - `/auth/devices` 过滤未认领临时行（`grant_box IS NULL`）；`/auth/claim` 与 `/auth/login` 采用两层去重：同 `device_id` 精确替换旧会话，首次出现的 `device_id`（清缓存/无痕/旧端）回落按 `(ip_hash, device)` 去重且排除授权方自身（`approver_id`），彻底消除重复记录且同 Wi-Fi 下手机与电脑互不误踢。
+2. **扫码授权单向确认（被授权方零点击）**（`src/cloud/auth.ts`、`src/cloud/authPanel.ts`、`cloud/auth.ts`）：
+   - 登录后二维码扩展为 6 段（含 `deviceId`，向下兼容 5 段），授权方确认卡直显目标设备名；
+   - 被授权方移除「已授权，完成登录」手动确认按钮，展示二维码后自动 1.5s 静默轮询 `/auth/claim`（未授权期间后端纯只读零写入），授权方确认后新设备自动完成登录、关闭弹窗并触发同步；超时提供原地「重新生成二维码」。
+3. **云端智能自动同步与大数据量优化**（`src/cloud/{syncMerge,syncData,syncEngine,sync}.ts`、`cloud/sync.ts`、`docs/cloud.md`）：
+   - 重构 `syncMerge.ts` 与 `syncEngine.ts` 为确定性、可交换的字段级三路合并 + 最新时间戳优先引擎（支持药品/库存/打卡/规则/时段/照片/对话/个人资料/外观/AI 服务商与密钥全类别自动收敛，移除逐条手动冲突确认列表）；
+   - 修复远端覆盖 `state.remote` 时需先物化 `@remote` 共同基准的关键边界、抑制 `applyChanges` 触发的同步回环、新增 4 路并发上传、未变更记录 O(1) 跳过解密、照片编码缓存、`/sync/pull` `skipRevs` 防回传，以及服务端/本地并发编辑自动重试自愈（最多 3 轮）。
+4. **更新下载默认 4 线程分片并发与断点续传**（`android/.../ResumableHttpDownloader.java`、`android/.../ApkDistributionPlugin.java`、`functions/api/download.ts`、`functions/api/_shared.ts`、`src/sync/lan/apkTransport.ts`、`src/pages/settings/panels/AppUpdatePanel.ts`、`src/ui/HomeUpdateBottomSheet.ts`）：
+   - 原生下载器默认 4 线程并发 HTTP Range 分片下载（≥ 256 KB 自动开启，`FileChannel.write(buf, pos)` 无锁写盘、分片级 `.part.meta` 原子持久化断点续传、单分片独立退避重连、不支持 Range 时自动静默降级单线程）；
+   - `/api/download` 补齐 120s 边缘资产元数据短缓存、强 `ETag` 与 `If-Range` 校验；完整包与轻量包进度栏默认展示实时下载速率与并发线程数。
+5. **验证**：`npm run typecheck` 与 `npx tsc -p cloud` 0 错误；全量 Vitest 122 文件 / 863 项通过（扩充 `cloudAuth.test.ts`、`cloudSync.test.ts`、`functionsApi.test.ts`、`bundleUpdateVerification.test.ts`）；Android `ResumableHttpDownloaderTest`（含 4 线程并发、单分片断流跨调用续传与 200 降级单线程）`BUILD SUCCESSFUL`；Playwright 4 视口 12/12 全过（含新增双端扫码单向确认 + 重复扫码去重 + 并发智能同步 E2E）；`npm run build` 成功。
+6. **上线与产物**：
+   - 远程 D1 `xiaoyaohe-cloud` 已完成 `device_id`、`ip_hash`、`approver_id` 增量加列与 `auth_sessions_dedup` 索引迁移，Worker `xiaoyaohe-cloud` 已部署上线（版本 `1d955840-dee6-448b-a180-28e58d5496f6`）；
+   - `release-build.mjs` 全量门禁与两遍签名出包通过（138 内嵌资源校验通过）；APK `21,140,651` 字节（SHA-256 `bd6bce18c733cad98682ef9943fef48c741521bb299eab71f511570e7a04072d`，较 v1.4.2 +20,348），Web Bundle `8,492,835` 字节（SHA-256 `25c38e4c6790c245341b1b357ed86988d294847edb0652a70e113365f39043ac`）；`updateScope=native`，`minNativeVersionCode=111`。
 
 ### 107. 扣库存时机双模式与云端注册发码容错升级（`workspace/claude`）
 
