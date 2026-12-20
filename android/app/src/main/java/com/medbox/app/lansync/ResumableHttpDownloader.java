@@ -30,18 +30,18 @@ import java.util.concurrent.atomic.AtomicReference;
  * 支持多线程 HTTP Range 分片并发下载、分片级断点续传与网络波动自动重连的下载器。
  *
  * 设计要点：
- * 1. 默认启用 4 线程并发分片下载（文件 ≥ 256 KB 且服务端支持 Range），显著提升弱网/高延迟链路的下载吞吐；
+ * 1. 默认启用 2 线程并发分片下载（文件 ≥ 256 KB 且服务端支持 Range），在弱网稳定性与下载吞吐间取得平衡；
  * 2. 若服务端不支持 Range、文件体积较小或意外返回 200 OK，自动平滑降级为单线程断点续传；
  * 3. 多线程模式下通过 `FileChannel.write(ByteBuffer, position)` 无锁并发写入各自非重叠字节区间，
  *    并在 `<destPath>.part.meta` 持久化每个分片的精确断点（通过 `.part.meta.tmp` 原子更新）；
  * 4. 单个分片遇弱网断流、超时、429/5xx 时独立退避重连（字节推进即清零连续失败计数），失败后保留 `.part` 供下次续传；
  * 5. 全部字节校验无误后原子移动到目标文件 `destFile` 并清理分片元文件。
  */
-final class ResumableHttpDownloader {
+public final class ResumableHttpDownloader {
 
-    static final int DEFAULT_THREAD_COUNT = 4;
-    static final int MAX_THREAD_COUNT = 8;
-    static final long MIN_MULTITHREAD_BYTES = 256L * 1024L;
+    public static final int DEFAULT_THREAD_COUNT = 2;
+    public static final int MAX_THREAD_COUNT = 8;
+    public static final long MIN_MULTITHREAD_BYTES = 256L * 1024L;
     static final int DEFAULT_MAX_RECONNECT_ATTEMPTS = 6;
     static final int DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
     static final int DEFAULT_READ_TIMEOUT_MS = 60_000;
@@ -49,9 +49,9 @@ final class ResumableHttpDownloader {
     static final int MULTI_BUFFER_SIZE = 64 * 1024;
     static final int MAX_REDIRECTS = 6;
     static final String USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Xiaoyaohe/1.4.3";
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Xiaoyaohe/1.5.0";
 
-    interface ProgressListener {
+    public interface ProgressListener {
         void onProgress(
                 long received,
                 long total,
@@ -63,7 +63,7 @@ final class ResumableHttpDownloader {
         );
     }
 
-    interface DetailedProgressListener {
+    public interface DetailedProgressListener {
         void onProgress(
                 long received,
                 long total,
@@ -133,7 +133,7 @@ final class ResumableHttpDownloader {
     private final int threadCount;
     private final long minMultithreadBytes;
 
-    ResumableHttpDownloader() {
+    public ResumableHttpDownloader() {
         this(
                 DEFAULT_MAX_RECONNECT_ATTEMPTS,
                 1_000L,
@@ -144,7 +144,7 @@ final class ResumableHttpDownloader {
         );
     }
 
-    ResumableHttpDownloader(int threadCount) {
+    public ResumableHttpDownloader(int threadCount) {
         this(
                 DEFAULT_MAX_RECONNECT_ATTEMPTS,
                 1_000L,
@@ -200,7 +200,7 @@ final class ResumableHttpDownloader {
         return new File(destFile.getAbsolutePath() + ".part.meta.tmp");
     }
 
-    static void cleanupPartialFiles(File destFile) {
+    public static void cleanupPartialFiles(File destFile) {
         if (destFile == null) return;
         File part = partFileOf(destFile);
         File meta = metaFileOf(destFile);
@@ -255,7 +255,7 @@ final class ResumableHttpDownloader {
         }
     }
 
-    long download(String initialUrl, File destFile, ProgressListener listener) throws IOException {
+    public long download(String initialUrl, File destFile, ProgressListener listener) throws IOException {
         DetailedProgressListener adapted = listener == null
                 ? null
                 : (received, total, percent, reconnecting, attempt, maxAttempts, resumedFrom, threads, speedBytesPerSec) ->
@@ -263,7 +263,7 @@ final class ResumableHttpDownloader {
         return downloadDetailed(initialUrl, destFile, adapted);
     }
 
-    long downloadDetailed(String initialUrl, File destFile, DetailedProgressListener listener) throws IOException {
+    public long downloadDetailed(String initialUrl, File destFile, DetailedProgressListener listener) throws IOException {
         File parent = destFile.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw new IOException("Cannot create parent dir: " + parent.getAbsolutePath());

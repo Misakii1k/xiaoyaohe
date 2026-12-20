@@ -23,15 +23,19 @@ android {
     }
     kotlinOptions {
         jvmTarget = '21'
-        // CameraX 的 Proxy.getImage 带 ExperimentalGetImage 注解，全局 opt-in 省样板
-        freeCompilerArgs += ["-opt-in=androidx.camera.core.ExperimentalGetImage"]
+        // CameraX 与 Material 3 Expressive 实验/新 API 全局 opt-in 省样板
+        freeCompilerArgs += [
+            "-opt-in=androidx.camera.core.ExperimentalGetImage",
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi"
+        ]
     }
     defaultConfig {
         applicationId "com.medbox.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 111
-        versionName "1.4.3"
+        versionCode 112
+        versionName "1.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -74,12 +78,17 @@ dependencies {
     implementation project(':capacitor-android')
     // ── 液态玻璃全屏提醒页（Kotlin + Compose + Kyant0/AndroidLiquidGlass）──
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
-    // Compose 栈：backdrop 1.0.6 的 POM 声明 androidx.compose 1.10.3（不走 JetBrains 线），
-    // 且其 android 变体不带出传递依赖，须显式声明同一版本避免双运行时类冲突。
-    // 文字用 foundation 的 BasicText（material3 无对应稳定版，不引入）。
+    // ── 纯原生 Android 1.5.0：Jetpack Compose + Material 3 Expressive ──
     implementation "androidx.compose.foundation:foundation:$androidxComposeVersion"
     implementation "androidx.compose.ui:ui:$androidxComposeVersion"
     implementation "androidx.compose.ui:ui-graphics:$androidxComposeVersion"
+    implementation "androidx.compose.ui:ui-tooling-preview:$androidxComposeVersion"
+    implementation "androidx.compose.material3:material3:1.4.0"
+    implementation "androidx.compose.material:material-icons-extended:1.7.8"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.9.0"
+    implementation "androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
     implementation "io.github.kyant0:shapes:1.2.0"
     implementation "androidx.activity:activity-compose:$androidxActivityVersion"
     // 扫码解除强制提醒：CameraX 取景 + ZXing QR 解码（纯 Java，无内置识别模型，控体积；

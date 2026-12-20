@@ -356,8 +356,8 @@ public class ResumableHttpDownloaderTest {
             assertEquals(payload.length, bytes);
             assertArrayEquals(payload, Files.readAllBytes(dest.toPath()));
             assertEquals(1, headCount.get());
-            assertEquals(4, chunkRanges.size());
-            assertEquals(4, reportedThreads.get());
+            assertEquals(2, chunkRanges.size());
+            assertEquals(2, reportedThreads.get());
             assertTrue("Expected concurrent chunk requests, observed max=" + maxInFlight.get(), maxInFlight.get() >= 2);
             assertFalse(ResumableHttpDownloader.partFileOf(dest).exists());
             assertFalse(ResumableHttpDownloader.metaFileOf(dest).exists());
@@ -367,7 +367,7 @@ public class ResumableHttpDownloaderTest {
     @Test
     public void multiThreadRecoversSingleChunkDropAndResumesAcrossCalls() throws Exception {
         byte[] payload = makePayload(512 * 1024);
-        int chunkSize = payload.length / 4; // 128 KB per chunk
+        int chunkSize = payload.length / 2; // 256 KB per chunk (2 线程默认分片)
         AtomicInteger chunk2Requests = new AtomicInteger(0);
         List<String> secondCallRanges = Collections.synchronizedList(new ArrayList<>());
         AtomicInteger phase = new AtomicInteger(1);
@@ -391,8 +391,8 @@ public class ResumableHttpDownloaderTest {
             int end = bounds[1];
             int len = end - start + 1;
 
-            // 第 1 阶段故意让第 2 号分片（起始 256KB）截断并连续 503，迫使首次调用失败但保留其他 3 个已完成分片
-            if (phase.get() == 1 && start >= chunkSize * 2 && start < chunkSize * 3) {
+            // 第 1 阶段故意让第 1 号分片（起始 256KB）截断并连续 503，迫使首次调用失败但保留第 0 号已完成分片
+            if (phase.get() == 1 && start >= chunkSize && start < chunkSize * 2) {
                 int hit = chunk2Requests.incrementAndGet();
                 if (hit == 1) {
                     Map<String, String> resp = new HashMap<>();
@@ -442,8 +442,8 @@ public class ResumableHttpDownloaderTest {
             assertEquals(payload.length, bytes);
             assertArrayEquals(payload, Files.readAllBytes(dest.toPath()));
             assertEquals(1, secondCallRanges.size());
-            assertEquals("bytes=" + (chunkSize * 2 + 32 * 1024) + "-" + (chunkSize * 3 - 1), secondCallRanges.get(0));
-            assertEquals(chunkSize * 3 + 32 * 1024, observedResumedFrom[0]);
+            assertEquals("bytes=" + (chunkSize + 32 * 1024) + "-" + (chunkSize * 2 - 1), secondCallRanges.get(0));
+            assertEquals(chunkSize + 32 * 1024, observedResumedFrom[0]);
             assertFalse(ResumableHttpDownloader.partFileOf(dest).exists());
             assertFalse(ResumableHttpDownloader.metaFileOf(dest).exists());
         }

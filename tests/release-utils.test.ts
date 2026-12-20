@@ -689,6 +689,14 @@ describe('release version validation', () => {
         androidVersionCode: 111,
       }),
     ).toEqual({ version: '1.4.3', versionCode: 111 });
+    expect(
+      validateReleaseVersions({
+        packageVersion: '1.5.0',
+        lockVersion: '1.5.0',
+        androidVersionName: '1.5.0',
+        androidVersionCode: 112,
+      }),
+    ).toEqual({ version: '1.5.0', versionCode: 112 });
   });
 
   it('requires plain-language notes for the current release version', () => {
@@ -903,7 +911,7 @@ describe('Android-only distribution contract', () => {
 
     expect(packageJson).toMatchObject({
       name: 'xiaoyaohe',
-      version: '1.4.3',
+      version: '1.5.0',
       description: expect.stringContaining('Android App'),
       dependencies: { qrcode: expect.any(String) },
       devDependencies: { '@types/qrcode': expect.any(String) },
