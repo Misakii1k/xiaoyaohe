@@ -314,6 +314,7 @@ class Phase8SyncAndAiProtocolTest {
             """{"key":"k-master-123","privateKey":"p-ecdh-456"}"""
         )
 
+        var grant: JSONObject? = null
         var lastLoginBody = ""
         val server = TinyLocalHttpServer { req ->
             when (req.path) {
@@ -322,31 +323,41 @@ class Phase8SyncAndAiProtocolTest {
                     val json = JSONObject(req.body)
                     if (json.optString("username") == "alice" && json.optString("proof") == creds.loginProof) {
                         val resp = JSONObject().apply {
-                            put("token", "tok-valid-001")
-                            put(
-                                "account",
-                                JSONObject().apply {
-                                    put("id", "acc-alice")
-                                    put("username", "alice")
-                                    put("publicKey", "pub-alice")
-                                    put("wrapped", wrappedSecrets)
-                                }
-                            )
+                            put("id", "acc-alice")
+                            put("username", "alice")
+                            put("publicKey", "pub-alice")
+                            put("wrapped", wrappedSecrets)
                         }.toString()
                         TinyHttpResponse(200, "application/json", resp)
                     } else {
                         TinyHttpResponse(401, "application/json", """{"error":"用户名或密码错误"}""")
                     }
                 }
+                "/auth/approve" -> {
+                    grant = JSONObject(req.body)
+                    TinyHttpResponse(200, "application/json", """{"ok":true}""")
+                }
+                "/auth/claim" -> {
+                    val token = req.headers["authorization"].orEmpty().removePrefix("Bearer ")
+                    val pending = grant
+                    if (pending == null || pending.getString("digest") != CloudCrypto.sha256Base64Url(token)) {
+                        TinyHttpResponse(200, "application/json", """{"pending":true}""")
+                    } else {
+                        grant = null
+                        TinyHttpResponse(200, "application/json", JSONObject()
+                            .put("id", "acc-alice").put("username", "alice").put("admin", 1)
+                            .put("wrapped", pending.getString("wrapped")).toString())
+                    }
+                }
                 "/auth/revoke" -> TinyHttpResponse(200, "application/json", """{"ok":true}""")
                 "/sync/pull" -> {
-                    if (req.headers["authorization"] != "Bearer tok-valid-001") {
+                    if (req.headers["authorization"] != "Bearer " + JSONObject(lastLoginBody).getString("token")) {
                         TinyHttpResponse(401, "application/json", """{"error":"token expired"}""")
                     } else {
                         TinyHttpResponse(
                             200,
                             "application/json",
-                            """{"cursor":42,"hasMore":false,"entries":[{"key":"med:m1","rev":3,"ciphertext":"ct-1"}]}"""
+                            """{"cursor":42,"more":false,"items":[{"id":"med:m1","rev":3,"data":"ct-1"}]}"""
                         )
                     }
                 }
@@ -368,6 +379,21 @@ class Phase8SyncAndAiProtocolTest {
             assertEquals("k-master-123", session.key)
             assertFalse("Raw password must never be sent over network", lastLoginBody.contains(userPass))
             assertNotNull(client.getStoredSession())
+
+            assertEquals(43, JSONObject(lastLoginBody).getString("token").length)
+            val other = CloudSyncClient(NativePreferencesStore(InMemoryPreferencesDataStore()),
+                NativeSecretStore(File(tmpDir, "other"), InMemoryAesGcmCipher()),
+                baseUrl = "http://127.0.0.1:" + server.port)
+            val ticket = other.newTicket("测试:手机")
+            assertFalse(ticket.qr.contains(ticket.token))
+            assertEquals(null, other.claim(ticket))
+            client.approve(ticket.qr, "alice")
+            val received = requireNotNull(other.claim(ticket))
+            assertTrue(received.admin)
+            assertEquals(session.key, received.key)
+            assertEquals(session.privateKey, received.privateKey)
+            assertEquals(ticket.token, received.token)
+            assertEquals(received, other.getStoredSession())
 
             val pull = client.pull(0L)
             assertEquals(42L, pull.cursor)

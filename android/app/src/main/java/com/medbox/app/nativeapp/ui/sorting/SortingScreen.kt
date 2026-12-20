@@ -49,7 +49,7 @@ import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import com.medbox.app.nativeapp.ui.components.PhotoScanLine
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
@@ -721,7 +721,8 @@ private fun PillCounterModalSheet(
                         .fillMaxWidth()
                         .aspectRatio(aspect)
                         .clip(MedboxShapes.medium)
-                        .pointerInput(bmp, pillState.points) {
+                        .pointerInput(bmp, pillState.points, pillState.analyzing) {
+                            if (pillState.analyzing) return@pointerInput
                             detectTapGestures { offset ->
                                 val imgX = offset.x / size.width.coerceAtLeast(1) * bmp.width
                                 val imgY = offset.y / size.height.coerceAtLeast(1) * bmp.height
@@ -755,7 +756,18 @@ private fun PillCounterModalSheet(
                         }
                     }
                     if (pillState.analyzing) {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        PhotoScanLine(Modifier.fillMaxSize())
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = MedboxShapes.medium,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp)
+                        ) {
+                            Text(
+                                text = "正在识别…",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
 
@@ -813,6 +825,7 @@ private fun PillCounterModalSheet(
                     }
                     MedboxButton(
                         text = if (selectedMed != null) "更新库存" else "选择药品并更新库存",
+                        enabled = !pillState.analyzing,
                         onClick = {
                             if (selectedMed != null) {
                                 viewModel.applyPillCountToMedication(selectedMed.id)

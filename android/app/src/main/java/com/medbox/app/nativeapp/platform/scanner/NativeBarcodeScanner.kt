@@ -120,7 +120,8 @@ object NativeBarcodeDecoder {
 fun NativeBarcodeScannerSheet(
     title: String = "扫码认药",
     onCodeDetected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    qrOnly: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -141,9 +142,12 @@ fun NativeBarcodeScannerSheet(
         hasCameraPermission = granted
     }
 
+    val cleanup = remember { arrayOfNulls<() -> Unit>(1) }
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { analyzerExecutor.shutdown() }
+            delivered.set(true)
+            cleanup[0]?.invoke()
+            analyzerExecutor.shutdown()
         }
     }
 
@@ -167,6 +171,7 @@ fun NativeBarcodeScannerSheet(
                                 }
                                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                                 providerFuture.addListener({
+                                    if (analyzerExecutor.isShutdown) return@addListener
                                     val provider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
                                     val preview = Preview.Builder().build().also {
                                         it.surfaceProvider = previewView.surfaceProvider
@@ -180,7 +185,7 @@ fun NativeBarcodeScannerSheet(
                                                 val code = NativeBarcodeDecoder.decodeYuvImage(proxy)
                                                 if (!code.isNullOrBlank() && delivered.compareAndSet(false, true)) {
                                                     ContextCompat.getMainExecutor(ctx).execute {
-                                                        onCodeDetected(code.trim())
+                                                        if (!analyzerExecutor.isShutdown) onCodeDetected(code.trim())
                                                     }
                                                 }
                                             }
@@ -189,7 +194,7 @@ fun NativeBarcodeScannerSheet(
                                         }
                                     }
                                     runCatching {
-                                        provider.unbindAll()
+                                        cleanup[0] = { provider.unbind(preview, analysis) }
                                         boundCamera = provider.bindToLifecycle(
                                             lifecycleOwner,
                                             CameraSelector.DEFAULT_BACK_CAMERA,
@@ -231,11 +236,11 @@ fun NativeBarcodeScannerSheet(
                         modifier = Modifier.padding(MedboxSpacing.Space4)
                     ) {
                         Text(
-                            text = "需要相机权限以扫描药盒 69 码与追溯码",
+                            text = if (qrOnly) "需要相机权限以扫描二维码" else "需要相机权限以扫描药盒 69 码与追溯码",
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = "相机仅在本机实时识别条码，不会上传画面。您也可以直接手动输入条码。",
+                            text = if (qrOnly) "仅在本机识别二维码，不上传画面。" else "相机仅在本机实时识别条码，不会上传画面。您也可以直接手动输入条码。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -249,6 +254,7 @@ fun NativeBarcodeScannerSheet(
                 }
             }
 
+            if (qrOnly) return@Column
             OutlinedTextField(
                 value = manualCode,
                 onValueChange = { manualCode = it },

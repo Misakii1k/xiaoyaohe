@@ -274,7 +274,11 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.NotificationsActive,
                     title = "时段与闹钟",
-                    subtitle = if (state.prefs.notificationsEnabled) "已开启 · ${state.periods.count { it.enabled }} 个时段" else "定时提醒已暂停",
+                    subtitle = when {
+                        !state.prefs.notificationsEnabled -> "定时提醒已暂停"
+                        !state.system.permissions.allCriticalReady -> "强提醒权限待开启"
+                        else -> "强提醒已开启 · ${state.periods.count { it.enabled }} 个时段"
+                    },
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_REMINDERS) },
                     testTag = "settings_row_reminders"
                 )
@@ -315,14 +319,14 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.CloudSync,
                     title = "账号与云同步",
-                    subtitle = if (state.system.hasCloudSession) "已登录家庭药箱" else "未登录",
+                    subtitle = if (state.system.hasCloudSession) "已登录 · 可扫码授权" else "扫码登录或密码登录",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_CLOUD) },
                     testTag = "settings_row_cloud"
                 )
                 SettingsRowItem(
                     icon = Icons.Rounded.Wifi,
                     title = "局域网同步",
-                    subtitle = if (state.prefs.lanAutoSyncEnabled) "已开启自动同步" else "手动同步",
+                    subtitle = if (state.prefs.lanAutoSyncEnabled) "已开启自动同步" else "扫码同步",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_SYNC) },
                     testTag = "settings_row_sync"
                 )
@@ -416,12 +420,25 @@ fun SettingsRemindersSubpage(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var editingPeriod by remember { mutableStateOf<ReminderPeriodEntity?>(null) }
     var showAddPeriodSheet by remember { mutableStateOf(false) }
+    var showUnlockQr by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshSystemStatus()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        viewModel.refreshSystemStatus()
+    }
 
     SettingsSubpageScaffold(title = "提醒与时段", onBack = onBack, testTag = "subpage_reminders") {
         SettingsSectionCard("提醒与库存") {
             SettingsSwitchRow(
                 title = "用药提醒",
-                subtitle = "按下方时段提醒",
+                subtitle = "到点响铃，锁屏时显示全屏提醒",
                 checked = state.prefs.notificationsEnabled,
                 onCheckedChange = viewModel::setNotificationsEnabled,
                 testTag = "reminders_master_switch"
@@ -435,6 +452,40 @@ fun SettingsRemindersSubpage(
                 selectedValue = state.prefs.inventoryDeductionMode,
                 onSelect = viewModel::setInventoryDeductionMode,
                 itemTagPrefix = "reminders_deduct_seg"
+            )
+        }
+
+        SettingsSectionCard("用药强提醒") {
+            val permissions = state.system.permissions
+            if (!permissions.notificationsEnabled) {
+                PermissionActionRow("通知权限", "允许接收用药闹钟", false, "去开启", {
+                    if (Build.VERSION.SDK_INT >= 33) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else NativePowerSettings.openNotificationSettings(context)
+                }, "reminders_notification_permission")
+            }
+            if (!permissions.exactAlarmAllowed) {
+                PermissionActionRow("精确闹钟", "开启后才能准时响铃", false, "去开启", {
+                    NativePowerSettings.openExactAlarmSettings(context)
+                }, "reminders_exact_permission")
+            }
+            if (!permissions.fullScreenAllowed) {
+                PermissionActionRow("全屏提醒", "锁屏时直接显示服药页", false, "去开启", {
+                    NativePowerSettings.openFullScreenIntentSettings(context)
+                }, "reminders_fullscreen_permission")
+            }
+            Text("测试会立即响铃，最多 30 秒，不记录服药。", style = MaterialTheme.typography.bodySmall)
+            MedboxButton(
+                text = "测试强提醒",
+                variant = MedboxButtonVariant.Tonal,
+                modifier = Modifier.fillMaxWidth().testTag("reminders_test_strong"),
+                enabled = permissions.notificationsEnabled,
+                onClick = {
+                    runCatching {
+                        com.medbox.app.AlarmContractBridge.testStrongAlarm(context, state.prefs.alarmSlideUnlockEnabled)
+                    }.onFailure {
+                        android.widget.Toast.makeText(context, "请检查提醒权限后重试", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
         }
 
@@ -514,10 +565,27 @@ fun SettingsRemindersSubpage(
             )
             SettingsSwitchRow(
                 title = "扫码关闭",
-                subtitle = "扫描药盒条码或二维码后才能关闭",
+                subtitle = "扫描本次药盒条码或解锁码后，自动记录整组已服",
                 checked = state.prefs.alarmScanVerifyEnabled,
                 onCheckedChange = viewModel::setAlarmScanVerify
             )
+            if (state.prefs.alarmScanVerifyEnabled && state.prefs.alarmScanVerifyToken.isNotBlank()) {
+                MedboxButton(
+                    text = "查看闹钟解锁码",
+                    onClick = { showUnlockQr = true },
+                    variant = MedboxButtonVariant.Tonal,
+                    modifier = Modifier.fillMaxWidth().testTag("reminders_unlock_qr")
+                )
+            }
+        }
+    }
+
+    if (showUnlockQr && state.prefs.alarmScanVerifyToken.isNotBlank()) {
+        MedboxBottomSheet(title = "闹钟解锁码", onDismissRequest = { showUnlockQr = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
+                PairingQr(state.prefs.alarmScanVerifyToken)
+                Text("请提前打印或用另一台设备拍下，放在药盒旁。服药后再扫码。")
+            }
         }
     }
 
@@ -1037,6 +1105,7 @@ fun SettingsLanSubpage(
     }
 
     SettingsSubpageScaffold(title = "局域网同步设置", onBack = onBack, testTag = "subpage_lan") {
+        SettingsSectionCard("扫码同步") { LanQrPanel(viewModel) }
         SettingsSectionCard("本机网络") {
             StorageStatRow("本机地址", state.system.lanLocalIp ?: "未连接局域网 Wi-Fi")
             StorageStatRow("传输 / 发现端口", "TCP ${LanSyncManager.DEFAULT_SYNC_PORT} / UDP ${LanSyncManager.DISCOVERY_UDP_PORT}")
@@ -1235,6 +1304,7 @@ fun SettingsCloudSubpage(
     }
 
     SettingsSubpageScaffold(title = "账号与云同步", onBack = onBack, testTag = "subpage_cloud") {
+        SettingsSectionCard("设备登录") { CloudQrPanel(viewModel, state) }
         SettingsSectionCard("云同步状态") {
             FlowRow(
                 itemVerticalAlignment = Alignment.CenterVertically,
@@ -1261,7 +1331,7 @@ fun SettingsCloudSubpage(
                         StorageStatRow("当前账号", state.system.cloudUsername.ifBlank { "已登录账号" })
                         SettingsActions {
                             MedboxButton(
-                                text = "立即同步",
+                                text = "检查云端记录",
                                 onClick = viewModel::triggerCloudPull,
                                 loading = state.busy,
                                 modifier = Modifier
@@ -1280,7 +1350,7 @@ fun SettingsCloudSubpage(
                         }
                     } else {
                         Text(
-                            text = "可离线使用。登录后在本机加密同步，密码不上传。",
+                            text = "可离线使用。登录后可授权其他设备，用药记录可通过局域网扫码同步。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

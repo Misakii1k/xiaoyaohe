@@ -1,6 +1,7 @@
 package com.medbox.app.nativeapp.sync.lan
 
 import androidx.room.withTransaction
+import com.medbox.app.nativeapp.data.entity.InventoryOperationEntity
 import com.medbox.app.lansync.FrameCodec
 import com.medbox.app.nativeapp.data.MedboxDatabase
 import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
@@ -12,7 +13,6 @@ import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.data.security.NativeSecretStore
 import com.medbox.app.nativeapp.sync.cloud.CloudCrypto
 import com.medbox.app.nativeapp.sync.cloud.CloudMedicineBundle
-import com.medbox.app.nativeapp.sync.cloud.CloudThreeWayMerger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -45,7 +45,9 @@ data class LanSyncSnapshotPayload(
     val meds: List<MedicationEntity>,
     val rules: List<ReminderRuleEntity>,
     val logs: List<IntakeLogEntity>,
-    val revisions: List<ScheduleRevisionEntity>
+    val revisions: List<ScheduleRevisionEntity>,
+    val shareInventory: Boolean = true,
+    val inventoryLogs: List<InventoryOperationEntity> = emptyList()
 )
 
 data class LanSyncSummary(
@@ -82,8 +84,8 @@ class LanSyncManager(
 
     fun getLocalPrivateIpv4(): String? = runCatching {
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-        while (interfaces.hasMoreElements()) {
-            val iface = interfaces.nextElement()
+        // Android can keep cellular and VPN interfaces active alongside Wi-Fi.
+        for (iface in interfaces.toList().sortedBy { if (it.name.startsWith("wlan")) 0 else 1 }) {
             if (!iface.isUp || iface.isLoopback) continue
             val addrs = iface.inetAddresses
             while (addrs.hasMoreElements()) {
@@ -97,20 +99,21 @@ class LanSyncManager(
         null
     }.getOrNull()
 
-    suspend fun exportLocalSnapshot(deviceId: String, deviceName: String): LanSyncSnapshotPayload {
+    suspend fun exportLocalSnapshot(deviceId: String, deviceName: String, shareInventory: Boolean = true): LanSyncSnapshotPayload = db.withTransaction {
         val counter = (db.syncMetadataDao().getLanMetadata("hlc:counter")?.payloadJson?.toLongOrNull() ?: 0L) + 1L
-        return LanSyncSnapshotPayload(
+        LanSyncSnapshotPayload(
             deviceId = deviceId,
             deviceName = deviceName,
             hlcCounter = counter,
             meds = db.medicationDao().listAll(),
             rules = db.reminderRuleDao().listAll(),
             logs = db.intakeLogDao().listAll(),
-            revisions = db.scheduleRevisionDao().listAll()
-        )
+            revisions = db.scheduleRevisionDao().listAll(),
+            inventoryLogs = if (shareInventory) db.inventoryOperationDao().listAll() else emptyList()
+        ).forTransfer(shareInventory)
     }
 
-    suspend fun mergeRemoteSnapshotAtomically(remote: LanSyncSnapshotPayload): LanSyncSummary {
+    suspend fun mergeRemoteSnapshotAtomically(remote: LanSyncSnapshotPayload): LanSyncSummary = db.withTransaction {
         val localBundle = CloudMedicineBundle(
             meds = db.medicationDao().listAll(),
             rules = db.reminderRuleDao().listAll(),
@@ -122,25 +125,24 @@ class LanSyncManager(
             meds = remote.meds,
             rules = remote.rules,
             logs = remote.logs,
-            inventoryLogs = emptyList(),
+            inventoryLogs = remote.inventoryLogs,
             scheduleRevisions = remote.revisions
         )
-        val merged = CloudThreeWayMerger.mergeBundle(base = null, local = localBundle, remote = remoteBundle)
+        val merged = mergeLanData(localBundle, remoteBundle, remote.shareInventory)
         val now = clock()
-        db.withTransaction {
-            merged.meds.forEach { db.medicationDao().upsert(it) }
-            merged.rules.forEach { db.reminderRuleDao().upsert(it) }
-            merged.logs.forEach { db.intakeLogDao().upsert(it) }
-            merged.scheduleRevisions.forEach { db.scheduleRevisionDao().insertIfAbsent(it) }
-            db.syncMetadataDao().upsertLanMetadata(
-                SyncLanMetadataEntity(
-                    key = "hlc:counter",
-                    payloadJson = maxOf(remote.hlcCounter + 1L, now).toString(),
-                    updatedAt = now
-                )
+        if (remote.shareInventory) db.inventoryOperationDao().upsertAll(merged.inventoryLogs)
+        merged.meds.forEach { db.medicationDao().upsert(it) }
+        merged.rules.forEach { db.reminderRuleDao().upsert(it) }
+        merged.logs.forEach { db.intakeLogDao().upsert(it) }
+        merged.scheduleRevisions.forEach { db.scheduleRevisionDao().insertIfAbsent(it) }
+        db.syncMetadataDao().upsertLanMetadata(
+            SyncLanMetadataEntity(
+                key = "hlc:counter",
+                payloadJson = maxOf(remote.hlcCounter + 1L, now).toString(),
+                updatedAt = now
             )
-        }
-        return LanSyncSummary(
+        )
+        LanSyncSummary(
             peerName = remote.deviceName,
             mergedMedCount = merged.meds.size,
             mergedRuleCount = merged.rules.size,
@@ -157,15 +159,18 @@ class LanSyncManager(
         sessionId: String,
         secretBytes: ByteArray,
         localDeviceId: String,
-        localDeviceName: String
+        localDeviceName: String,
+        shareInventory: Boolean = false,
+        track: (Socket) -> Unit = {}
     ): LanSyncSummary = withContext(Dispatchers.IO) {
         require(isPrivateIpv4(host) || host == "127.0.0.1") { "只能连接同一局域网内的设备" }
         val key = LanSyncCrypto.deriveSessionKey(secretBytes, sessionId)
-        val localSnap = exportLocalSnapshot(localDeviceId, localDeviceName)
+        val localSnap = exportLocalSnapshot(localDeviceId, localDeviceName, shareInventory)
 
         Socket().use { socket ->
+            track(socket)
             socket.connect(InetSocketAddress(host, port), 10_000)
-            socket.soTimeout = 20_000
+            socket.soTimeout = 90_000
             val out = socket.getOutputStream()
             val input = socket.getInputStream()
 
@@ -183,7 +188,8 @@ class LanSyncManager(
                 expected = LanSyncMessageMetadata(sessionId, "host", 2L, "result")
             )
             val remoteSnap = MedboxJson.decodeFromString<LanSyncSnapshotPayload>(decryptedReply)
-            val summary = mergeRemoteSnapshotAtomically(remoteSnap)
+            require(!remoteSnap.shareInventory || shareInventory)
+            val summary = mergeRemoteSnapshotAtomically(remoteSnap.forTransfer(remoteSnap.shareInventory))
 
             val ackFrame = LanSyncCrypto.encryptMessage(
                 key = key,
@@ -203,10 +209,14 @@ class LanSyncManager(
         sessionId: String,
         secretBytes: ByteArray,
         localDeviceId: String,
-        localDeviceName: String
+        localDeviceName: String,
+        shareInventory: Boolean = false,
+        track: (Socket) -> Unit = {},
+        approve: suspend (String) -> Unit = {}
     ): LanSyncSummary = withContext(Dispatchers.IO) {
         val key = LanSyncCrypto.deriveSessionKey(secretBytes, sessionId)
         serverSocket.accept().use { client ->
+            track(client)
             client.soTimeout = 20_000
             val input = client.getInputStream()
             val out = client.getOutputStream()
@@ -218,9 +228,11 @@ class LanSyncManager(
                 expected = LanSyncMessageMetadata(sessionId, "joiner", 1L, "join")
             )
             val remoteSnap = MedboxJson.decodeFromString<LanSyncSnapshotPayload>(decryptedJoin)
-            val summary = mergeRemoteSnapshotAtomically(remoteSnap)
+            require(!remoteSnap.shareInventory || shareInventory)
+            approve(remoteSnap.deviceName)
+            val summary = mergeRemoteSnapshotAtomically(remoteSnap.forTransfer(remoteSnap.shareInventory))
 
-            val mergedLocal = exportLocalSnapshot(localDeviceId, localDeviceName)
+            val mergedLocal = exportLocalSnapshot(localDeviceId, localDeviceName, remoteSnap.shareInventory)
             val resultFrame = LanSyncCrypto.encryptMessage(
                 key = key,
                 metadata = LanSyncMessageMetadata(sessionId, "host", 2L, "result"),

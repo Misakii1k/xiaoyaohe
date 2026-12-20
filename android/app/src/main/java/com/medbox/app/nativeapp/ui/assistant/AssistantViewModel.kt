@@ -62,6 +62,7 @@ data class AssistantUiState(
     val permissionMode: AssistantPermissionMode = AssistantPermissionMode.Balanced,
     val activeMedCount: Int = 0,
     val streaming: Boolean = false,
+    val completedReplyId: String? = null,
     val streamingContent: String = "",
     val streamingReasoning: String = "",
     val activeToolSteps: List<AssistantToolStep> = emptyList(),
@@ -193,6 +194,7 @@ class AssistantViewModel(
             permissionMode = data.permissionMode,
             activeMedCount = data.activeMedCount,
             streaming = stream.streaming,
+            completedReplyId = stream.completedReplyId,
             streamingContent = stream.content,
             streamingReasoning = stream.reasoning,
             activeToolSteps = stream.toolSteps,
@@ -322,9 +324,10 @@ class AssistantViewModel(
             val perm = uiState.value.permissionMode
             val res = container.assistantToolRegistry.execute(toolName, argsJson, perm)
             val doneStep = AssistantToolStep(toolName, stepLabel, if (res.ok) "done" else "error", res.summary)
+            val replyId = "msg_${UUID.randomUUID()}"
             container.assistantRepository.appendMessage(
                 AssistantMessageEntity(
-                    id = "msg_${UUID.randomUUID()}",
+                    id = replyId,
                     sessionId = sessionId,
                     role = "assistant",
                     content = res.summary,
@@ -333,7 +336,7 @@ class AssistantViewModel(
                     createdAt = clock()
                 )
             )
-            streamingStateFlow.value = StreamingLocalState()
+            streamingStateFlow.value = StreamingLocalState(completedReplyId = replyId.takeIf { res.ok })
         }
     }
 
@@ -455,9 +458,10 @@ class AssistantViewModel(
                 val finalContent = result.content.ifBlank {
                     collectedSteps.joinToString("\n") { it.summary }.ifBlank { "已完成处理。" }
                 }
+                val replyId = "msg_${UUID.randomUUID()}"
                 container.assistantRepository.appendMessage(
                     AssistantMessageEntity(
-                        id = "msg_${UUID.randomUUID()}",
+                        id = replyId,
                         sessionId = sessionId,
                         role = "assistant",
                         content = finalContent,
@@ -467,7 +471,9 @@ class AssistantViewModel(
                         createdAt = clock()
                     )
                 )
-                streamingStateFlow.value = StreamingLocalState()
+                streamingStateFlow.value = StreamingLocalState(
+                    completedReplyId = replyId.takeIf { collectedSteps.none { step -> step.status == "error" } }
+                )
             } catch (_: CancellationException) {
                 streamingStateFlow.value = StreamingLocalState()
                 _events.emit(AssistantEvent.ShowMessage("已停止本次生成"))
@@ -527,6 +533,7 @@ class AssistantViewModel(
     }
 
     private data class StreamingLocalState(
+        val completedReplyId: String? = null,
         val streaming: Boolean = false,
         val content: String = "",
         val reasoning: String = "",

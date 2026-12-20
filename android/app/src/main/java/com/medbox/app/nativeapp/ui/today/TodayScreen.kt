@@ -60,6 +60,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.medbox.app.nativeapp.ui.theme.MedboxAccents
+import com.medbox.app.nativeapp.ui.theme.medboxSpatialSlow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -559,15 +567,46 @@ private fun TodayProgressCard(
                 maxOf(74.dp, MaterialTheme.typography.titleSmall.fontSize.toDp() * 4.6f)
             }
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize)) {
-                CircularProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.size(ringSize),
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 7.dp,
-                    trackColor = MaterialTheme.colorScheme.surface,
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp
-                )
+                val track = MaterialTheme.colorScheme.surface
+                val primary = MaterialTheme.colorScheme.primary
+                val brush = remember(primary) {
+                    Brush.linearGradient(listOf(primary, MedboxAccents.jade, MedboxAccents.mint))
+                }
+                // Skipped doses count towards handled progress, but never celebrate them as taken.
+                val allTaken = state.isSelectedToday && total > 0 && state.takenCount == total
+                val pulse = remember(state.selectedDate) { Animatable(1f) }
+                var previous by remember(state.selectedDate) { mutableStateOf(state.takenCount) }
+                val motion = medboxSpatialSlow<Float>()
+                val reduced = MedboxThemeTokens.reducedMotion
+                LaunchedEffect(state.selectedDate, state.takenCount, reduced) {
+                    val increased = state.isSelectedToday && state.takenCount > previous
+                    previous = state.takenCount
+                    if (increased && !reduced) {
+                        pulse.snapTo(0f)
+                        pulse.animateTo(1f, motion)
+                    } else pulse.snapTo(1f)
+                }
+                Canvas(Modifier.size(ringSize)) {
+                    val width = 7.dp.toPx()
+                    val radius = (size.minDimension - width) / 2f
+                    drawCircle(track, radius, style = Stroke(width))
+                    val fraction = progress.coerceIn(0f, 1f)
+                    if (fraction > 0f) {
+                        drawArc(
+                            brush = brush, startAngle = -90f, sweepAngle = fraction * 360f,
+                            useCenter = false, topLeft = Offset(width / 2, width / 2),
+                            size = Size(radius * 2, radius * 2), style = Stroke(width, cap = StrokeCap.Round)
+                        )
+                    }
+                    val p = pulse.value.coerceIn(0f, 1f)
+                    if (p < 1f) {
+                        val spread = if (allTaken) 14.dp else 8.dp
+                        drawCircle(
+                            MedboxAccents.jade, radius + p * spread.toPx(),
+                            alpha = 1f - p, style = Stroke(3.dp.toPx())
+                        )
+                    }
+                }
                 Text(
                     text = "$percent%",
                     style = MaterialTheme.typography.titleSmall,

@@ -234,7 +234,10 @@ final class MedicationAlarmContract {
             .setAutoCancel(false)
             // 常驻：下拉里不能被随手划掉，必须经全屏页或按钮完成操作
             .setOngoing(true);
-        if (!requireScan) {
+        boolean testAlarm = payload.optBoolean("testAlarm", false);
+        if (testAlarm) {
+            builder.setTimeoutAfter(30_000L).setOngoing(false);
+        } else if (!requireScan) {
             if (isGroupPayload(payload)) {
                 // 组载荷：通知按钮只提供整体操作。「全部已服用」→ all-taken（TS 侧一次批量记录）；
                 // 组级 skip 没有 occurrenceId 无法解析，省略；单药 taken/skip 由全屏页每行按钮处理。
@@ -268,7 +271,7 @@ final class MedicationAlarmContract {
         // ── 到点立即启动音频播放引擎（独占 STREAM_ALARM 闹钟流）──
         // 即使 Activity 弹窗因权限拦截或系统延迟，声音也能准时在后台响起，杜绝漏药
         try {
-            AlarmAudioPlayer.start(context);
+            if (!testAlarm) AlarmAudioPlayer.start(context);
         } catch (Throwable ignored) {}
 
         // ── 时序关键：先发通知唤起系统全屏意图 ──
@@ -301,7 +304,7 @@ final class MedicationAlarmContract {
 
         // 前台服务坚固兜底：亮屏使用其他应用或后台启动受限时再拉一次
         try {
-            AlarmRingService.launch(context, payload.toString());
+            if (!testAlarm) AlarmRingService.launch(context, payload.toString());
         } catch (Throwable ignored) {}
     }
 
@@ -341,6 +344,7 @@ final class MedicationAlarmContract {
         AlarmAudioPlayer.stop();
         int id = payload.getInt("id");
         context.getSystemService(NotificationManager.class).cancel(id);
+        if (payload.optBoolean("testAlarm", false)) return;
         String tag = payload.optString("tag");
         if (ACTION_SNOOZE.equals(action)) {
             // 贪睡 = 本组下一次响铃统一推迟到 10 分钟后：

@@ -17,6 +17,7 @@ import java.time.ZoneId
  * `MedicationAlarmActivity` / `MedicationAlarmReceiver` directly into native Room transactions.
  */
 object PendingAlarmActionReplayer {
+    internal fun normalizeAction(action: String) = action.lowercase().replace('-', '_')
 
     suspend fun replayAll(
         context: Context,
@@ -37,7 +38,7 @@ object PendingAlarmActionReplayer {
         for (i in 0 until pending.length()) {
             val item = pending.optJSONObject(i) ?: continue
             val ackId = item.optString("id")
-            val actionId = item.optString("actionId").lowercase()
+            val actionId = normalizeAction(item.optString("actionId"))
             val data = item.optJSONObject("data") ?: JSONObject()
 
             val occurrences = extractOccurrences(data, nowMillis, zoneId)
@@ -72,12 +73,14 @@ object PendingAlarmActionReplayer {
         applied
     }
 
-    private fun extractOccurrences(data: JSONObject, nowMillis: Long, zoneId: ZoneId): List<MedicationOccurrence> {
+    internal fun extractOccurrences(data: JSONObject, nowMillis: Long, zoneId: ZoneId): List<MedicationOccurrence> {
         val list = mutableListOf<MedicationOccurrence>()
         val groupArr = data.optJSONArray("occurrences")
         if (groupArr != null && groupArr.length() > 0) {
+            val target = data.optString("occurrenceId").trim()
             for (i in 0 until groupArr.length()) {
                 val obj = groupArr.optJSONObject(i) ?: continue
+                if (target.isNotEmpty() && obj.optString("occurrenceId") != target) continue
                 parseOccurrence(obj, data, nowMillis, zoneId)?.let(list::add)
             }
             return list
@@ -96,11 +99,11 @@ object PendingAlarmActionReplayer {
         val sourceRuleId = obj.optString("sourceRuleId").ifBlank {
             if (parts.size >= 3) parts[1] else medId
         }
-        val localDate = obj.optString("localDate").ifBlank {
+        val localDate = obj.optString("localDate").ifBlank { fallback.optString("localDate") }.ifBlank {
             if (parts.size >= 3) parts[2] else MedicationScheduleEngine.toLocalDate(dueAt, zoneId)
         }
         val finalOccId = occId.ifEmpty { "occurrence:$sourceRuleId:$localDate" }
-        val legacyId = "${sourceRuleId}_${localDate.replace("-", "")}"
+        val legacyId = obj.optString("legacyLogId").ifBlank { "${sourceRuleId}_${localDate.replace("-", "")}" }
         return MedicationOccurrence(
             id = finalOccId,
             medId = medId.ifEmpty { sourceRuleId },

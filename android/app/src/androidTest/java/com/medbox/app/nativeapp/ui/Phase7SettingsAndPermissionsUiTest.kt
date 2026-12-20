@@ -111,6 +111,25 @@ class Phase7SettingsAndPermissionsUiTest {
     }
 
     @Test
+    fun checkReminderAndPairingEntrances() {
+        composeRule.setContent { MedboxTheme { MedboxApp(container = container) } }
+        composeRule.onNodeWithTag("nav_tab_settings").performClick()
+        fun awaitTag(tag: String) {
+            composeRule.waitUntil(6000) { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        }
+        for ((row, action) in listOf("reminders" to "reminders_test_strong",
+            "cloud" to "cloud_qr_btn", "sync" to "lan_qr_scan")) {
+            val tag = "settings_row_" + row
+            awaitTag(tag)
+            composeRule.onNodeWithTag(tag).performClick()
+            awaitTag(action)
+            if (row == "sync") awaitTag("lan_qr_host")
+            composeRule.onNodeWithTag("settings_subpage_back_btn").performClick()
+        }
+    }
+
+    @Test
     fun settingsSubpagesPersistPreferencesAndKeepAiKeysInKeystoreOnly() {
         val secretToken = "sk-phase7-keystore-only-987654321"
 

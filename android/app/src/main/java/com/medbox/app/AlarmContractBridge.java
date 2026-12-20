@@ -23,6 +23,19 @@ public final class AlarmContractBridge {
         MedicationAlarmContract.ensureChannels(context);
     }
 
+    public static void testStrongAlarm(Context context, boolean slideUnlock) throws JSONException {
+        JSONObject payload = new JSONObject()
+            .put("id", 0x5445)
+            .put("tag", "medbox-test-strong")
+            .put("at", System.currentTimeMillis())
+            .put("mode", "strong")
+            .put("title", "测试强提醒")
+            .put("body", "本次测试不会记录服药或扣除库存")
+            .put("testAlarm", true)
+            .put("slideUnlock", slideUnlock);
+        MedicationAlarmContract.showNotification(context, payload);
+    }
+
     public static boolean areNotificationsEnabled(Context context) {
         return NotificationManagerCompat.from(context).areNotificationsEnabled();
     }
@@ -80,7 +93,7 @@ public final class AlarmContractBridge {
     public static void setRingtonePreference(Context context, String ringtone) {
         context.getSharedPreferences("medication_alarm_v1", Context.MODE_PRIVATE)
             .edit()
-            .putString("ringtone", "system".equals(ringtone) ? "system" : "morning_energy")
+            .putString("alarm_ringtone", "system".equals(ringtone) ? "system" : "morning_energy")
             .apply();
     }
 

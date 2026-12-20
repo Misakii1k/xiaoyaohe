@@ -113,9 +113,10 @@ data class NativeUserPreferences(
  * use [com.medbox.app.nativeapp.data.security.NativeSecretStore] instead.
  */
 class NativePreferencesStore(
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    private val alarmContext: Context? = null
 ) {
-    constructor(context: Context) : this(context.applicationContext.medboxPreferencesDataStore)
+    constructor(context: Context) : this(context.applicationContext.medboxPreferencesDataStore, context.applicationContext)
 
     val preferencesFlow: Flow<NativeUserPreferences> = dataStore.data.map { prefs ->
         NativeUserPreferences(
@@ -169,6 +170,7 @@ class NativePreferencesStore(
 
     suspend fun setCareModeEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.CARE_MODE] = enabled }
+        alarmContext?.let { com.medbox.app.AlarmContractBridge.setCareModePreference(it, enabled) }
     }
 
     suspend fun setInventoryDeductionMode(mode: InventoryDeductionMode) {
@@ -181,6 +183,7 @@ class NativePreferencesStore(
 
     suspend fun setAlarmRingtone(ringtone: AlarmRingtonePreference) {
         dataStore.edit { it[Keys.ALARM_RINGTONE] = ringtone.raw }
+        alarmContext?.let { com.medbox.app.AlarmContractBridge.setRingtonePreference(it, ringtone.raw) }
     }
 
     suspend fun setAlarmSlideUnlockEnabled(enabled: Boolean) {
@@ -301,6 +304,10 @@ class NativePreferencesStore(
             it[Keys.AI_CONSENT_JSON] = imported.aiConsentJson
             it[Keys.DISMISSED_UPDATE_VERSION] = imported.dismissedUpdateVersion
             it[Keys.UPDATE_PROMPT_LAST_DATE] = imported.updatePromptLastDate
+        }
+        alarmContext?.let {
+            com.medbox.app.AlarmContractBridge.setRingtonePreference(it, imported.alarmRingtone.raw)
+            com.medbox.app.AlarmContractBridge.setCareModePreference(it, imported.careModeEnabled)
         }
     }
 

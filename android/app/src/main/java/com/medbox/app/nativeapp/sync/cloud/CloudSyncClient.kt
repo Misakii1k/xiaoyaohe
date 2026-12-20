@@ -73,18 +73,50 @@ class CloudSyncClient(
         if (prefs.cloudOwnerId.isNotBlank() && prefs.cloudOwnerName.isNotBlank() && prefs.cloudOwnerName != normalized) {
             throw CloudApiException(409, OWNER_MISMATCH_MESSAGE)
         }
-        val creds = CloudCrypto.deriveCredentials(normalized, password)
+        val creds = withContext(Dispatchers.Default) { CloudCrypto.deriveCredentials(normalized, password) }
+        val token = CloudCrypto.randomSecretBase64Url()
         val deviceId = prefs.cloudDeviceId.ifBlank { UUID.randomUUID().toString() }
         val resp = postJson(
             path = "/auth/login",
             body = JSONObject().apply {
                 put("username", normalized)
                 put("proof", creds.loginProof)
+                put("token", token)
                 put("device", deviceName.take(50))
                 put("deviceId", deviceId)
             }
         )
-        val token = resp.getString("token")
+        return saveAccount(resp, token, creds.wrappingKey, deviceId)
+    }
+
+    suspend fun newTicket(device: String): LoginTicket {
+        val id = preferencesStore.snapshot().cloudDeviceId.ifBlank { UUID.randomUUID().toString() }
+        return LoginTicket(device, id)
+    }
+
+    suspend fun claim(ticket: LoginTicket): CloudSession? {
+        ticket.checkTime()
+        val response = postJson("/auth/claim", JSONObject()
+            .put("device", ticket.device).put("deviceId", ticket.deviceId), ticket.token)
+        if (response.optBoolean("pending")) return null
+        ticket.checkTime()
+        check(getStoredSession() == null) { "本机已登录" }
+        return saveAccount(response, ticket.token, ticket.secret, ticket.deviceId)
+    }
+
+    suspend fun approve(code: String, username: String) {
+        val session = getStoredSession()
+        check(session != null && session.username == username) { "账号已变更，请重新扫码" }
+        val request = LoginRequest.parse(code)
+        val secrets = JSONObject().put("key", session.key).put("privateKey", session.privateKey)
+        val body = JSONObject().put("digest", request.digest).put("device", request.device)
+            .put("wrapped", CloudCrypto.wrapSecretsJson(request.secret, secrets.toString()))
+        if (request.deviceId.isNotEmpty()) body.put("deviceId", request.deviceId)
+        postJson("/auth/approve", body, session.token)
+    }
+
+    private suspend fun saveAccount(resp: JSONObject, token: String, wrappingKey: String, deviceId: String): CloudSession {
+        val prefs = preferencesStore.snapshot()
         val accountObj = resp.optJSONObject("account") ?: resp
         val accountId = accountObj.getString("id")
         if (prefs.cloudOwnerId.isNotBlank() && prefs.cloudOwnerId != accountId) {
@@ -92,18 +124,18 @@ class CloudSyncClient(
             throw CloudApiException(409, OWNER_MISMATCH_MESSAGE)
         }
         val wrapped = accountObj.getString("wrapped")
-        val unwrapped = JSONObject(CloudCrypto.unwrapSecretsJson(creds.wrappingKey, wrapped))
+        val unwrapped = JSONObject(CloudCrypto.unwrapSecretsJson(wrappingKey, wrapped))
         val session = CloudSession(
             id = accountId,
-            username = accountObj.optString("username", normalized),
+            username = accountObj.getString("username"),
             publicKey = accountObj.optString("publicKey", ""),
-            admin = accountObj.optBoolean("admin", false),
+            admin = accountObj.optBoolean("admin", false) || accountObj.optInt("admin") == 1,
             token = token,
             key = unwrapped.getString("key"),
             privateKey = unwrapped.getString("privateKey")
         )
         secretStore.put(NativeSecretStore.Keys.CLOUD_ACCOUNT, MedboxJson.encodeToString(session))
-        if (prefs.cloudOwnerId.isBlank()) {
+        if (prefs.cloudOwnerId.isBlank() || prefs.cloudDeviceId.isBlank()) {
             preferencesStore.setCloudIdentity(accountId, session.username.lowercase(), deviceId)
         }
         return session
@@ -124,22 +156,22 @@ class CloudSyncClient(
             body = JSONObject().apply { put("cursor", cursor) },
             token = session.token
         )
-        val arr = resp.optJSONArray("entries") ?: JSONArray()
+        val arr = resp.optJSONArray("items") ?: resp.getJSONArray("entries")
         val list = mutableListOf<CloudSyncPullEntry>()
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
             list.add(
                 CloudSyncPullEntry(
-                    key = item.getString("key"),
+                    key = if (item.has("id")) item.getString("id") else item.getString("key"),
                     rev = item.optLong("rev", 0L),
-                    ciphertext = item.optString("ciphertext", "")
+                    ciphertext = if (item.has("data")) item.getString("data") else item.getString("ciphertext")
                 )
             )
         }
         return CloudSyncPullResult(
             cursor = resp.optLong("cursor", cursor),
             entries = list,
-            hasMore = resp.optBoolean("hasMore", false)
+            hasMore = resp.optBoolean("more", resp.optBoolean("hasMore", false))
         )
     }
 

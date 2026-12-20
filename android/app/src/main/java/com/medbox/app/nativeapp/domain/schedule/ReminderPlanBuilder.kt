@@ -24,7 +24,8 @@ data class ReminderGroupMember(
     val medId: String,
     val medName: String,
     val dose: String,
-    val barcodes: List<String>
+    val barcodes: List<String>,
+    val occurrence: MedicationOccurrence? = null
 )
 
 data class ScheduledReminderAlarm(
@@ -56,10 +57,21 @@ data class ScheduledReminderAlarm(
                     .put("medName", member.medName)
                     .put("dose", member.dose)
                     .put("barcodes", barcodeArray)
+                    .apply {
+                        member.occurrence?.let { occ ->
+                            put("sourceRuleId", occ.sourceRuleId)
+                            put("scheduleRevisionId", occ.scheduleRevisionId)
+                            put("dueAt", occ.dueAt)
+                            put("time", occ.timeLocal)
+                            put("doseQuantity", occ.doseQuantity)
+                            put("doseUnit", occ.doseUnit)
+                        }
+                    }
             )
         }
         val data = JSONObject()
             .put("kind", "reminder-group")
+            .put("dueAt", members.firstOrNull()?.occurrence?.dueAt ?: atMillis)
             .put("slot", slot)
             .put("localDate", localDate)
             .put("mode", mode)
@@ -153,7 +165,8 @@ object ReminderPlanBuilder {
                     medId = med.id,
                     medName = med.name,
                     dose = doseLabel,
-                    barcodes = barcodes
+                    barcodes = barcodes,
+                    occurrence = occ
                 )
             }
             if (members.isEmpty()) continue

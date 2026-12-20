@@ -38,6 +38,14 @@ data class MedboxExtendedColors(
 
 // Brand teal-green seed aligned with design/design.md 2.0.0 (solid surfaces only, zero liquid glass)
 val BrandPrimaryLight = Color(0xFF236A55)
+// Decorative accents only. Text, controls and alerts keep their semantic colour roles.
+object MedboxAccents {
+    val jade = Color(0xFF18A77B)
+    val mint = Color(0xFF55DFB3)
+    val cyan = Color(0xFF55DDE0)
+    val blue = Color(0xFF65A9F8)
+    val intelligence = listOf(jade, cyan, blue)
+}
 val BrandPrimaryPressedLight = Color(0xFF175940)
 val BrandOnPrimaryLight = Color(0xFFFFFFFF)
 val BrandPrimaryContainerLight = Color(0xFFE3EDE6)
@@ -66,7 +74,7 @@ val MedboxLightColorScheme = lightColorScheme(
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFDEBEC),
     onErrorContainer = Color(0xFF6B1720),
-    background = Color(0xFFEAF1ED),
+    background = Color(0xFFF6F9F7),
     onBackground = Color(0xFF202E2B),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF202E2B),

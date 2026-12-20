@@ -64,6 +64,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Brush
+import com.medbox.app.nativeapp.ui.components.AssistantMark
+import com.medbox.app.nativeapp.ui.components.AssistantPhase
+import com.medbox.app.nativeapp.ui.theme.MedboxAccents
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -111,6 +115,16 @@ fun AssistantScreen(
 
     var inputText by remember { mutableStateOf("") }
     var showSessionsSheet by remember { mutableStateOf(false) }
+    val phase = when {
+        state.streaming && state.streamingContent.isNotBlank() -> AssistantPhase.Responding
+        state.streaming -> AssistantPhase.Thinking
+        inputText.isNotBlank() || state.attachedImageDataUrls.isNotEmpty() -> AssistantPhase.Typing
+        state.completedReplyId != null && state.completedReplyId == state.messages.lastOrNull()?.id -> AssistantPhase.Done
+        else -> AssistantPhase.Idle
+    }
+    val activeBorder = remember {
+        BorderStroke(1.5.dp, Brush.horizontalGradient(MedboxAccents.intelligence))
+    }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -192,7 +206,8 @@ fun AssistantScreen(
                         onClick = onBack,
                         modifier = Modifier.testTag("assistant_back_btn")
                     )
-                    Column {
+                    AssistantMark(phase)
+                    Column(Modifier.padding(start = MedboxSpacing.Space2)) {
                         Text(
                             text = "AI 助手",
                             style = MaterialTheme.typography.titleLarge,
@@ -267,31 +282,24 @@ fun AssistantScreen(
 
             if (state.streaming) {
                 item(key = "assistant_streaming_bubble") {
-                    Surface(
-                        shape = MedboxShapes.large,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.primary),
-                        modifier = medboxAnimateItem().fillMaxWidth()
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                        modifier = medboxAnimateItem().fillMaxWidth().padding(vertical = MedboxSpacing.Space2)
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                            modifier = Modifier.padding(MedboxSpacing.Space4)
-                        ) {
-                            if (state.activeToolSteps.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
-                                ) {
-                                    state.activeToolSteps.forEach { step ->
-                                        MedboxStatusBadge(step.label, MedboxStatusTone.Info)
-                                    }
+                        if (state.activeToolSteps.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
+                            ) {
+                                state.activeToolSteps.forEach { step ->
+                                    MedboxStatusBadge(step.label, MedboxStatusTone.Info)
                                 }
                             }
-                            Text(
-                                text = state.streamingContent.ifBlank { "正在查询…" },
-                                style = MaterialTheme.typography.bodyLarge
-                            )
                         }
+                        Text(
+                            text = state.streamingContent.ifBlank { "正在查询…" },
+                            style = MaterialTheme.typography.bodyLarge
+                        )
                     }
                 }
             }
@@ -344,6 +352,7 @@ fun AssistantScreen(
         // Solid bottom composer
         Surface(
             color = MaterialTheme.colorScheme.surface,
+            border = if (state.streaming) activeBorder else null,
             shape = MedboxShapes.extraLarge,
             shadowElevation = MedboxElevation.Card,
             modifier = Modifier.imePadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()
@@ -572,14 +581,14 @@ private fun AssistantMessageBubble(
         if (!repeatedSummary) {
             Surface(
                 shape = if (isUser) RoundedCornerShape(22.dp, 22.dp, 5.dp, 22.dp) else MedboxShapes.large,
-                color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                contentColor = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                border = if (isUser) null else BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+                color = if (isUser) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                contentColor = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 modifier = if (isUser) Modifier.padding(start = 32.dp) else Modifier.fillMaxWidth()
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    modifier = if (isUser) Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        else Modifier.padding(vertical = MedboxSpacing.Space2)
                 ) {
                     if (!isUser && message.toolSteps.isNotEmpty()) {
                         FlowRow(

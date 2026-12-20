@@ -437,6 +437,7 @@ class MedicationAlarmActivity : ComponentActivity() {
         super.onNewIntent(intent)
         try {
             val newPayload = MedicationAlarmContract.payloadFrom(intent)
+            if (newPayload.optBoolean("testAlarm") && payloadState.value?.optBoolean("testAlarm") == false) return
             recordActivePayload(newPayload)
             val currentPayload = payloadState.value
             val currentId = currentPayload?.optInt("id", -1)
@@ -480,6 +481,13 @@ class MedicationAlarmActivity : ComponentActivity() {
         }
         val data = payload.optJSONObject("data")
         val isGroup = data != null && "reminder-group" == data.optString("kind")
+        val testing = payload.optBoolean("testAlarm")
+        LaunchedEffect(payload) {
+            if (testing) {
+                delay(30_000)
+                if (payloadState.value === payload) closeAlarmTest(payload)
+            }
+        }
 
         val scanUnlocked = scanUnlockedState
         val showScanner = remember { mutableStateOf(false) }
@@ -519,7 +527,9 @@ class MedicationAlarmActivity : ComponentActivity() {
         // 4. 未滑动解锁态：防误触拦截，提示「请向右滑动解锁」并短震警告；
         // 5. 滑动解锁后操作态：返回手势自动转为「10分钟后提醒（贪睡）」，杜绝随手划掉漏服。
         BackHandler(enabled = true) {
-            if (showEmergencyDialog.value) {
+            if (testing) {
+                closeAlarmTest(payload)
+            } else if (showEmergencyDialog.value) {
                 showEmergencyDialog.value = false
                 startAlert()
             } else if (showScanner.value) {
@@ -656,6 +666,7 @@ class MedicationAlarmActivity : ComponentActivity() {
                                 )
                             }
                         }
+                        testing -> PrimaryGradientButton("结束测试") { closeAlarmTest(payload) }
                         else -> ActionButtons(
                             groupPayload = isGroup,
                             occurrenceCount = occurrenceCount,
@@ -1682,12 +1693,10 @@ class MedicationAlarmActivity : ComponentActivity() {
                 isFinishing || isDestroyed || scanAlreadyMatched.get() -> Unit
                 MedicationAlarmContract.isAnyTokenMatch(scannedText, expectedTokens) -> {
                     if (scanAlreadyMatched.compareAndSet(false, true)) {
-                        Log.i("MedicationAlarm", "Scan matched! Scanned=[$scannedText], ExpectedList=$expectedTokens")
                         runOnUiThread { onMatched() }
                     }
                 }
                 else -> {
-                    Log.w("MedicationAlarm", "Scan mismatch! Scanned=[$scannedText], ExpectedList=$expectedTokens")
                     runOnUiThread { onMismatch() }
                 }
             }
@@ -1946,6 +1955,13 @@ class MedicationAlarmActivity : ComponentActivity() {
 
     private fun formatTime(epochMillis: Long): String =
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMillis))
+
+    private fun closeAlarmTest(payload: JSONObject) {
+        if (payloadState.value !== payload) return
+        synchronized(activePayloads) { activePayloads.removeAll { it.optBoolean("testAlarm") } }
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(payload.getInt("id"))
+        dismissThisActivity()
+    }
 
     private fun act(action: String) {
         MedboxAccessibilityService.setGuarded(false)

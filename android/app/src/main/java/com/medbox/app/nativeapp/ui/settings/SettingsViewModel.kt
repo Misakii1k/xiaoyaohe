@@ -100,6 +100,8 @@ class SettingsViewModel(
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
 
+    internal val appContainer get() = container
+
     private val systemSnapshotFlow = MutableStateFlow(SettingsSystemSnapshot())
     private val busyFlow = MutableStateFlow(false)
     private val statusPairFlow = MutableStateFlow<Pair<String?, String?>>(null to null)
@@ -241,8 +243,15 @@ class SettingsViewModel(
 
     fun setNotificationsEnabled(enabled: Boolean) = viewModelScope.launch {
         container.preferencesStore.setNotificationsEnabled(enabled)
-        runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
-        _events.emit(SettingsEvent.ShowMessage(if (enabled) "已开启用药定时提醒" else "已暂停所有定时提醒"))
+        val result = runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
+        refreshSystemStatus()
+        val message = when {
+            result.isFailure -> "提醒设置已保存，请检查闹钟权限后重试"
+            !enabled -> "已暂停所有定时提醒"
+            !container.alarmScheduler.checkPermissions().allCriticalReady -> "请补齐强提醒权限"
+            else -> "已开启用药定时提醒"
+        }
+        _events.emit(SettingsEvent.ShowMessage(message))
     }
 
     fun setAlarmRingtone(ringtone: AlarmRingtonePreference) = viewModelScope.launch {
@@ -256,7 +265,7 @@ class SettingsViewModel(
 
     fun setAlarmScanVerify(enabled: Boolean) = viewModelScope.launch {
         val prefs = uiState.value.prefs
-        val token = prefs.alarmScanVerifyToken.ifBlank { "MEDBOX-${UUID.randomUUID().toString().take(8).uppercase()}" }
+        val token = prefs.alarmScanVerifyToken.ifBlank { "medbox-unlock:${UUID.randomUUID()}" }
         container.preferencesStore.setAlarmScanVerify(enabled, prefs.alarmScanVerifyMode.ifBlank { "generated" }, token, prefs.alarmScanVerifyCustomLabel)
         runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
     }
@@ -404,7 +413,7 @@ class SettingsViewModel(
             busyFlow.value = true
             try {
                 val res = container.cloudSyncClient.pull(0L)
-                val msg = "云端同步完成（${res.entries.size} 项更新）"
+                val msg = "云端有${if (res.hasMore) "至少" else ""}${res.entries.size} 条记录，本机数据未更改"
                 statusPairFlow.value = msg to statusPairFlow.value.second
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } catch (err: Throwable) {

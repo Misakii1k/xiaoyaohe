@@ -11,6 +11,7 @@ import com.medbox.app.nativeapp.domain.inventory.InventoryDomainService
 import com.medbox.app.nativeapp.domain.inventory.StockHealthStatus
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
 import com.medbox.app.nativeapp.domain.schedule.ReminderPlanBuilder
+import com.medbox.app.nativeapp.platform.reminders.PendingAlarmActionReplayer
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,6 +194,32 @@ class ScheduleAndInventoryParityTest {
         val at740 = LocalDateTime.of(2026, 7, 13, 7, 40).atZone(shanghai).toInstant().toEpochMilli()
         assertTrue(MedicationScheduleEngine.isOccurrenceEligible(dayOccs[0], at740))
         assertFalse(MedicationScheduleEngine.isOccurrenceEligible(dayOccs[1], at740))
+    }
+
+    @Test
+    fun lockScreenActionsPreserveTheSelectedDoseAndDoNotConfirmSiblingRows() {
+        val meds = listOf(med("m1"), med("m2", doseQuantity = 1.5, doseUnit = "片"))
+        val revisions = meds.map {
+            MedicationScheduleEngine.createScheduleRevision(
+                it, rule("rule:${it.id}", it.id), "2026-07-13", 1L, zoneId = shanghai
+            )
+        }
+        val now = LocalDateTime.of(2026, 7, 13, 7, 0).atZone(shanghai).toInstant().toEpochMilli()
+        val alarm = ReminderPlanBuilder.buildPlan(
+            meds = meds, revisions = revisions, logs = emptyList(), periods = emptyList(),
+            nowMillis = now, horizonDays = 1, zoneId = shanghai
+        ).first()
+        val data = alarm.toAlarmPayloadJson().getJSONObject("data")
+        val replayer = PendingAlarmActionReplayer
+        assertEquals("all_taken", replayer.normalizeAction("all-taken"))
+        assertEquals("all_skipped", replayer.normalizeAction("all-skipped"))
+        assertEquals(2, replayer.extractOccurrences(data, now, shanghai).size)
+        val expected = alarm.members.single { it.medId == "m2" }.occurrence!!
+        data.put("occurrenceId", expected.id)
+        val actual = replayer.extractOccurrences(data, now, shanghai).single()
+        assertEquals(expected, actual)
+        data.put("occurrenceId", "unknown")
+        assertTrue(replayer.extractOccurrences(data, now, shanghai).isEmpty())
     }
 
     @Test
