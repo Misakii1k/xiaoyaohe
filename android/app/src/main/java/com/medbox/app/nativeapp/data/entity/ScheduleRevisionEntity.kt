@@ -4,11 +4,13 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Append-only immutable schedule revision snapshot corresponding to IndexedDB `scheduleRevisions`.
  * Revisions are NEVER overwritten so historical adherence and calendar projections remain accurate.
  */
+@Serializable
 @Entity(
     tableName = "schedule_revisions",
     indices = [

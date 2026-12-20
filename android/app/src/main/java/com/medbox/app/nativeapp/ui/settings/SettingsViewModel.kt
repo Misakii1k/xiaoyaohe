@@ -18,6 +18,11 @@ import com.medbox.app.nativeapp.platform.reminders.ReminderPermissionStatus
 import com.medbox.app.nativeapp.platform.security.ChannelGradeSnapshot
 import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageService
 import com.medbox.app.nativeapp.platform.security.StorageUsageSummary
+import com.medbox.app.nativeapp.sync.backup.BackupImportPreview
+import com.medbox.app.nativeapp.sync.cloud.CloudCrypto
+import com.medbox.app.nativeapp.sync.lan.LanKnownPeer
+import com.medbox.app.nativeapp.sync.lan.LanSyncCrypto
+import com.medbox.app.nativeapp.sync.lan.LanSyncManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +57,9 @@ data class SettingsSystemSnapshot(
     val storedAiBaseUrl: String = "",
     val storedAiModel: String = "",
     val hasCloudSession: Boolean = false,
+    val cloudUsername: String = "",
+    val lanLocalIp: String? = null,
+    val lanKnownPeers: List<LanKnownPeer> = emptyList(),
     val diagnosticsText: String = ""
 )
 
@@ -60,7 +68,9 @@ data class SettingsUiState(
     val periods: List<ReminderPeriodEntity> = emptyList(),
     val activeMedCount: Int = 0,
     val system: SettingsSystemSnapshot = SettingsSystemSnapshot(),
-    val busy: Boolean = false
+    val busy: Boolean = false,
+    val cloudStatusText: String? = null,
+    val lanStatusText: String? = null
 )
 
 sealed interface SettingsEvent {
@@ -76,6 +86,7 @@ class SettingsViewModel(
 
     private val systemSnapshotFlow = MutableStateFlow(SettingsSystemSnapshot())
     private val busyFlow = MutableStateFlow(false)
+    private val statusPairFlow = MutableStateFlow<Pair<String?, String?>>(null to null)
 
     private val _events = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
@@ -88,18 +99,23 @@ class SettingsViewModel(
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        container.preferencesStore.preferencesFlow,
-        container.medicationRepository.observeReminderPeriods(),
-        container.medicationRepository.observeActiveMedications(),
+        combine(
+            container.preferencesStore.preferencesFlow,
+            container.medicationRepository.observeReminderPeriods(),
+            container.medicationRepository.observeActiveMedications()
+        ) { prefs, periods, meds -> Triple(prefs, periods, meds) },
         systemSnapshotFlow,
-        busyFlow
-    ) { prefs, periods, meds, sys, busy ->
+        busyFlow,
+        statusPairFlow
+    ) { (prefs, periods, meds), sys, busy, statuses ->
         SettingsUiState(
             prefs = prefs,
             periods = periods.sortedBy { slotOrder(it.slot) },
             activeMedCount = meds.size,
             system = sys,
-            busy = busy
+            busy = busy,
+            cloudStatusText = statuses.first,
+            lanStatusText = statuses.second
         )
     }.stateIn(
         scope = viewModelScope,
@@ -119,7 +135,9 @@ class SettingsViewModel(
                 val avatarPath = securityService.getAvatarPathIfExists()
                 val aiConfigRaw = runCatching { container.secretStore.get(SECRET_AI_LLM_CONFIG) }.getOrNull()
                 val aiCfg = aiConfigRaw?.let { runCatching { MedboxJson.decodeFromString<SecureAiLlmConfig>(it) }.getOrNull() }
-                val cloudToken = runCatching { container.secretStore.get(SECRET_CLOUD_ACCOUNT) }.getOrNull()
+                val cloudSession = runCatching { container.cloudSyncClient.getStoredSession() }.getOrNull()
+                val lanIp = runCatching { container.lanSyncManager.getLocalPrivateIpv4() }.getOrNull()
+                val lanPeers = runCatching { container.lanSyncManager.listKnownPeers() }.getOrDefault(emptyList())
                 val diag = runCatching { securityService.buildSanitizedDiagnosticsReport(perms, battery) }.getOrDefault("")
                 SettingsSystemSnapshot(
                     permissions = perms,
@@ -132,7 +150,10 @@ class SettingsViewModel(
                     storedAiProvider = aiCfg?.provider ?: "openai",
                     storedAiBaseUrl = aiCfg?.baseUrl.orEmpty(),
                     storedAiModel = aiCfg?.model.orEmpty(),
-                    hasCloudSession = !cloudToken.isNullOrBlank(),
+                    hasCloudSession = cloudSession != null,
+                    cloudUsername = cloudSession?.username.orEmpty(),
+                    lanLocalIp = lanIp,
+                    lanKnownPeers = lanPeers,
                     diagnosticsText = diag
                 )
             }
@@ -318,6 +339,178 @@ class SettingsViewModel(
             extraApiConfig = extraApiConfig
         )
         _events.emit(SettingsEvent.ShowMessage("局域网同步偏好已保存"))
+    }
+
+    // ─── Cloud Sync Operations ───────────────────────────────────────────────────
+
+    fun loginCloud(username: String, password: String) {
+        if (username.trim().isEmpty() || password.isEmpty()) {
+            _events.tryEmit(SettingsEvent.ShowMessage("请先填写账号与密码"))
+            return
+        }
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val deviceName = NativePowerSettings.getDeviceInfo().model.ifBlank { "Android 设备" }
+                val session = container.cloudSyncClient.login(username, password, deviceName)
+                statusPairFlow.value = "已登录云端账号 ${session.username}（端到端密钥已受 Keystore 保护）" to statusPairFlow.value.second
+                refreshSystemStatus()
+                _events.emit(SettingsEvent.ShowMessage("云端登录成功：${session.username}"))
+            } catch (err: Throwable) {
+                val msg = err.message ?: "云端登录失败，请检查账号密码或网络"
+                statusPairFlow.value = msg to statusPairFlow.value.second
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    fun logoutCloud() {
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                container.cloudSyncClient.logout()
+                statusPairFlow.value = "已退出云端账号，当前以纯本机离线模式运行" to statusPairFlow.value.second
+                refreshSystemStatus()
+                _events.emit(SettingsEvent.ShowMessage("已退出云端登录"))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    fun triggerCloudPull() {
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val res = container.cloudSyncClient.pull(0L)
+                val msg = "云端增量检查完成（游标 #${res.cursor}，共 ${res.entries.size} 项加密分片）"
+                statusPairFlow.value = msg to statusPairFlow.value.second
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            } catch (err: Throwable) {
+                val msg = err.message ?: "拉取云端数据失败，本机离线数据不受影响"
+                statusPairFlow.value = msg to statusPairFlow.value.second
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    // ─── LAN Sync Operations ─────────────────────────────────────────────────────
+
+    fun addLanPeer(deviceName: String, host: String, port: Int, secretBase64Url: String) {
+        val cleanHost = host.trim()
+        if (!LanSyncManager.isPrivateIpv4(cleanHost)) {
+            _events.tryEmit(SettingsEvent.ShowMessage("请输入局域网私网 IPv4（如 192.168.x.x）"))
+            return
+        }
+        val cleanSecret = secretBase64Url.trim()
+        if (cleanSecret.length < 8) {
+            _events.tryEmit(SettingsEvent.ShowMessage("配对密钥长度不足"))
+            return
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                container.lanSyncManager.upsertKnownPeer(
+                    LanKnownPeer(
+                        deviceId = "peer_${UUID.randomUUID().toString().take(8)}",
+                        deviceName = deviceName.trim().ifEmpty { cleanHost },
+                        host = cleanHost,
+                        port = port.coerceIn(1024, 65535),
+                        secretBase64Url = cleanSecret
+                    )
+                )
+            }
+            refreshSystemStatus()
+            _events.emit(SettingsEvent.ShowMessage("已保存配对设备「${deviceName.trim().ifEmpty { cleanHost }}」"))
+        }
+    }
+
+    fun removeLanPeer(deviceId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { container.lanSyncManager.removeKnownPeer(deviceId) }
+            refreshSystemStatus()
+            _events.emit(SettingsEvent.ShowMessage("已移除该局域网配对设备"))
+        }
+    }
+
+    fun probeLanPeers() {
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val localId = uiState.value.prefs.cloudDeviceId.ifBlank { "android_native" }
+                val ips = container.lanSyncManager.broadcastDiscoveryProbe(localId)
+                val msg = if (ips.isEmpty()) "未发现回应的同网段设备，请确认对方已打开接收" else "发现局域网设备：${ips.joinToString("、")}"
+                statusPairFlow.value = statusPairFlow.value.first to msg
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    fun syncWithLanPeer(peer: LanKnownPeer) {
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val secretBytes = runCatching { CloudCrypto.base64UrlDecode(peer.secretBase64Url) }
+                    .getOrElse { peer.secretBase64Url.toByteArray(Charsets.UTF_8) }
+                val deviceName = NativePowerSettings.getDeviceInfo().model.ifBlank { "本机" }
+                val summary = container.lanSyncManager.syncWithPeerTcp(
+                    host = peer.host,
+                    port = peer.port,
+                    sessionId = LanSyncCrypto.createSessionId(),
+                    secretBytes = secretBytes,
+                    localDeviceId = uiState.value.prefs.cloudDeviceId.ifBlank { "android_native" },
+                    localDeviceName = deviceName
+                )
+                runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
+                val msg = "已与「${summary.peerName}」完成加密合并（药品 ${summary.mergedMedCount} / 打卡 ${summary.mergedLogCount}）"
+                statusPairFlow.value = statusPairFlow.value.first to msg
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            } catch (err: Throwable) {
+                val msg = err.message ?: "无法连接局域网设备，请确认处于同一 Wi-Fi"
+                statusPairFlow.value = statusPairFlow.value.first to msg
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    // ─── Local Backup Export / Import ────────────────────────────────────────────
+
+    suspend fun exportBackupJson(password: String?): String = withContext(Dispatchers.IO) {
+        container.localBackupService.exportJson(password?.trim()?.takeIf { it.isNotEmpty() })
+    }
+
+    suspend fun previewBackupImport(rawText: String, password: String?): Result<BackupImportPreview> =
+        withContext(Dispatchers.IO) {
+            runCatching { container.localBackupService.previewImport(rawText, password?.trim()?.takeIf { it.isNotEmpty() }) }
+        }
+
+    fun applyBackupImport(rawText: String, password: String?) {
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val summary = withContext(Dispatchers.IO) {
+                    container.localBackupService.applyImport(rawText, password?.trim()?.takeIf { it.isNotEmpty() })
+                }
+                runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
+                refreshSystemStatus()
+                _events.emit(
+                    SettingsEvent.ShowMessage(
+                        "备份导入完成：药品 ${summary.importedMeds} · 打卡 ${summary.importedLogs} · 流水 ${summary.importedInventoryOps}"
+                    )
+                )
+            } catch (err: Throwable) {
+                _events.emit(SettingsEvent.ShowMessage(err.message ?: "备份导入失败"))
+            } finally {
+                busyFlow.value = false
+            }
+        }
     }
 
     // ─── Storage Maintenance ─────────────────────────────────────────────────────

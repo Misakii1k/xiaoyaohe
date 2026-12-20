@@ -169,3 +169,22 @@ Updated: 2026-12-20
   - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 JVM 单测全绿，`BUILD SUCCESSFUL`。
   - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (26 tests)` in 31.795s**（实测覆盖昵称/主题/关怀大字持久化、AI Key 仅落盘 `AndroidKeyStore` 绝不进入 DataStore 或脱敏诊断报告、Android 16 真实通道分级 `app_update_channel == IMPORTANCE_LOW` 静默无声无振 vs `medication_alarm` 高优先级、全设置行 ≥ 48dp 热区）。
 - **下一步**：进入阶段 8（云同步 E2EE 加密互通与三路合并、局域网纯 Android 同步管理器、AI 助手全部 31 项工具 + SSE 流式 + 原位打卡卡片、本地加密备份导入导出与 MockWebServer 协议测试）。
+
+---
+
+## Phase 8：云同步、局域网同步、AI 助手（31 项工具与原位打卡）与加密备份（DONE）
+
+- **交付文件**：
+  - `android/app/src/main/java/com/medbox/app/nativeapp/sync/cloud/{CloudCrypto,CloudThreeWayMerger,CloudSyncClient}.kt`（PBKDF2 60万次 + AES-256-GCM 密钥包装 + ECDH P-256 65B 未压缩公钥 + HKDF 家庭消息加密、同次离线打卡去重及基于基准重放可交换库存流水的三路合并器、强制 `ownerMismatch` 校验与 Keystore 隔离存储的 OkHttp 云同步客户端）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/sync/lan/{LanSyncCrypto,LanSyncManager}.kt`（与 `src/sync/lan/crypto.ts` 协议对齐的 HKDF + AES-256-GCM 加密帧、私网 IPv4 校验、TCP 38472 双向加密交换、UDP 38474 `MBLAN1:PROBE` 重发现、已配对设备存 Keystore、Room 单事务合并）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/sync/backup/LocalBackupService.kt`（≤5 MiB 限额、可选 PBKDF2 + AES-256-GCM 密码加密、绝不导出任何 Keystore 密钥、预扫描非破坏式合并导入）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ai/{AssistantModels,AssistantToolRegistry,LlmStreamingClient}.kt`（**100% 注册并实现全部 31 项 AI 工具**、Balanced/Strict/Readonly 三档权限、会话撤销栈、Chat Completions + Responses API 双协议 SSE 流式解析与多图附件）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/assistant/{AssistantViewModel,AssistantScreen}.kt`（纯实色 M3E 界面零液态玻璃、2 小时闲置自动新会话、历史抽屉、未配密钥态本地快捷指令与引导、**用药安排卡内嵌原位「已服」按钮 + 自动取消通知 + 5 秒可撤销 Snackbar**、大字达成率 + 紧凑多段彩条统计卡、防折行库存卡）
+  - 更新 `NativeAppContainer.kt`、`MedboxApp.kt`（移除 `SecondaryBackStubScreen`，全路由接入）、`NativePreferencesStore.kt`、`SettingsViewModel.kt`、`SettingsScreen.kt`（云同步登录/退出/增量检查、局域网设备配对/探测/同步、本地加密备份导出与预扫描合并导入）与 6 张 Room Entity `@Serializable`
+  - `android/app/src/test/java/com/medbox/app/nativeapp/Phase8SyncAndAiProtocolTest.kt`
+  - `android/app/src/androidTest/java/com/medbox/app/nativeapp/ui/Phase8AssistantAndBackupUiTest.kt`
+- **验证结果**：
+  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 JVM 单测 **69/69 PASS**（含 31/31 工具 100% 对照断言、PBKDF2/AES-GCM/ECDH/HKDF 互通与防篡改、离线同次打卡去重与独立补货重放交换律/幂等律、本地 HTTP 服务器模拟 `/auth/login`、`ownerMismatch` 409、`/sync/pull`、`/sync/push` 冲突、Chat Completions & Responses SSE 流式与 401/429 错误）。
+  - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (30 tests)` in 41.706s**（含阶段 8 新增 4 项真机实测：31 工具三档权限拦截与 `undo_last_assistant_action` 撤销、明文/加密备份零密钥泄漏与非破坏式合并导入、真实本机回环 TCP 加密双库同步收敛、AI 助手用药卡内嵌原位「已服」打卡→取消闹钟通知→扣库存 15→14→5 秒 Undo 恢复 15 与会话抽屉）。
+  - 注：两台实体手机跨设备实网云同步与局域网同步留待阶段 10 真机综合验收清单由用户双机复核。
+- **下一步**：进入阶段 9（原生更新器 `NativeAppUpdater`、闹钟页彻底移除 `io.github.kyant0:backdrop` 液态玻璃、门禁核验后切换 `MainActivity` 为原生入口并退场 Capacitor/Cordova/Web 主站）。

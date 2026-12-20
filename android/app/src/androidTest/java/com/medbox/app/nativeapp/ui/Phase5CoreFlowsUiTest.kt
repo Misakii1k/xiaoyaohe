@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -191,8 +192,13 @@ class Phase5CoreFlowsUiTest {
             composeRule.onAllNodesWithText("编辑药品").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("med_edit_name_input").performTextReplacement("苯磺酸氨氯地平片")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("med_edit_next_btn").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("med_edit_next_btn").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("med_edit_save_btn").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("med_edit_save_btn").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {

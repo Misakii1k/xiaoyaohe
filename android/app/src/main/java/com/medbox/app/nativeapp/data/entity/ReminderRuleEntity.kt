@@ -4,10 +4,12 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Room entity corresponding to IndexedDB `rules` store (src/db/schema.ts ReminderRule).
  */
+@Serializable
 @Entity(
     tableName = "reminder_rules",
     indices = [

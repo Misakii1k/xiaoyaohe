@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
  * High-frequency query fields are flattened into indexed columns; structured sub-objects
  * and unknown legacy fields live in controlled JSON columns to ensure lossless round-trip.
  */
+@Serializable
 @Entity(
     tableName = "medications",
     indices = [

@@ -78,6 +78,8 @@ import com.medbox.app.nativeapp.ui.components.MedboxSegmentedControl
 import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
+import com.medbox.app.nativeapp.ui.assistant.AssistantScreen
+import com.medbox.app.nativeapp.ui.assistant.AssistantViewModel
 import com.medbox.app.nativeapp.ui.history.HistoryScreen
 import com.medbox.app.nativeapp.ui.history.HistoryViewModel
 import com.medbox.app.nativeapp.ui.inventory.InventoryScreen
@@ -353,6 +355,7 @@ private fun MedboxNavHost(
             )
             SettingsStorageSubpage(
                 viewModel = settingsVm,
+                snackbarHostState = snackbarHostState,
                 onOpenMigration = { navController.navigate(SecondaryRoutes.MIGRATION) },
                 onBack = { navController.popBackStack() }
             )
@@ -362,14 +365,22 @@ private fun MedboxNavHost(
             val settingsVm: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
             )
-            SettingsLanSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+            SettingsLanSubpage(
+                viewModel = settingsVm,
+                snackbarHostState = snackbarHostState,
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(SecondaryRoutes.SETTINGS_CLOUD) {
             val settingsVm: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
             )
-            SettingsCloudSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+            SettingsCloudSubpage(
+                viewModel = settingsVm,
+                snackbarHostState = snackbarHostState,
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(SecondaryRoutes.SETTINGS_UPDATE) {
@@ -439,11 +450,13 @@ private fun MedboxNavHost(
         }
 
         composable(SecondaryRoutes.ASSISTANT) {
-            SecondaryBackStubScreen(
-                title = "AI 助手",
-                description = "原生对话流式引擎、31 项工具与原位打卡卡片将在阶段 8 完整接入本页。",
-                icon = Icons.Rounded.AutoAwesome,
-                onBack = { navController.popBackStack() }
+            val assistantVm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container))
+            AssistantScreen(
+                viewModel = assistantVm,
+                snackbarHostState = snackbarHostState,
+                onBack = { navController.popBackStack() },
+                onOpenAiSettings = { navController.navigate(SecondaryRoutes.SETTINGS_AI) },
+                onNavigateRoute = { route -> navController.navigate(route) }
             )
         }
 
@@ -528,43 +541,6 @@ private fun MedboxNavigationRail(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 modifier = Modifier.testTag("nav_rail_${dest.route}")
-            )
-        }
-    }
-}
-
-@Composable
-private fun SecondaryBackStubScreen(
-    title: String,
-    description: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onBack: () -> Unit
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(MedboxSpacing.Space4)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MedboxIconButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescriptionText = "返回",
-                onClick = onBack
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() }
-            )
-        }
-        Box(modifier = Modifier.fillMaxWidth()) {
-            MedboxEmptyState(
-                title = title,
-                description = description,
-                icon = icon,
-                primaryActionLabel = "返回上一页",
-                onPrimaryAction = onBack
             )
         }
     }

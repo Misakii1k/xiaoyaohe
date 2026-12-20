@@ -244,6 +244,14 @@ class NativePreferencesStore(
         dataStore.edit { it[Keys.AI_CONSENT_JSON] = json }
     }
 
+    suspend fun setCloudIdentity(ownerId: String, ownerName: String, deviceId: String) {
+        dataStore.edit {
+            it[Keys.CLOUD_OWNER_ID] = ownerId
+            it[Keys.CLOUD_OWNER_NAME] = ownerName
+            it[Keys.CLOUD_DEVICE_ID] = deviceId
+        }
+    }
+
     suspend fun setUpdatePromptState(dismissedVersion: String?, lastPromptDate: String?) {
         dataStore.edit {
             if (dismissedVersion != null) it[Keys.DISMISSED_UPDATE_VERSION] = dismissedVersion

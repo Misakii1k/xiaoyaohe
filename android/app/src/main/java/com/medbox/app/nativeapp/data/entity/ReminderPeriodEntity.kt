@@ -3,10 +3,12 @@ package com.medbox.app.nativeapp.data.entity
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Room entity corresponding to IndexedDB `reminderPeriods` store.
  */
+@Serializable
 @Entity(tableName = "reminder_periods")
 data class ReminderPeriodEntity(
     @PrimaryKey

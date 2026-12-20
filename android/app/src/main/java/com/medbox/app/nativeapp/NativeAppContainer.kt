@@ -1,6 +1,8 @@
 package com.medbox.app.nativeapp
 
 import android.content.Context
+import com.medbox.app.nativeapp.ai.AssistantToolRegistry
+import com.medbox.app.nativeapp.ai.LlmStreamingClient
 import com.medbox.app.nativeapp.data.MedboxDatabase
 import com.medbox.app.nativeapp.data.preferences.NativePreferencesStore
 import com.medbox.app.nativeapp.data.repository.AssistantRepository
@@ -19,6 +21,9 @@ import com.medbox.app.nativeapp.platform.power.NativePowerSettings
 import com.medbox.app.nativeapp.platform.reminders.AlarmScheduler
 import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageService
 import com.medbox.app.nativeapp.platform.tts.NativeTtsController
+import com.medbox.app.nativeapp.sync.backup.LocalBackupService
+import com.medbox.app.nativeapp.sync.cloud.CloudSyncClient
+import com.medbox.app.nativeapp.sync.lan.LanSyncManager
 import java.io.File
 
 /**
@@ -44,6 +49,11 @@ class NativeAppContainer(
     val ttsController: NativeTtsController by lazy { NativeTtsController(appContext) }
     val pillCounterOrchestrator = PillCounterOrchestrator()
     val securityAndStorageService = NativeSecurityAndStorageService(appContext, database, photoDir)
+    val cloudSyncClient by lazy { CloudSyncClient(preferencesStore, secretStore) }
+    val lanSyncManager by lazy { LanSyncManager(database, secretStore) }
+    val localBackupService by lazy { LocalBackupService(database) }
+    val llmStreamingClient by lazy { LlmStreamingClient() }
+    val assistantToolRegistry by lazy { AssistantToolRegistry(this) }
 
     fun isIgnoringBatteryOptimizations(): Boolean =
         NativePowerSettings.isIgnoringBatteryOptimizations(appContext)

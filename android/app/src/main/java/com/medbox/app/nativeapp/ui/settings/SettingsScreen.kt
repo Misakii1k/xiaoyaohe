@@ -89,6 +89,8 @@ import com.medbox.app.nativeapp.data.preferences.SortTtsRate
 import com.medbox.app.nativeapp.data.preferences.ThemePreference
 import com.medbox.app.nativeapp.platform.power.NativePowerSettings
 import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageService
+import com.medbox.app.nativeapp.sync.backup.BackupImportPreview
+import com.medbox.app.nativeapp.sync.lan.LanSyncManager
 import com.medbox.app.nativeapp.ui.components.MedboxBottomSheet
 import com.medbox.app.nativeapp.ui.components.MedboxButton
 import com.medbox.app.nativeapp.ui.components.MedboxButtonVariant
@@ -842,13 +844,125 @@ fun SettingsAiSubpage(
 @Composable
 fun SettingsStorageSubpage(
     viewModel: SettingsViewModel,
+    snackbarHostState: SnackbarHostState,
     onOpenMigration: () -> Unit,
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val usage = state.system.storageUsage
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var backupPassword by remember { mutableStateOf("") }
+    var pendingImportRaw by remember { mutableStateOf<String?>(null) }
+    var importPreview by remember { mutableStateOf<BackupImportPreview?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collectLatest { event ->
+            if (event is SettingsEvent.ShowMessage) {
+                snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = event.message))
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val json = viewModel.exportBackupJson(backupPassword)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }
+            }.onSuccess {
+                snackbarHostState.showSnackbar(
+                    MedboxSnackbarVisuals(
+                        message = if (backupPassword.isNotBlank()) "加密备份已导出（不含任何本机密钥）" else "本机备份已导出（不含任何密钥）"
+                    )
+                )
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = err.message ?: "导出失败"))
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (raw.isNullOrBlank()) {
+                snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = "未能读取备份文件内容"))
+                return@launch
+            }
+            pendingImportRaw = raw
+            viewModel.previewBackupImport(raw, backupPassword).onSuccess { prev ->
+                importPreview = prev
+                importError = null
+            }.onFailure { err ->
+                importPreview = null
+                importError = err.message ?: "无法解析备份文件"
+            }
+        }
+    }
 
     SettingsSubpageScaffold(title = "数据备份与存储", onBack = onBack, testTag = "subpage_storage") {
+        SettingsSectionCard("本地备份导出与合并导入") {
+            OutlinedTextField(
+                value = backupPassword,
+                onValueChange = { backupPassword = it },
+                label = { Text("备份密码（可选，加密备份或解密导入时填写）") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                shape = MedboxShapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("storage_backup_password_input")
+            )
+            Text(
+                text = "导出内容包含药品、规则、打卡与库存流水，严格剔除 AI 密钥、云端令牌等高敏凭据；导入采用非破坏式按时间戳合并，不会清空本机已有数据。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                MedboxButton(
+                    text = "导出备份",
+                    onClick = { exportLauncher.launch("xiaoyaohe-backup.json") },
+                    variant = MedboxButtonVariant.Tonal,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("storage_export_backup_btn")
+                )
+                MedboxButton(
+                    text = "导入合并",
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    variant = MedboxButtonVariant.Outlined,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("storage_import_backup_btn")
+                )
+            }
+            if (!importError.isNullOrBlank()) {
+                Text(
+                    text = importError!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
         SettingsSectionCard("本机存储概览") {
             if (usage != null) {
                 StorageStatRow("Room 数据库", NativeSecurityAndStorageService.formatBytes(usage.dbBytes))
@@ -888,19 +1002,147 @@ fun SettingsStorageSubpage(
             )
         }
     }
+
+    val preview = importPreview
+    val rawToApply = pendingImportRaw
+    if (preview != null && rawToApply != null) {
+        MedboxBottomSheet(
+            title = "备份导入预扫描确认",
+            onDismissRequest = {
+                importPreview = null
+                pendingImportRaw = null
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)) {
+                StorageStatRow("备份类型", if (preview.encrypted) "AES-256-GCM 加密备份" else "标准 JSON 备份")
+                StorageStatRow("预计新增药品", "${preview.addedMeds} 项")
+                StorageStatRow("预计更新药品", "${preview.updatedMeds} 项")
+                StorageStatRow("保留本机较新", "${preview.skippedMeds} 项")
+                StorageStatRow("包含记录", "规则 ${preview.totalRules} · 打卡 ${preview.totalLogs} · 流水 ${preview.totalInventoryOps}")
+                preview.warnings.forEach { warn ->
+                    Text(text = warn, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(modifier = Modifier.height(MedboxSpacing.Space2))
+                MedboxButton(
+                    text = "确认非破坏式合并导入",
+                    onClick = {
+                        viewModel.applyBackupImport(rawToApply, backupPassword)
+                        importPreview = null
+                        pendingImportRaw = null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
 }
 
-// ─── Subpage 6 & 7: LAN & Cloud Sync Preferences (Phase 8 hooks in full engine) ─
+// ─── Subpage 6 & 7: LAN & Cloud Sync ────────────────────────────────────────────
 
 @Composable
 fun SettingsLanSubpage(
     viewModel: SettingsViewModel,
+    snackbarHostState: SnackbarHostState,
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val p = state.prefs
+    var showAddPeerSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collectLatest { event ->
+            if (event is SettingsEvent.ShowMessage) {
+                snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = event.message))
+            }
+        }
+    }
 
     SettingsSubpageScaffold(title = "局域网同步设置", onBack = onBack, testTag = "subpage_lan") {
+        SettingsSectionCard("本机网络与同网段发现") {
+            StorageStatRow("本机私网 IPv4", state.system.lanLocalIp ?: "未连接局域网 Wi-Fi")
+            StorageStatRow("传输端口 / 发现端口", "TCP ${LanSyncManager.DEFAULT_SYNC_PORT} / UDP ${LanSyncManager.DISCOVERY_UDP_PORT}")
+            if (!state.lanStatusText.isNullOrBlank()) {
+                Text(
+                    text = state.lanStatusText!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                MedboxButton(
+                    text = "探测同网段设备",
+                    onClick = viewModel::probeLanPeers,
+                    variant = MedboxButtonVariant.Tonal,
+                    loading = state.busy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("lan_probe_btn")
+                )
+                MedboxButton(
+                    text = "添加配对设备",
+                    onClick = { showAddPeerSheet = true },
+                    variant = MedboxButtonVariant.Outlined,
+                    leadingIcon = Icons.Rounded.Add,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("lan_add_peer_btn")
+                )
+            }
+        }
+
+        SettingsSectionCard("已配对设备（Keystore 加密存储）") {
+            if (state.system.lanKnownPeers.isEmpty()) {
+                Text(
+                    text = "尚未配对局域网设备。仅允许私网 IPv4（10.x / 172.16-31.x / 192.168.x）端到端加密互传。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                state.system.lanKnownPeers.forEach { peer ->
+                    Surface(
+                        shape = MedboxShapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lan_peer_${peer.deviceId}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(MedboxSpacing.Space3)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = peer.deviceName, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "${peer.host}:${peer.port}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            MedboxButton(
+                                text = "同步",
+                                onClick = { viewModel.syncWithLanPeer(peer) },
+                                variant = MedboxButtonVariant.Tonal,
+                                enabled = !state.busy
+                            )
+                            MedboxIconButton(
+                                icon = Icons.Rounded.DeleteOutline,
+                                contentDescriptionText = "移除配对设备",
+                                onClick = { viewModel.removeLanPeer(peer.deviceId) },
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         SettingsSectionCard("局域网同步偏好") {
             SettingsSwitchRow(
                 title = "自动局域网同步",
@@ -937,32 +1179,169 @@ fun SettingsLanSubpage(
             )
         }
     }
+
+    if (showAddPeerSheet) {
+        var peerName by remember { mutableStateOf("") }
+        var peerHost by remember { mutableStateOf("192.168.") }
+        var peerPort by remember { mutableStateOf(LanSyncManager.DEFAULT_SYNC_PORT.toString()) }
+        var peerSecret by remember { mutableStateOf("") }
+        MedboxBottomSheet(title = "添加局域网配对设备", onDismissRequest = { showAddPeerSheet = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
+                OutlinedTextField(
+                    value = peerName,
+                    onValueChange = { peerName = it.take(24) },
+                    label = { Text("设备名称") },
+                    placeholder = { Text("例如：妈妈的手机") },
+                    singleLine = true,
+                    shape = MedboxShapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = peerHost,
+                    onValueChange = { peerHost = it.take(32) },
+                    label = { Text("局域网 IPv4 地址") },
+                    singleLine = true,
+                    shape = MedboxShapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = peerPort,
+                    onValueChange = { peerPort = it.filter(Char::isDigit).take(5) },
+                    label = { Text("端口") },
+                    singleLine = true,
+                    shape = MedboxShapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = peerSecret,
+                    onValueChange = { peerSecret = it },
+                    label = { Text("配对共享密钥") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = MedboxShapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                MedboxButton(
+                    text = "保存配对设备",
+                    onClick = {
+                        viewModel.addLanPeer(
+                            deviceName = peerName,
+                            host = peerHost,
+                            port = peerPort.toIntOrNull() ?: LanSyncManager.DEFAULT_SYNC_PORT,
+                            secretBase64Url = peerSecret
+                        )
+                        showAddPeerSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
 }
 
 @Composable
 fun SettingsCloudSubpage(
     viewModel: SettingsViewModel,
+    snackbarHostState: SnackbarHostState,
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collectLatest { event ->
+            if (event is SettingsEvent.ShowMessage) {
+                snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = event.message))
+            }
+        }
+    }
+
     SettingsSubpageScaffold(title = "账号与云同步", onBack = onBack, testTag = "subpage_cloud") {
-        SettingsSectionCard("云端同步状态") {
+        SettingsSectionCard("端到端加密云同步状态") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = "登录状态", style = MaterialTheme.typography.titleSmall)
+                Text(text = "账号状态", style = MaterialTheme.typography.titleSmall)
                 MedboxStatusBadge(
                     label = if (state.system.hasCloudSession) "已登录" else "离线本地",
                     tone = if (state.system.hasCloudSession) MedboxStatusTone.Ok else MedboxStatusTone.Muted
                 )
             }
-            Text(
-                text = "完整端到端加密云同步、扫码单向登录与家庭药箱将在阶段 8 接入，您当前的所有本机数据均离线安全保存在 Room 数据库中。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (state.system.hasCloudSession) {
+                StorageStatRow("当前账号", state.system.cloudUsername.ifBlank { "已登录账号" })
+                StorageStatRow("加密协议", "PBKDF2 60万次 + AES-256-GCM + ECDH P-256")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MedboxButton(
+                        text = "立即检查云端增量",
+                        onClick = viewModel::triggerCloudPull,
+                        loading = state.busy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("cloud_pull_btn")
+                    )
+                    MedboxButton(
+                        text = "退出登录",
+                        onClick = viewModel::logoutCloud,
+                        variant = MedboxButtonVariant.Danger,
+                        enabled = !state.busy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("cloud_logout_btn")
+                    )
+                }
+            } else {
+                Text(
+                    text = "无需登录即可离线使用全部功能。登录云账号后将在本机完成端到端加解密与三路自动合并，密码绝不以明文上传。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it.take(40) },
+                    label = { Text("云端用户名") },
+                    singleLine = true,
+                    shape = MedboxShapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_username_input")
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("主密码") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = MedboxShapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_password_input")
+                )
+                MedboxButton(
+                    text = "安全登录云同步",
+                    onClick = {
+                        viewModel.loginCloud(username, password)
+                        password = ""
+                    },
+                    loading = state.busy,
+                    enabled = username.trim().isNotEmpty() && password.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_login_btn")
+                )
+            }
+            if (!state.cloudStatusText.isNullOrBlank()) {
+                Text(
+                    text = state.cloudStatusText!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 }

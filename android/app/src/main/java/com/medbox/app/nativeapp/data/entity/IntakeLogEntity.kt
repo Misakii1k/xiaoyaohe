@@ -4,11 +4,13 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Room entity corresponding to IndexedDB `logs` store (src/db/schema.ts IntakeLog).
  * Supports both canonical occurrence IDs (`occurrence:<ruleId>:<date>`) and legacy IDs (`<ruleId>_<YYYYMMDD>`).
  */
+@Serializable
 @Entity(
     tableName = "intake_logs",
     indices = [
