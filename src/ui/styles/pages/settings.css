@@ -2054,6 +2054,89 @@ fieldset.lan-sync-extras legend {
   flex-shrink: 0;
 }
 
+/* Material 3 Expressive profile and settings navigation */
+.settings-page .panel {
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-solid);
+}
+.settings-page .panel-head {
+  min-block-size: 64px;
+  border-radius: inherit;
+}
+.settings-page .panel-head:hover,
+.settings-page .panel-head:active {
+  background: var(--color-surface-muted);
+}
+.settings-page .panel-icon {
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.settings-page .panel-icon svg {
+  inline-size: 20px;
+  block-size: 20px;
+}
+.settings-page .panel.open .panel-body {
+  background: var(--color-surface-muted);
+}
+.profile-hero-card {
+  background: var(--color-surface-solid);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .profile-hero-card {
+  background: var(--color-surface-solid);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+.profile-stats-grid { gap: var(--space-2); }
+.profile-stat-card {
+  min-block-size: 120px;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .profile-stat-card {
+  background: var(--color-surface-solid);
+  border-color: var(--color-border);
+}
+.profile-stat-label,
+.profile-stat-sub { font-size: var(--fs-caption); }
+.profile-stat-val { font-size: var(--fs-title3); }
+.profile-gear-btn {
+  inline-size: var(--tap);
+  block-size: var(--tap);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-solid);
+  box-shadow: none;
+}
+.profile-gear-action-row {
+  min-block-size: 56px;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-solid);
+}
+.profile-gear-action-sub { font-size: var(--fs-caption); }
+.settings-group-section { gap: var(--space-3); }
+.settings-group-card {
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .settings-group-card {
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+.settings-group-card .panel.open .panel-body {
+  background: var(--color-surface-muted);
+}
+.settings-toggle-row {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid);
+}
+
 .settings-about-app-name {
   margin: 0;
   font-size: 20px;

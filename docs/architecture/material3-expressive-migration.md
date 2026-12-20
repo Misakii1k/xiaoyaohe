@@ -15,6 +15,7 @@ The production app remains the current Capacitor and TypeScript application unti
 - `src/ui/styles/primitives.css` uses those roles for shared cards, buttons, segmented controls, inputs, and bottom sheets.
 - `src/ui/styles/pages/today.css` applies the new roles to the Today page date rail, progress card, meal filters, medication rows, empty state, and primary check-in actions.
 - `src/ui/styles/shell.css`, `src/ui/styles/pages/medications.css`, and `src/ui/styles/pages/inventory.css` now use the shared solid surfaces, shape scale, readable type roles, and 48px navigation/filter targets on the medication and inventory paths.
+- The settings profile and primary category groups now use solid token surfaces, larger category icon containers, and 48px or larger interactive targets.
 - Scanner and settings decoration, plus the medication editor NLU glow, now use solid semantic fills without blur filters or radial/conic gradients.
 - Existing route, database, reminder, sync, media, AI, and update behavior stays on its current implementation.
 

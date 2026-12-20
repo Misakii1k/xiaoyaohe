@@ -341,3 +341,4 @@ Polish the new medication-history experience so the information hierarchy remain
 - Checked the local browser preview for the medication page and empty inventory page. No medication data was created. The temporary Vite server was stopped after preview.
 - The two pre-existing deleted design PNGs remain untouched and unstaged.
 - Next work should migrate the core inventory populated states and settings/scanner/assistant flows in small slices, then check light/dark, 320px, and landscape layouts.
+- Follow-up slice completed: settings profile cards, category panels, group containers, and toggle rows were aligned to solid surfaces, shared shapes, and larger touch targets. `npm run build` passed, and the settings home was visually checked in the local browser at desktop width. No business data was changed.
