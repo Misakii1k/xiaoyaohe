@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material3.Icon
@@ -136,8 +139,6 @@ private fun MedboxSnackbarCard(data: SnackbarData) {
                             text = visuals.actionLabel.orEmpty(),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.inversePrimary,
-                            maxLines = 1,
-                            softWrap = false
                         )
                     }
                 }
@@ -174,22 +175,27 @@ fun MedboxEmptyState(
     primaryActionLabel: String? = null,
     onPrimaryAction: (() -> Unit)? = null,
     secondaryActionLabel: String? = null,
-    onSecondaryAction: (() -> Unit)? = null
+    onSecondaryAction: (() -> Unit)? = null,
+    @androidx.annotation.DrawableRes illustration: Int? = null
 ) {
     Surface(
-        shape = MedboxShapes.large,
+        shape = MedboxShapes.extraLarge,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(MedboxSpacing.Space6)
+            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 26.dp)
         ) {
-            Surface(
+            if (illustration != null) {
+                Image(
+                    painter = painterResource(illustration),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxWidth().height(146.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+            } else Surface(
                 shape = MedboxPillShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(56.dp)
@@ -205,7 +211,7 @@ fun MedboxEmptyState(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
@@ -216,12 +222,12 @@ fun MedboxEmptyState(
                 textAlign = TextAlign.Center
             )
             if (primaryActionLabel != null && onPrimaryAction != null) {
-                Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
+                Spacer(modifier = Modifier.height(MedboxSpacing.Space3))
                 MedboxButton(
                     text = primaryActionLabel,
                     onClick = onPrimaryAction,
                     variant = MedboxButtonVariant.Filled,
-                    modifier = Modifier.fillMaxWidth()
+                    leadingIcon = if (illustration != null) Icons.Rounded.Add else null
                 )
             }
             if (secondaryActionLabel != null && onSecondaryAction != null) {

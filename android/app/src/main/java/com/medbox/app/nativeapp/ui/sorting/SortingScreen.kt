@@ -1,6 +1,15 @@
 package com.medbox.app.nativeapp.ui.sorting
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.medbox.app.nativeapp.ui.theme.medboxSpatial
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -127,7 +136,7 @@ fun SortingScreen(
                 }
                 is SortingEvent.BarcodeUnmatched -> {
                     showScannerSheet = false
-                    snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = "药箱中暂未绑定条码 ${event.code}，可前往添加药品绑定"))
+                    snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = "未绑定条码 ${event.code}"))
                 }
             }
         }
@@ -173,7 +182,7 @@ fun SortingScreen(
                                 .semantics { heading() }
                         )
                         Text(
-                            text = "${state.todayDate} · 逐盒核对",
+                            text = state.todayDate.toString(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -187,84 +196,34 @@ fun SortingScreen(
                 }
             }
 
-            // Deduction mode clarity banner (mandatory contract)
-            item(key = "sort_deduction_banner") {
+            if (state.hasAnyMedication) item(key = "sort_deduction_banner") {
                 Surface(
                     onClick = { showModeSheet = true },
                     shape = MedboxShapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sorting_mode_card")
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth().testTag("sorting_mode_card")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(MedboxSpacing.Space4)
+                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                        modifier = Modifier.padding(horizontal = MedboxSpacing.Space4, vertical = MedboxSpacing.Space3)
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
+                        Text(
+                            text = if (state.deductionMode == InventoryDeductionMode.Sort) "分药后扣库存" else "服药后扣库存",
+                            style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
-                            ) {
-                                Text(text = "库存扣减策略", style = MaterialTheme.typography.titleSmall)
-                                MedboxStatusBadge(
-                                    label = if (state.deductionMode == InventoryDeductionMode.Sort) "分药后扣" else "服药后扣",
-                                    tone = if (state.deductionMode == InventoryDeductionMode.Sort) MedboxStatusTone.Info else MedboxStatusTone.Muted
-                                )
-                            }
-                            Text(
-                                text = if (state.deductionMode == InventoryDeductionMode.Sort) {
-                                    "分药时预扣当日用量，服药不再重复扣减。"
-                                } else {
-                                    "分药只核对、不扣库存，确认服药时再扣。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        )
+                        Icon(Icons.Rounded.ExpandMore, contentDescription = "更改扣库存时机")
                     }
-                }
-            }
-
-            // Quick utility tools row: Barcode scanner + Pill Counter
-            item(key = "sort_tools_row") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    MedboxButton(
-                        text = "扫码认药",
-                        onClick = { showScannerSheet = true },
-                        variant = MedboxButtonVariant.Tonal,
-                        leadingIcon = Icons.Rounded.QrCodeScanner,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sorting_scan_barcode_btn")
-                    )
-                    MedboxButton(
-                        text = "拍照数药片",
-                        onClick = { viewModel.openPillCounter() },
-                        variant = MedboxButtonVariant.Tonal,
-                        leadingIcon = Icons.Rounded.CameraAlt,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sorting_pill_counter_btn")
-                    )
                 }
             }
 
             if (!state.loading && !state.hasAnyMedication) {
                 item(key = "sort_empty_db") {
                     MedboxEmptyState(
-                        title = "暂无可分装的药品",
-                        description = "先在药箱添加日常定时服用的药品。",
+                        illustration = com.medbox.app.R.drawable.pillbox_banner,
+                        title = "按时段分药",
+                        description = "添加用药计划，按早、中、晚逐格核对。",
                         icon = Icons.Rounded.ViewModule,
                         primaryActionLabel = "添加药品",
                         onPrimaryAction = onAddMedication,
@@ -275,8 +234,9 @@ fun SortingScreen(
             } else if (!state.loading && state.cards.isEmpty()) {
                 item(key = "sort_empty_today") {
                     MedboxEmptyState(
-                        title = "今日暂无定时分药计划",
-                        description = "今天没有需要分装的药品。",
+                        illustration = com.medbox.app.R.drawable.pillbox_banner,
+                        title = "今天无需分药",
+                        description = "有定时用药时会在这里显示。",
                         icon = Icons.Rounded.ViewModule,
                         primaryActionLabel = "添加药品",
                         onPrimaryAction = onAddMedication,
@@ -288,60 +248,93 @@ fun SortingScreen(
                     Surface(
                         shape = MedboxShapes.extraLarge,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                            modifier = Modifier.padding(MedboxSpacing.Space5)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(16.dp)
                         ) {
-                            Text(
-                                text = "今日待分装 ${state.cards.count { !it.isRestDay && !it.isExpired }} 盒药品",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "逐盒核对每格药量，语音播报防拿错。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            if (state.hasRecoverableDraft) {
-                                MedboxButton(
-                                    text = "继续上次分药草稿",
-                                    onClick = { viewModel.startOrResumeWizard(resumeDraft = true) },
-                                    leadingIcon = Icons.Rounded.PlayArrow,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("sorting_resume_draft_btn")
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "今日 · ${state.cards.count { !it.isRestDay && !it.isExpired }} 种",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
-                                MedboxButton(
-                                    text = "重新开始分药",
-                                    onClick = { viewModel.startOrResumeWizard(resumeDraft = false) },
-                                    variant = MedboxButtonVariant.Outlined,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("sorting_restart_btn")
-                                )
-                            } else {
-                                MedboxButton(
-                                    text = "开始按序分药",
-                                    onClick = { viewModel.startOrResumeWizard(resumeDraft = false) },
-                                    leadingIcon = Icons.Rounded.PlayArrow,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("sorting_start_wizard_btn")
-                                )
+                                if (state.hasRecoverableDraft) {
+                                    MedboxButton(
+                                        text = "继续分药",
+                                        onClick = { viewModel.startOrResumeWizard(resumeDraft = true) },
+                                        leadingIcon = Icons.Rounded.PlayArrow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sorting_resume_draft_btn")
+                                    )
+                                    MedboxButton(
+                                        text = "重新开始",
+                                        onClick = { viewModel.startOrResumeWizard(resumeDraft = false) },
+                                        variant = MedboxButtonVariant.Outlined,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sorting_restart_btn")
+                                    )
+                                } else {
+                                    MedboxButton(
+                                        text = "开始分药",
+                                        onClick = { viewModel.startOrResumeWizard(resumeDraft = false) },
+                                        leadingIcon = Icons.Rounded.PlayArrow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sorting_start_wizard_btn")
+                                    )
+                                }
                             }
+                            Image(
+                                painter = androidx.compose.ui.res.painterResource(com.medbox.app.R.drawable.pillbox_banner),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxWidth(0.4f)
+                            )
                         }
                     }
                 }
 
+            }
+
+            // Quick utility tools row: Barcode scanner + Pill Counter
+            item(key = "sort_tools_row") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MedboxButton(
+                        text = "扫码认药",
+                        onClick = { showScannerSheet = true },
+                        variant = MedboxButtonVariant.Tonal,
+                        leadingIcon = Icons.Rounded.QrCodeScanner,
+                        modifier = Modifier.weight(1f)
+                            .testTag("sorting_scan_barcode_btn")
+                    )
+                    MedboxButton(
+                        text = "拍照数药",
+                        onClick = { viewModel.openPillCounter() },
+                        variant = MedboxButtonVariant.Tonal,
+                        leadingIcon = Icons.Rounded.CameraAlt,
+                        modifier = Modifier.weight(1f)
+                            .testTag("sorting_pill_counter_btn")
+                    )
+                }
+            }
+
+            if (!state.loading) {
                 // Today's medication preview list
                 items(state.cards, key = { it.medId }) { card ->
                     Surface(
                         shape = MedboxShapes.large,
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
                         modifier = medboxAnimateItem()
                             .fillMaxWidth()
                             .testTag("sorting_preview_card_${card.medId}")
@@ -350,21 +343,20 @@ fun SortingScreen(
                             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                             modifier = Modifier.padding(MedboxSpacing.Space4)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                            FlowRow(
+                                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
+                                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = card.medName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f)
+                                    style = MaterialTheme.typography.titleMedium
                                 )
                                 when {
                                     card.isExpired -> MedboxStatusBadge("已过期", MedboxStatusTone.Danger)
                                     card.isRestDay -> MedboxStatusBadge("今日休药", MedboxStatusTone.Muted)
-                                    card.alreadyPreDeductedToday -> MedboxStatusBadge("已分药预扣", MedboxStatusTone.Ok, icon = Icons.Rounded.Check)
-                                    card.completedInDraft -> MedboxStatusBadge("草稿已核对", MedboxStatusTone.Info)
+                                    card.alreadyPreDeductedToday -> MedboxStatusBadge("已预扣", MedboxStatusTone.Ok, icon = Icons.Rounded.Check)
+                                    card.completedInDraft -> MedboxStatusBadge("已核对", MedboxStatusTone.Info)
                                     else -> MedboxStatusBadge("待分装", MedboxStatusTone.Warn)
                                 }
                             }
@@ -428,6 +420,7 @@ fun SortingScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SortingWizardFlow(
     state: SortingUiState,
@@ -437,6 +430,8 @@ private fun SortingWizardFlow(
     val card = state.cards.getOrNull(state.currentMedIndex) ?: return
     val total = state.cards.size
     val currentStep = state.currentMedIndex + 1
+    val listState = rememberLazyListState()
+    LaunchedEffect(card.medId) { listState.scrollToItem(0) }
 
     Column(
         modifier = modifier
@@ -445,7 +440,6 @@ private fun SortingWizardFlow(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -463,13 +457,15 @@ private fun SortingWizardFlow(
                         onClick = viewModel::exitWizardPreserveDraft,
                         modifier = Modifier.testTag("sorting_wizard_close_btn")
                     )
-                    Text(
-                        text = "分药核对",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
+                    Spacer(Modifier.weight(1f))
+                    MedboxIconButton(
+                        icon = Icons.Rounded.Replay,
+                        contentDescriptionText = "重听",
+                        onClick = viewModel::speakCurrentCard,
+                        modifier = Modifier.testTag("sorting_tts_replay_btn")
                     )
                     MedboxButton(
-                        text = if (state.ttsRate == SortTtsRate.Slow) "慢速" else "正常语速",
+                        text = if (state.ttsRate == SortTtsRate.Slow) "慢速" else "常速",
                         onClick = viewModel::toggleTtsRate,
                         variant = MedboxButtonVariant.Text
                     )
@@ -483,12 +479,13 @@ private fun SortingWizardFlow(
                 MedboxStepProgressBar(
                     currentStep = currentStep,
                     totalSteps = total,
-                    stepTitle = card.medName
+                    stepTitle = "分药核对"
                 )
             }
         }
 
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(MedboxSpacing.Space4),
             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
             modifier = Modifier
@@ -498,8 +495,7 @@ private fun SortingWizardFlow(
             item(key = "wizard_card_${card.medId}") {
                 Surface(
                     shape = MedboxShapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = medboxAnimateItem()
                         .fillMaxWidth()
                 ) {
@@ -507,20 +503,7 @@ private fun SortingWizardFlow(
                         verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                         modifier = Modifier.padding(MedboxSpacing.Space4)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(text = card.medName, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                            MedboxButton(
-                                text = "重听",
-                                onClick = viewModel::speakCurrentCard,
-                                variant = MedboxButtonVariant.Tonal,
-                                leadingIcon = Icons.Rounded.VolumeUp,
-                                modifier = Modifier.testTag("sorting_tts_replay_btn")
-                            )
-                        }
+                        Text(text = card.medName, style = MaterialTheme.typography.headlineSmall)
                         if (card.dosageText.isNotBlank()) {
                             Text(
                                 text = "规格：${card.dosageText}",
@@ -529,11 +512,12 @@ private fun SortingWizardFlow(
                             )
                         }
                         val stockLine = when {
-                            card.isExpired -> "该药已过有效期，请勿放入药盒。"
-                            card.isRestDay -> "今日为周期休药日，不需要分装。"
+                            card.isExpired -> "已过期，请勿分装。"
+                            card.isRestDay -> "今日休药，无需分装。"
+                            card.alreadyPreDeductedToday -> "今日已预扣"
                             state.deductionMode == InventoryDeductionMode.Sort ->
-                                "确认后预扣当日用量（${card.stockRemainingText ?: "未设库存"}）。"
-                            else -> "当前只核对，不扣库存。"
+                                "确认后扣今日用量 · ${card.stockRemainingText ?: "未设库存"}"
+                            else -> "服药后扣库存"
                         }
                         Text(
                             text = stockLine,
@@ -564,9 +548,14 @@ private fun SortingWizardFlow(
                     animationSpec = medboxEffects(),
                     label = "sorting_cell_border_width"
                 )
+                val radius by animateDpAsState(
+                    targetValue = if (cell.checked) 26.dp else 16.dp,
+                    animationSpec = medboxSpatial(),
+                    label = "sorting_slot_radius"
+                )
                 Surface(
                     onClick = { viewModel.toggleSlotChecked(cell.occurrenceId) },
-                    shape = MedboxShapes.large,
+                    shape = RoundedCornerShape(radius),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(borderWidth, borderColor),
                     interactionSource = interactionSource,
@@ -586,8 +575,8 @@ private fun SortingWizardFlow(
                             onCheckedChange = { viewModel.toggleSlotChecked(cell.occurrenceId) }
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            FlowRow(
+                                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
                                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
                             ) {
                                 MedboxSlotChip(
@@ -614,7 +603,6 @@ private fun SortingWizardFlow(
 
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = MedboxElevation.Raised,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -626,7 +614,7 @@ private fun SortingWizardFlow(
             ) {
                 if (state.currentMedIndex > 0) {
                     MedboxButton(
-                        text = "上一盒",
+                        text = "上一步",
                         onClick = { viewModel.moveWizardStep(state.currentMedIndex - 1) },
                         variant = MedboxButtonVariant.Tonal,
                         enabled = !state.busy,
@@ -634,9 +622,13 @@ private fun SortingWizardFlow(
                     )
                 }
                 MedboxButton(
-                    text = if (currentStep == total) "完成本轮分药" else "已分好，下一盒",
+                    text = when {
+                        currentStep == total -> "完成"
+                        card.isExpired || card.isRestDay -> "跳过"
+                        else -> "确认"
+                    },
                     onClick = viewModel::confirmCurrentCardAndAdvance,
-                    leadingIcon = Icons.Rounded.CheckCircle,
+                    leadingIcon = if (LocalDensity.current.fontScale <= 1.1f) Icons.Rounded.CheckCircle else null,
                     loading = state.busy,
                     modifier = Modifier
                         .weight(1f)
@@ -673,12 +665,12 @@ private fun PillCounterModalSheet(
     }
 
     MedboxBottomSheet(
-        title = "拍照数药片",
+        title = "拍照数药",
         onDismissRequest = viewModel::closePillCounter
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         ) {
             MedboxSegmentedControl(
                 options = PillCountMode.entries.map { MedboxSegmentOption(it, it.label) },
@@ -688,8 +680,8 @@ private fun PillCounterModalSheet(
             )
 
             if (pillState.mode == PillCountMode.Blister) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     MedboxStepper(
@@ -698,7 +690,7 @@ private fun PillCounterModalSheet(
                         label = "行数",
                         minValue = 1.0,
                         maxValue = 12.0,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
                     MedboxStepper(
                         value = pillState.blisterCols.toDouble(),
@@ -706,13 +698,13 @@ private fun PillCounterModalSheet(
                         label = "列数",
                         minValue = 1.0,
                         maxValue = 12.0,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
             MedboxButton(
-                text = if (pillState.sourceBitmap == null) "选择药片照片开始清点" else "更换药片照片",
+                text = if (pillState.sourceBitmap == null) "选择照片" else "更换照片",
                 onClick = { photoPicker.launch("image/*") },
                 variant = MedboxButtonVariant.Tonal,
                 leadingIcon = Icons.Rounded.PhotoLibrary,
@@ -767,18 +759,17 @@ private fun PillCounterModalSheet(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "当前检出：${pillState.points.size} 粒",
+                        text = "共 ${pillState.points.size} 粒",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.testTag("pill_counter_result_count")
                     )
                     Text(
-                        text = "点按画面可人工补点或删除误点",
+                        text = "点照片增删标记",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -805,7 +796,7 @@ private fun PillCounterModalSheet(
 
                 Column {
                     Text(
-                        text = "检测灵敏度微调（${pillState.sensitivityOffset.toInt()}）",
+                        text = "灵敏度（${pillState.sensitivityOffset.toInt()}）",
                         style = MaterialTheme.typography.labelMedium
                     )
                     Slider(
@@ -817,12 +808,11 @@ private fun PillCounterModalSheet(
 
                 if (availableMeds.isNotEmpty()) {
                     val selectedMed = availableMeds.firstOrNull { it.id == pillState.targetMedId }
+                    if (selectedMed != null) {
+                        Text(selectedMed.name, style = MaterialTheme.typography.titleMedium)
+                    }
                     MedboxButton(
-                        text = if (selectedMed != null) {
-                            "同步 ${pillState.points.size} 粒到「${selectedMed.name}」库存"
-                        } else {
-                            "选择药品并写入库存（${pillState.points.size}）"
-                        },
+                        text = if (selectedMed != null) "更新库存" else "选择药品并更新库存",
                         onClick = {
                             if (selectedMed != null) {
                                 viewModel.applyPillCountToMedication(selectedMed.id)
@@ -842,7 +832,7 @@ private fun PillCounterModalSheet(
 
     if (showTargetMedSheet) {
         MedboxSelectSheet(
-            title = "选择要更新库存的药品",
+            title = "选择药品",
             options = availableMeds.map { MedboxSelectOption(it.id, it.name, it.dosageText.ifBlank { null }) },
             selectedValue = pillState.targetMedId,
             onSelect = { medId ->

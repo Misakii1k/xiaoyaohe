@@ -1,9 +1,11 @@
 package com.medbox.app.nativeapp.ui.inventory
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.LinearProgressIndicator
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -141,10 +143,13 @@ fun InventoryScreen(
                             .testTag("inventory_heading")
                             .semantics { heading() }
                     )
-                    Text(
-                        text = if (state.totalMedCount == 0) "暂无已录入药品" else "已追踪 ${state.trackedCount}/${state.totalMedCount} 款药品余量",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                if (state.totalMedCount > 0) {
+                    MedboxIconButton(
+                        icon = Icons.Rounded.History,
+                        contentDescriptionText = "库存记录与撤销",
+                        onClick = { showAuditLogSheet = true },
+                        modifier = Modifier.testTag("inventory_audit_log_btn")
                     )
                 }
                 MedboxTopbarPill(
@@ -159,8 +164,9 @@ fun InventoryScreen(
         if (!state.loading && state.totalMedCount == 0) {
             item(key = "inv_empty_db") {
                 MedboxEmptyState(
-                    title = "还没有药品库存记录",
-                    description = "添加药品并填写余量后，这里会计算可用天数并预警缺药。",
+                    illustration = com.medbox.app.R.drawable.inventory_health_shield,
+                    title = "暂无库存",
+                    description = "记录剩余药量，提前安排补货。",
                     icon = Icons.Rounded.Inventory2,
                     primaryActionLabel = "添加药品",
                     onPrimaryAction = onAddMedication,
@@ -173,50 +179,47 @@ fun InventoryScreen(
             item(key = "inv_overview_hero") {
                 Surface(
                     shape = MedboxShapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("inventory_overview_card")
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.fillMaxWidth().testTag("inventory_overview_card")
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
                         modifier = Modifier.padding(MedboxSpacing.Space4)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
                         ) {
-                            Text(text = "药箱健康概览", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "已录入 ${state.trackedCount} / ${state.totalMedCount} 种",
+                                style = MaterialTheme.typography.titleLarge
+                            )
                             MedboxStatusBadge(
                                 label = if (state.deductionMode == InventoryDeductionMode.Sort) "分药后扣" else "服药后扣",
                                 tone = MedboxStatusTone.Info
                             )
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
-                        ) {
-                            MedboxStatusBadge(
-                                label = "低库存/耗尽 ${state.lowOrEmptyCount}",
-                                tone = if (state.lowOrEmptyCount > 0) MedboxStatusTone.Danger else MedboxStatusTone.Ok
-                            )
-                            MedboxStatusBadge(
-                                label = "临期/过期 ${state.expiringOrExpiredCount}",
-                                tone = if (state.expiringOrExpiredCount > 0) MedboxStatusTone.Warn else MedboxStatusTone.Muted
-                            )
-                            MedboxStatusBadge(
-                                label = "流水 ${state.recentOperations.size} 条",
-                                tone = MedboxStatusTone.Muted
-                            )
-                        }
+                        val coverage by animateFloatAsState(
+                            targetValue = state.trackedCount.toFloat() / state.totalMedCount.coerceAtLeast(1),
+                            animationSpec = medboxEffects(),
+                            label = "stock_coverage"
+                        )
+                        LinearProgressIndicator(
+                            progress = { coverage },
+                            modifier = Modifier.fillMaxWidth(),
+                            trackColor = MaterialTheme.colorScheme.surface
+                        )
+                        Text(
+                            text = "低库存 ${state.lowOrEmptyCount} 种 · 临期或过期 ${state.expiringOrExpiredCount} 种",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
                         ) {
                             MedboxButton(
-                                text = "购药对账单",
+                                text = "购药单",
                                 onClick = { showRestockReceiptSheet = true },
                                 variant = MedboxButtonVariant.Filled,
                                 leadingIcon = Icons.Rounded.ReceiptLong,
@@ -229,13 +232,6 @@ fun InventoryScreen(
                                 leadingIcon = Icons.Rounded.PlaylistAdd,
                                 modifier = Modifier.testTag("inventory_batch_restock_btn")
                             )
-                            MedboxButton(
-                                text = "流水与撤销",
-                                onClick = { showAuditLogSheet = true },
-                                variant = MedboxButtonVariant.Outlined,
-                                leadingIcon = Icons.Rounded.History,
-                                modifier = Modifier.testTag("inventory_audit_log_btn")
-                            )
                         }
                     }
                 }
@@ -246,7 +242,7 @@ fun InventoryScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::updateSearch,
-                    placeholder = { Text("搜索药品库存") },
+                    placeholder = { Text("搜索药品") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = if (state.searchQuery.isNotEmpty()) {
                         {
@@ -261,7 +257,8 @@ fun InventoryScreen(
                     shape = MedboxShapes.medium,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent
                     ),
                     modifier = medboxAnimateItem()
                         .fillMaxWidth()
@@ -270,15 +267,18 @@ fun InventoryScreen(
 
             // 5-state filter chips
             item(key = "inv_filters") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    modifier = medboxAnimateItem()
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = medboxAnimateItem().fillMaxWidth()
                 ) {
                     InventoryFilterTab.entries.forEach { tab ->
                         MedboxSlotChip(
-                            label = tab.label,
+                            label = when (tab) {
+                                InventoryFilterTab.Empty -> "耗尽"
+                                InventoryFilterTab.Unset -> "未设"
+                                else -> tab.label
+                            },
                             slotKind = MedboxSlotKind.Custom,
                             selected = state.filterTab == tab,
                             onClick = { viewModel.selectFilter(tab) },
@@ -291,8 +291,8 @@ fun InventoryScreen(
             if (state.items.isEmpty()) {
                 item(key = "inv_empty_filter") {
                     MedboxEmptyState(
-                        title = "该分类下暂无药品",
-                        description = "切换筛选标签查看全部库存。",
+                        title = "没有匹配的药品",
+                        description = "试试其他药名或分类。",
                         icon = Icons.Rounded.Inventory2,
                         primaryActionLabel = "查看全部",
                         onPrimaryAction = {
@@ -393,7 +393,6 @@ private fun InventoryMedCard(
         onClick = onAdjust,
         shape = MedboxShapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
         interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
@@ -413,13 +412,30 @@ private fun InventoryMedCard(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
-                MedboxStatusBadge(label = card.statusLabel, tone = tone)
+                MedboxIconButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescriptionText = "补货或盘点 ${card.medName}",
+                    onClick = onAdjust,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("inventory_adjust_btn_${card.medId}")
+                )
             }
-            Text(
-                text = card.stockSummaryText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (card.dosageText.isNotBlank()) {
+                Text(card.dosageText, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
+            ) {
+                MedboxStatusBadge(label = card.statusLabel, tone = tone)
+                if (card.remaining != null) {
+                    Text(
+                        text = if (card.status == StockHealthStatus.Empty) "0${card.unit}" else card.stockSummaryText,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                 verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
@@ -431,18 +447,6 @@ private fun InventoryMedCard(
                     val dailyStr = if (card.dailyConsumption % 1.0 == 0.0) card.dailyConsumption.toInt().toString() else card.dailyConsumption.toString()
                     MedboxStatusBadge("日均 $dailyStr${card.unit}", MedboxStatusTone.Muted)
                 }
-            }
-            Row(
-                horizontalArrangement = Arrangement.End,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MedboxButton(
-                    text = "补货 / 盘点",
-                    onClick = onAdjust,
-                    variant = MedboxButtonVariant.Tonal,
-                    leadingIcon = Icons.Rounded.Add,
-                    modifier = Modifier.testTag("inventory_adjust_btn_${card.medId}")
-                )
             }
         }
     }
@@ -462,13 +466,18 @@ private fun StockAdjustBottomSheet(
     }
     var note by remember { mutableStateOf("") }
 
-    MedboxBottomSheet(title = "调整库存 · ${card.medName}", onDismissRequest = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
+    MedboxBottomSheet(title = "调整库存", onDismissRequest = onDismiss) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
+            Text(card.medName, style = MaterialTheme.typography.titleMedium)
+            Text(card.stockSummaryText, style = MaterialTheme.typography.bodyMedium)
             MedboxSegmentedControl(
                 options = listOf(
                     MedboxSegmentOption("add", "补货"),
-                    MedboxSegmentOption("set", "盘点设为"),
-                    MedboxSegmentOption("deduct", "手动扣减")
+                    MedboxSegmentOption("set", "盘点"),
+                    MedboxSegmentOption("deduct", "扣减")
                 ),
                 selectedValue = action,
                 onSelect = { next ->
@@ -485,9 +494,9 @@ private fun StockAdjustBottomSheet(
                 value = amount,
                 onValueChange = { amount = it },
                 label = when (action) {
-                    "add" -> "新增入库数量"
-                    "set" -> "盘点后实际余量"
-                    else -> "手动扣减数量"
+                    "add" -> "补货数量"
+                    "set" -> "实际余量"
+                    else -> "扣减数量"
                 },
                 minValue = 0.0,
                 maxValue = 9999.0,
@@ -502,8 +511,7 @@ private fun StockAdjustBottomSheet(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("备注（选填）") },
-                placeholder = { Text("如：药房新买一盒 / 手动清点") },
-                singleLine = true,
+                placeholder = { Text("如：新买一盒") },
                 shape = MedboxShapes.medium,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -518,7 +526,7 @@ private fun StockAdjustBottomSheet(
                     modifier = Modifier.weight(1f)
                 )
                 MedboxButton(
-                    text = "确认保存",
+                    text = "保存",
                     onClick = { onApply(action, amount, note) },
                     variant = MedboxButtonVariant.Filled,
                     modifier = Modifier
@@ -536,10 +544,10 @@ private fun InventoryAuditLogSheet(
     onUndo: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    MedboxBottomSheet(title = "库存操作流水", onDismissRequest = onDismiss) {
+    MedboxBottomSheet(title = "库存记录", onDismissRequest = onDismiss) {
         if (operations.isEmpty()) {
             Text(
-                text = "暂无库存操作记录。",
+                text = "暂无记录",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -612,19 +620,19 @@ private fun BatchRestockSheet(
             }
         }
     }
-    MedboxBottomSheet(title = "批量补货入库", onDismissRequest = onDismiss) {
+    MedboxBottomSheet(title = "批量补货", onDismissRequest = onDismiss) {
         Column(
             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp)
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
         ) {
             cards.forEach { c ->
                 MedboxStepper(
                     value = quantities[c.medId] ?: 0.0,
                     onValueChange = { quantities[c.medId] = it },
-                    label = "${c.medName}（当前 ${c.stockSummaryText}）",
+                    label = "${c.medName} · ${c.stockSummaryText}",
                     minValue = 0.0,
                     maxValue = 9999.0,
                     step = c.packageQuantity ?: 1.0,
@@ -635,7 +643,7 @@ private fun BatchRestockSheet(
         }
         Spacer(modifier = Modifier.height(MedboxSpacing.Space3))
         MedboxButton(
-            text = "确认批量入库",
+            text = "确认入库",
             onClick = {
                 val selected = quantities.entries.filter { it.value > 0.0 }.map { it.key to it.value }
                 onConfirm(selected)
@@ -697,7 +705,7 @@ private fun RestockReceiptSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 MedboxButton(
-                    text = "存到相册",
+                    text = "保存",
                     onClick = { onSaveGallery(pngBytes) },
                     variant = MedboxButtonVariant.Tonal,
                     leadingIcon = Icons.Rounded.SaveAlt,
@@ -706,7 +714,7 @@ private fun RestockReceiptSheet(
                         .testTag("restock_save_gallery_btn")
                 )
                 MedboxButton(
-                    text = "分享小票",
+                    text = "分享",
                     onClick = { onShare(pngBytes) },
                     variant = MedboxButtonVariant.Filled,
                     leadingIcon = Icons.Rounded.Share,

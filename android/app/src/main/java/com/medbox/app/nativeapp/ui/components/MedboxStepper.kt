@@ -162,8 +162,6 @@ fun MedboxStepper(
                             text = unit,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
                             modifier = Modifier.padding(start = MedboxSpacing.Space1)
                         )
                     }

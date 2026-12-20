@@ -1,9 +1,12 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.medbox.app.nativeapp.ui.migration
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,8 +36,6 @@ import com.medbox.app.nativeapp.ui.components.MedboxButton
 import com.medbox.app.nativeapp.ui.components.MedboxButtonVariant
 import com.medbox.app.nativeapp.ui.components.MedboxErrorState
 import com.medbox.app.nativeapp.ui.components.MedboxScaffold
-import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
-import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
@@ -67,7 +68,7 @@ fun MigrationStatusScreen(
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "旧版本的药品、提醒、服药记录、库存和照片会自动导入，完成前不会改动原有数据。",
+                text = "导入药品、提醒、服药记录、库存和照片。完成前保留原数据。",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -86,12 +87,12 @@ fun MigrationStatusScreen(
                         ) {
                             Text(text = "准备就绪", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "全程在手机本地完成，不需要联网。",
+                                text = "本机导入，无需联网。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             MedboxButton(
-                                text = "开始导入旧数据",
+                                text = "开始导入",
                                 onClick = onStartOrRetry,
                                 leadingIcon = Icons.Rounded.Sync,
                                 modifier = Modifier
@@ -138,7 +139,7 @@ fun MigrationStatusScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
                             Text(
-                                text = "期间退出不会丢数据，下次打开可继续。",
+                                text = "退出后可继续导入。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -167,7 +168,7 @@ fun MigrationStatusScreen(
                     )
                     if (onImportBackupFallback != null) {
                         MedboxButton(
-                            text = "从备份文件导入",
+                            text = "从备份导入",
                             onClick = onImportBackupFallback,
                             variant = MedboxButtonVariant.Tonal,
                             leadingIcon = Icons.Rounded.FolderOpen,
@@ -207,29 +208,23 @@ private fun MigrationSummaryCard(summary: LegacyMigrationSummary) {
             modifier = Modifier.padding(MedboxSpacing.Space5)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = ok.fg
-                    )
-                    Text(
-                        text = if (summary.alreadyCompleted) "数据已完成核对" else "数据已导入",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-                MedboxStatusBadge(label = "校验通过", tone = MedboxStatusTone.Ok)
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = ok.fg
+                )
+                Text(
+                    text = if (summary.alreadyCompleted) "核对完成" else "导入完成",
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
 
             displayRows.forEach { (label, count) ->
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {

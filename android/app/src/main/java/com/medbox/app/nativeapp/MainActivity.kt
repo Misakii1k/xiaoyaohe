@@ -54,6 +54,13 @@ class MainActivity : ComponentActivity() {
                 ThemePreference.Dark -> true
             }
 
+            LaunchedEffect(darkTheme) {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+
             var showAutoMigration by remember { mutableStateOf(false) }
             var migrationGateChecked by remember { mutableStateOf(false) }
 

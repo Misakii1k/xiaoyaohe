@@ -179,7 +179,7 @@ class Phase7SettingsAndPermissionsUiTest {
             )
         }
         assertFalse("Diagnostics report must never leak API secret", report.contains(secretToken))
-        assertTrue(report.contains("已脱敏"))
+        assertTrue(report.contains("不含密钥或令牌"))
     }
 
     @Test

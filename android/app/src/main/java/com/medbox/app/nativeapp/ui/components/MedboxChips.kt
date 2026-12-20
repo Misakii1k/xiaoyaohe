@@ -93,8 +93,6 @@ fun MedboxStatusBadge(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                softWrap = false
             )
         }
     }
@@ -167,8 +165,6 @@ fun MedboxSlotChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                softWrap = false
             )
         }
     }

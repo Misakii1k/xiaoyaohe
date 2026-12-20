@@ -1,5 +1,11 @@
 package com.medbox.app.nativeapp.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,11 +36,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
-import com.medbox.app.nativeapp.ui.theme.MedboxShapeRadii
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
 
@@ -58,7 +63,12 @@ fun MedboxButton(
     contentDescriptionOverride: String? = null
 ) {
     val minHeight = MedboxThemeTokens.minTouchTarget
-    val shape = RoundedCornerShape(MedboxShapeRadii.Medium)
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val radius by animateDpAsState(
+        if (pressed) 12.dp else 26.dp, medboxSpatial(), label = "buttonCorner"
+    )
+    val shape = RoundedCornerShape(radius)
     val effectiveEnabled = enabled && !loading
 
     val semanticsModifier = modifier
@@ -73,7 +83,7 @@ fun MedboxButton(
             }
         }
 
-    val padding = PaddingValues(horizontal = MedboxSpacing.Space4, vertical = MedboxSpacing.Space2)
+    val padding = PaddingValues(horizontal = MedboxSpacing.Space3, vertical = MedboxSpacing.Space2)
 
     val content: @Composable () -> Unit = {
         Row(
@@ -103,9 +113,7 @@ fun MedboxButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -115,6 +123,7 @@ fun MedboxButton(
             onClick = onClick,
             enabled = effectiveEnabled,
             shape = shape,
+            interactionSource = interactions,
             contentPadding = padding,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -127,6 +136,7 @@ fun MedboxButton(
             onClick = onClick,
             enabled = effectiveEnabled,
             shape = shape,
+            interactionSource = interactions,
             contentPadding = padding,
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -139,6 +149,7 @@ fun MedboxButton(
             onClick = onClick,
             enabled = effectiveEnabled,
             shape = shape,
+            interactionSource = interactions,
             contentPadding = padding,
             border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outline),
             colors = ButtonDefaults.outlinedButtonColors(
@@ -152,6 +163,7 @@ fun MedboxButton(
             onClick = onClick,
             enabled = effectiveEnabled,
             shape = shape,
+            interactionSource = interactions,
             contentPadding = padding,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.error,
@@ -164,6 +176,7 @@ fun MedboxButton(
             onClick = onClick,
             enabled = effectiveEnabled,
             shape = shape,
+            interactionSource = interactions,
             contentPadding = padding,
             colors = ButtonDefaults.textButtonColors(
                 contentColor = MaterialTheme.colorScheme.primary
@@ -212,8 +225,6 @@ fun MedboxTopbarPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                softWrap = false
             )
             Spacer(modifier = Modifier.width(MedboxSpacing.Space3))
         }
@@ -238,6 +249,7 @@ fun MedboxIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescriptionText,
+            modifier = Modifier.size(if (MedboxThemeTokens.careMode) 24.dp else 20.dp),
             tint = if (enabled) tint else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

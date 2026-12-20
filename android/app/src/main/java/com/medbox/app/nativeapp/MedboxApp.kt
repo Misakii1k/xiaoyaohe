@@ -2,6 +2,8 @@ package com.medbox.app.nativeapp
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
@@ -31,7 +33,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -49,11 +50,15 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -278,34 +283,23 @@ private fun MedboxNavHost(
     val reducedMotion = MedboxThemeTokens.reducedMotion
     val primaryOrder = remember { PrimaryDestination.entries.map { it.route } }
     val axisOffsetPx = with(LocalDensity.current) { MedboxMotion.SharedAxisOffsetDp.dp.roundToPx() }
-    // Pages opened from a card or row: the shared container does the moving, the page only cross-fades.
-    val containerRoutes = remember {
-        setOf(
-            SecondaryRoutes.MED_EDIT_PATTERN,
-            SecondaryRoutes.SETTINGS_REMINDERS,
-            SecondaryRoutes.SETTINGS_APPEARANCE,
-            SecondaryRoutes.SETTINGS_KEEP_ALIVE,
-            SecondaryRoutes.SETTINGS_AI,
-            SecondaryRoutes.SETTINGS_STORAGE,
-            SecondaryRoutes.SETTINGS_SYNC,
-            SecondaryRoutes.SETTINGS_CLOUD,
-            SecondaryRoutes.SETTINGS_UPDATE,
-            SecondaryRoutes.SETTINGS_ABOUT
-        )
-    }
-
+    val containerRoutes = remember { setOf(SecondaryRoutes.MED_EDIT_PATTERN) }
+    val pageSlide = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
+    fun isSettingsPage(route: String?) = route?.startsWith("settings/") == true || route == SecondaryRoutes.HISTORY
     SharedTransitionLayout(modifier = modifier) {
         val sharedScope = this
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            // Primary tabs share the X axis, pages opened from a card or row morph out of that card,
-            // everything else fades through. Back gestures follow the same transitions.
+            // Settings pages slide over a slower moving parent. Pop mirrors the same distance.
             enterTransition = {
                 val from = primaryOrder.indexOf(initialState.destination.route)
                 val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> EnterTransition.None
+                    isSettingsPage(targetState.destination.route) -> slideIntoContainer(
+                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Left, pageSlide
+                    )
                     from >= 0 && to >= 0 -> medboxSharedAxisXEnter(to > from, axisOffsetPx)
                     targetState.destination.route in containerRoutes -> medboxContainerEnter()
                     else -> medboxFadeThroughEnter()
@@ -316,6 +310,9 @@ private fun MedboxNavHost(
                 val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> ExitTransition.None
+                    isSettingsPage(targetState.destination.route) -> slideOutOfContainer(
+                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Left, pageSlide
+                    ) { it / 4 }
                     from >= 0 && to >= 0 -> medboxSharedAxisXExit(to > from, axisOffsetPx)
                     targetState.destination.route in containerRoutes -> medboxContainerExit()
                     else -> medboxFadeThroughExit()
@@ -324,6 +321,9 @@ private fun MedboxNavHost(
             popEnterTransition = {
                 when {
                     reducedMotion -> EnterTransition.None
+                    isSettingsPage(initialState.destination.route) -> slideIntoContainer(
+                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Right, pageSlide
+                    ) { it / 4 }
                     initialState.destination.route in containerRoutes -> medboxContainerEnter()
                     else -> medboxFadeThroughEnter()
                 }
@@ -331,6 +331,9 @@ private fun MedboxNavHost(
             popExitTransition = {
                 when {
                     reducedMotion -> ExitTransition.None
+                    isSettingsPage(initialState.destination.route) -> slideOutOfContainer(
+                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Right, pageSlide
+                    )
                     initialState.destination.route in containerRoutes -> medboxContainerExit()
                     else -> medboxFadeThroughExit()
                 }
@@ -596,10 +599,6 @@ private fun MedboxBottomNavigationBar(
     onSelect: (PrimaryDestination) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider(
-            thickness = MedboxElevation.BorderWidth,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
         NavigationBar(
             containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = MedboxElevation.None,
@@ -610,8 +609,8 @@ private fun MedboxBottomNavigationBar(
                 NavigationBarItem(
                     selected = selected,
                     onClick = { onSelect(dest) },
-                    icon = { Icon(dest.icon, contentDescription = dest.contentDescription) },
-                    label = { Text(text = dest.label, maxLines = 1, softWrap = false) },
+                    icon = { DestinationIcon(dest, selected) },
+                    label = { Text(dest.label, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -644,8 +643,8 @@ private fun MedboxNavigationRail(
             NavigationRailItem(
                 selected = selected,
                 onClick = { onSelect(dest) },
-                icon = { Icon(dest.icon, contentDescription = dest.contentDescription) },
-                label = { Text(text = dest.label, maxLines = 1, softWrap = false) },
+                icon = { DestinationIcon(dest, selected) },
+                label = { Text(dest.label, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null) },
                 colors = NavigationRailItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -657,4 +656,16 @@ private fun MedboxNavigationRail(
             )
         }
     }
+}
+
+
+@Composable
+private fun DestinationIcon(dest: PrimaryDestination, selected: Boolean) {
+    val scale by animateFloatAsState(
+        if (selected) 1.04f else 0.94f, medboxSpatial(), label = "navigationIcon"
+    )
+    Icon(dest.icon, contentDescription = dest.contentDescription, modifier = Modifier.size(if (MedboxThemeTokens.careMode) 24.dp else 21.dp).graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    })
 }

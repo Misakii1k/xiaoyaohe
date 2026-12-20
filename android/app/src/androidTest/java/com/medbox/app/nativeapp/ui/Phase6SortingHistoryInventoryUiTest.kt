@@ -1,5 +1,8 @@
 package com.medbox.app.nativeapp.ui
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -163,6 +166,62 @@ class Phase6SortingHistoryInventoryUiTest {
             )
         }
         container.medicationRepository.saveMedicationWithRules(med, rules, today, now)
+    }
+
+    @Test
+    fun longMedicationNamesFitPrimaryPagesWithLargeText() = verifyPrimaryPages(1.3f)
+
+    @Test
+    fun longMedicationNamesFitPrimaryPagesAtStandardSize() = verifyPrimaryPages(1f)
+
+    private fun verifyPrimaryPages(fontScale: Float) {
+        val longName = "苯磺酸氨氯地平片（每日用药测试包装）"
+        seedMed("long", longName, remaining = 3.0, slots = listOf("morning", "evening"))
+        seedMed("other", "维生素片", remaining = 30.0, slots = listOf("morning"))
+        composeRule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    density.density, fontScale
+                )
+            ) {
+                MedboxTheme { MedboxApp(container = container) }
+            }
+        }
+        val overflow = mutableListOf<String>()
+        for (tab in listOf("today", "meds", "scan", "inventory")) {
+            if (tab != "today") composeRule.onNodeWithTag("nav_tab_$tab").performClick()
+            composeRule.waitForIdle()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText(longName, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.waitForIdle()
+            val nodes = composeRule.onAllNodes(
+                androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+                    androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+                ), useUnmergedTree = true
+            ).fetchSemanticsNodes()
+            assertTrue(nodes.isNotEmpty())
+            for (node in nodes) {
+                val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+                for (result in results) {
+                    // Compose may report the whole available width for short, wrap-content labels.
+                    val clipped = result.didOverflowHeight || (0 until result.lineCount).any { line ->
+                        result.isLineEllipsized(line) ||
+                            result.getLineRight(line) - result.getLineLeft(line) > result.size.width + 1f
+                    }
+                    if (clipped) overflow.add("$tab: ${result.layoutInput.text}")
+                }
+            }
+            if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureScreens") == "true") {
+                val target = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+                java.io.File(target.cacheDir, "$tab-$fontScale.png").outputStream().use {
+                    composeRule.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+        assertTrue(overflow.joinToString(), overflow.isEmpty())
     }
 
     @Test

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.medbox.app.nativeapp.ui.history
 
 import androidx.compose.animation.AnimatedContent
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -172,21 +175,10 @@ fun HistoryScreen(
                     verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                     modifier = Modifier.padding(MedboxSpacing.Space3)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "按日查看：${state.selectedDate}",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = "横向滑动切换日期",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = state.selectedDate.toString(),
+                        style = MaterialTheme.typography.titleMedium
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                         modifier = Modifier
@@ -287,7 +279,7 @@ fun HistoryScreen(
         if (!state.loading && state.selectedDayItems.isEmpty() && state.selectedDaySortOps.isEmpty()) {
             item(key = "history_empty_day") {
                 MedboxEmptyState(
-                    title = "${state.selectedDate} 暂无符合条件的记录",
+                    title = "暂无匹配记录",
                     description = "换个日期，或重置筛选。",
                     icon = Icons.Rounded.CalendarMonth,
                     modifier = medboxAnimateItem()
@@ -309,7 +301,7 @@ fun HistoryScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(MedboxSpacing.Space4)
@@ -394,7 +386,7 @@ fun HistoryScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 MedboxButton(
-                    text = "补记为已服用",
+                    text = "补记已服",
                     onClick = {
                         viewModel.correctOccurrence(targetRow, "taken")
                         editingRow = null
@@ -405,7 +397,7 @@ fun HistoryScreen(
                         .testTag("history_correct_taken_btn")
                 )
                 MedboxButton(
-                    text = "标记为跳过",
+                    text = "标记跳过",
                     onClick = {
                         viewModel.correctOccurrence(targetRow, "skipped")
                         editingRow = null
@@ -417,7 +409,7 @@ fun HistoryScreen(
                 )
                 if (targetRow.status == HistoryItemStatus.Taken || targetRow.status == HistoryItemStatus.Skipped) {
                     MedboxButton(
-                        text = "清除此条状态",
+                        text = "清除状态",
                         onClick = {
                             viewModel.correctOccurrence(targetRow, "clear")
                             editingRow = null
@@ -437,7 +429,7 @@ fun HistoryScreen(
         val options = listOf(MedboxSelectOption<String?>(null, "全部药品")) +
             state.availableMeds.map { (id, name) -> MedboxSelectOption<String?>(id, name) }
         MedboxSelectSheet(
-            title = "按药品筛选历史",
+            title = "按药品筛选",
             options = options,
             selectedValue = state.filterMedId,
             onSelect = viewModel::selectMedFilter,
@@ -474,8 +466,8 @@ private fun AdherenceStatsCard(state: HistoryUiState) {
             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
             modifier = Modifier.padding(MedboxSpacing.Space5)
         ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
+            FlowRow(
+                itemVerticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
             ) {
                 Text(
@@ -521,11 +513,17 @@ private fun AdherenceStatsCard(state: HistoryUiState) {
                     Box(modifier = Modifier.weight(skippedFrac.coerceAtLeast(0.0001f)).fillMaxSize().background(extended.muted.fg))
                 }
             }
-            Text(
-                text = "已服 ${state.rangeTaken} · 漏服 ${state.rangeMissed} · 跳过 ${state.rangeSkipped}（共 ${state.rangeTotal} 次）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
+            ) {
+                val style = MaterialTheme.typography.bodySmall
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(text = "已服 ${state.rangeTaken}", style = style, color = color)
+                Text(text = "漏服 ${state.rangeMissed}", style = style, color = color)
+                Text(text = "跳过 ${state.rangeSkipped}", style = style, color = color)
+                Text(text = "共 ${state.rangeTotal} 次", style = style, color = color)
+            }
         }
     }
 }

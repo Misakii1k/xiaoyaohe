@@ -184,11 +184,10 @@ fun MedboxStepProgressBar(
         modifier = modifier.fillMaxWidth()
     ) {
         Text(
-            text = "第 $safeCurrent/$safeTotal 步 · $stepTitle",
+            text = "$safeCurrent/$safeTotal  ·  $stepTitle",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
-            maxLines = 1
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),

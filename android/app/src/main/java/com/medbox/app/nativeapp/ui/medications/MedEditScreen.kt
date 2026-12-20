@@ -36,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
@@ -82,8 +81,6 @@ import com.medbox.app.nativeapp.ui.components.MedboxSelectOption
 import com.medbox.app.nativeapp.ui.components.MedboxSelectSheet
 import com.medbox.app.nativeapp.ui.components.MedboxSlotChip
 import com.medbox.app.nativeapp.ui.components.MedboxSlotKind
-import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
-import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxStepProgressBar
 import com.medbox.app.nativeapp.ui.components.MedboxStepper
 import com.medbox.app.nativeapp.ui.components.MedboxTimePickerSheet
@@ -169,13 +166,12 @@ fun MedEditScreen(
     }
 
     val stepTitle = when (state.step) {
-        1 -> "基本档案"
+        1 -> "基本信息"
         2 -> "用法与提醒"
         else -> "库存与有效期"
     }
 
     val formScrollState = rememberScrollState()
-    val reducedMotion = MedboxThemeTokens.reducedMotion
     val fadeSpec = medboxEffects<Float>()
     val sizeSpec = medboxSpatial<IntSize>()
     val pageSpec = medboxSpatialSlow<IntOffset>()
@@ -183,7 +179,7 @@ fun MedEditScreen(
 
     // Every step starts at the top; otherwise the next step would open at the previous step's scroll offset.
     LaunchedEffect(state.step) {
-        if (reducedMotion) formScrollState.scrollTo(0) else formScrollState.animateScrollTo(0)
+        formScrollState.scrollTo(0)
     }
 
     Column(
@@ -196,7 +192,6 @@ fun MedEditScreen(
         // Top header bar
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -263,10 +258,10 @@ fun MedEditScreen(
                 transitionSpec = {
                     val forward = targetState > initialState
                     val enter = slideInHorizontally(animationSpec = pageSpec) { full ->
-                        if (forward) full else -full
+                        if (forward) full / 6 else -full / 6
                     } + fadeIn(animationSpec = fadeSpec)
                     val exit = slideOutHorizontally(animationSpec = pageSpec) { full ->
-                        if (forward) -full else full
+                        if (forward) -full / 8 else full / 8
                     } + fadeOut(animationSpec = fadeSpec)
                     enter togetherWith exit
                 },
@@ -353,10 +348,9 @@ fun MedEditScreen(
                         )
                     } else {
                         MedboxButton(
-                            text = if (state.isEditing) "保存修改" else "完成添加",
+                            text = if (state.isEditing) "保存" else "添加",
                             onClick = viewModel::save,
                             variant = MedboxButtonVariant.Filled,
-                            leadingIcon = Icons.Rounded.Check,
                             loading = state.saving,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -370,7 +364,7 @@ fun MedEditScreen(
 
     if (showDoseUnitSheet) {
         MedboxSelectSheet(
-            title = "选择每次用量单位",
+            title = "剂量单位",
             options = MedEditViewModel.DOSE_UNITS.map { MedboxSelectOption(it, it) },
             selectedValue = state.doseUnit,
             onSelect = { unit -> viewModel.updateStructuredDose(state.doseQuantity, unit) },
@@ -380,7 +374,7 @@ fun MedEditScreen(
 
     if (showStockUnitSheet) {
         MedboxSelectSheet(
-            title = "选择库存计数单位",
+            title = "库存单位",
             options = MedEditViewModel.DOSE_UNITS.map { MedboxSelectOption(it, it) },
             selectedValue = state.stockUnit,
             onSelect = viewModel::updateStockUnit,
@@ -390,7 +384,7 @@ fun MedEditScreen(
 
     if (showPackageUnitSheet) {
         MedboxSelectSheet(
-            title = "选择包装单位",
+            title = "包装单位",
             options = MedEditViewModel.PACKAGE_UNITS.map { MedboxSelectOption(it, it) },
             selectedValue = state.packageUnit,
             onSelect = viewModel::updatePackageUnit,
@@ -479,15 +473,14 @@ private fun Step1BasicProfile(
         }
     }
 
-    FormSectionCard(title = "基础信息") {
+    FormSectionCard(title = "药品信息") {
         OutlinedTextField(
             value = state.name,
             onValueChange = viewModel::updateName,
             label = { Text("药品名称 *") },
-            placeholder = { Text("例如：氨氯地平片、布洛芬缓释胶囊") },
+            placeholder = { Text("如 布洛芬缓释胶囊") },
             isError = state.nameError != null,
             supportingText = state.nameError?.let { err -> { Text(err) } },
-            singleLine = true,
             shape = MedboxShapes.medium,
             colors = fieldColors(),
             modifier = Modifier
@@ -498,9 +491,8 @@ private fun Step1BasicProfile(
         OutlinedTextField(
             value = state.dosageText,
             onValueChange = viewModel::updateDosageText,
-            label = { Text("规格 / 包装说明") },
-            placeholder = { Text("例如：5mg × 28片") },
-            singleLine = true,
+            label = { Text("规格") },
+            placeholder = { Text("如 5 mg × 28 片") },
             shape = MedboxShapes.medium,
             colors = fieldColors(),
             modifier = Modifier
@@ -514,7 +506,7 @@ private fun Step1BasicProfile(
             color = MaterialTheme.colorScheme.onSurface
         )
         MedboxSegmentedControl(
-            options = MedUsageMode.entries.map { MedboxSegmentOption(it, it.label) },
+            options = MedUsageMode.entries.map { MedboxSegmentOption(it, if (it == MedUsageMode.Daily) "定时" else "常备") },
             selectedValue = state.usageMode,
             onSelect = viewModel::updateUsageMode,
             itemTagPrefix = "med_edit_usage_mode"
@@ -523,17 +515,16 @@ private fun Step1BasicProfile(
         OutlinedTextField(
             value = state.notes,
             onValueChange = viewModel::updateNotes,
-            label = { Text("医嘱备注（选填）") },
-            placeholder = { Text("如：需整片吞服、避免与西柚同服") },
+            label = { Text("医嘱备注") },
+            placeholder = { Text("如 需整片吞服") },
             minLines = 2,
-            maxLines = 4,
             shape = MedboxShapes.medium,
             colors = fieldColors(),
             modifier = Modifier.fillMaxWidth()
         )
     }
 
-    FormSectionCard(title = "药盒照片（选填）") {
+    FormSectionCard(title = "药盒照片") {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
@@ -569,7 +560,7 @@ private fun Step1BasicProfile(
                 modifier = Modifier.weight(1f)
             ) {
                 MedboxButton(
-                    text = if (previewBitmap != null) "更换照片" else "从相册选择照片",
+                    text = if (previewBitmap != null) "更换" else "选照片",
                     onClick = onPickPhoto,
                     variant = MedboxButtonVariant.Tonal,
                     leadingIcon = Icons.Rounded.PhotoLibrary,
@@ -577,7 +568,7 @@ private fun Step1BasicProfile(
                 )
                 if (previewBitmap != null) {
                     MedboxButton(
-                        text = "移除照片",
+                        text = "移除",
                         onClick = viewModel::clearPhoto,
                         variant = MedboxButtonVariant.Text,
                         modifier = Modifier.fillMaxWidth()
@@ -587,9 +578,9 @@ private fun Step1BasicProfile(
         }
     }
 
-    FormSectionCard(title = "药品身份与检索信息（选填）") {
+    FormSectionCard(title = "别名、文号与条码") {
         MedboxButton(
-            text = if (showIdentityFields) "收起批准文号与条码" else "展开批准文号、别名与条码",
+            text = if (showIdentityFields) "收起" else "展开",
             onClick = onToggleIdentity,
             variant = MedboxButtonVariant.Outlined,
             modifier = Modifier
@@ -600,8 +591,7 @@ private fun Step1BasicProfile(
             OutlinedTextField(
                 value = state.approvalNumber,
                 onValueChange = viewModel::updateApprovalNumber,
-                label = { Text("国药准字 / 批准文号") },
-                singleLine = true,
+                label = { Text("批准文号") },
                 shape = MedboxShapes.medium,
                 colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -609,8 +599,7 @@ private fun Step1BasicProfile(
             OutlinedTextField(
                 value = state.brand,
                 onValueChange = viewModel::updateBrand,
-                label = { Text("商品名 / 品牌") },
-                singleLine = true,
+                label = { Text("商品名或品牌") },
                 shape = MedboxShapes.medium,
                 colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -619,7 +608,6 @@ private fun Step1BasicProfile(
                 value = state.genericName,
                 onValueChange = viewModel::updateGenericName,
                 label = { Text("通用名") },
-                singleLine = true,
                 shape = MedboxShapes.medium,
                 colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -627,8 +615,8 @@ private fun Step1BasicProfile(
             OutlinedTextField(
                 value = state.aliasesText,
                 onValueChange = viewModel::updateAliasesText,
-                label = { Text("常用别名（用顿号或逗号分隔）") },
-                singleLine = true,
+                label = { Text("别名") },
+                placeholder = { Text("用顿号或逗号分隔") },
                 shape = MedboxShapes.medium,
                 colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -636,8 +624,7 @@ private fun Step1BasicProfile(
             OutlinedTextField(
                 value = state.barcodeText,
                 onValueChange = viewModel::updateBarcodeText,
-                label = { Text("69 码 / 追溯条码") },
-                singleLine = true,
+                label = { Text("商品码或追溯码") },
                 shape = MedboxShapes.medium,
                 colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -655,13 +642,12 @@ private fun Step2DosageAndSchedule(
     onOpenCycleStartPicker: () -> Unit,
     viewModel: MedEditViewModel
 ) {
-    FormSectionCard(title = "每次用量（用于精准扣减库存）") {
+    FormSectionCard(title = "每次用量") {
         OutlinedTextField(
             value = state.amountPerDose,
             onValueChange = viewModel::updateAmountPerDose,
-            label = { Text("用量文字") },
-            placeholder = { Text("例如：1片、半片、10ml") },
-            singleLine = true,
+            label = { Text("用量") },
+            placeholder = { Text("如 1 片或 10 ml") },
             shape = MedboxShapes.medium,
             colors = fieldColors(),
             modifier = Modifier
@@ -669,17 +655,10 @@ private fun Step2DosageAndSchedule(
                 .testTag("med_edit_amount_input")
         )
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
-        ) {
-            MedboxStatusBadge(
-                label = if (state.doseConfirmed) "已结构化确认" else "待确认剂量",
-                tone = if (state.doseConfirmed) MedboxStatusTone.Ok else MedboxStatusTone.Warn
-            )
+        if (!state.doseConfirmed) {
             Text(
-                text = "每次 ${formatUiNum(state.doseQuantity)}${state.doseUnit}",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "请核对扣库存的剂量和单位。",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -687,7 +666,7 @@ private fun Step2DosageAndSchedule(
         MedboxStepper(
             value = state.doseQuantity,
             onValueChange = { qty -> viewModel.updateStructuredDose(qty, state.doseUnit) },
-            label = "每次剂量数值",
+            label = "剂量",
             minValue = 0.25,
             maxValue = 500.0,
             step = 0.5,
@@ -706,7 +685,7 @@ private fun Step2DosageAndSchedule(
         )
 
         Text(
-            text = "餐食关系",
+            text = "服用时间",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -733,7 +712,7 @@ private fun Step2DosageAndSchedule(
     }
 
     if (state.usageMode == MedUsageMode.Daily) {
-        FormSectionCard(title = "服药时段与提醒时间") {
+        FormSectionCard(title = "定时提醒") {
             if (state.scheduleError != null) {
                 Text(
                     text = state.scheduleError,
@@ -784,7 +763,7 @@ private fun Step2DosageAndSchedule(
                 val label = periods.firstOrNull { it.slot == slot }?.name?.ifBlank { slot } ?: slot
                 val time = state.slotTimes[slot] ?: "08:00"
                 MedboxPickerField(
-                    label = "$label 提醒时间",
+                    label = label,
                     valueText = time,
                     leadingIcon = Icons.Rounded.AccessTime,
                     onClick = { onOpenTimePicker(slot) },
@@ -793,14 +772,14 @@ private fun Step2DosageAndSchedule(
             }
 
             Text(
-                text = "提醒强度",
+                text = "提醒方式",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             MedboxSegmentedControl(
                 options = listOf(
-                    MedboxSegmentOption("strong", "强提醒闹钟"),
-                    MedboxSegmentOption("light", "轻提醒通知")
+                    MedboxSegmentOption("strong", "闹钟"),
+                    MedboxSegmentOption("light", "通知")
                 ),
                 selectedValue = state.reminderMode,
                 onSelect = viewModel::updateReminderMode,
@@ -808,14 +787,15 @@ private fun Step2DosageAndSchedule(
             )
         }
 
-        FormSectionCard(title = "服药频率与周期") {
+        FormSectionCard(title = "服药频率") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = if (state.daysOfWeek.isEmpty()) "每周频率：每天服用" else "每周频率：指定星期",
+                    text = if (state.daysOfWeek.isEmpty()) "每天" else "每周",
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge
                 )
                 if (state.daysOfWeek.isNotEmpty()) {
@@ -852,9 +832,9 @@ private fun Step2DosageAndSchedule(
                     .defaultMinSize(minHeight = MedboxThemeTokens.minTouchTarget)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "周期用药（服 X 天停 Y 天）", style = MaterialTheme.typography.bodyLarge)
+                    Text(text = "周期用药", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        text = "适用于短效避孕药、化疗或间歇疗程",
+                        text = "交替安排服药和停药天数",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -870,7 +850,7 @@ private fun Step2DosageAndSchedule(
                 MedboxStepper(
                     value = state.cycleActiveDays.toDouble(),
                     onValueChange = { viewModel.updateCycleActiveDays(it.toInt()) },
-                    label = "连续服药天数",
+                    label = "连服天数",
                     minValue = 1.0,
                     maxValue = 365.0,
                     unit = "天"
@@ -878,13 +858,13 @@ private fun Step2DosageAndSchedule(
                 MedboxStepper(
                     value = state.cycleRestDays.toDouble(),
                     onValueChange = { viewModel.updateCycleRestDays(it.toInt()) },
-                    label = "休药间隔天数",
+                    label = "停药天数",
                     minValue = 0.0,
                     maxValue = 365.0,
                     unit = "天"
                 )
                 MedboxPickerField(
-                    label = "周期起始日期",
+                    label = "开始日期",
                     valueText = state.cycleStartDate,
                     leadingIcon = Icons.Rounded.CalendarMonth,
                     onClick = onOpenCycleStartPicker,
@@ -893,9 +873,9 @@ private fun Step2DosageAndSchedule(
             }
         }
     } else {
-        FormSectionCard(title = "家庭常备说明") {
+        FormSectionCard(title = "常备药") {
             Text(
-                text = "常备药不设每日提醒，只记录余量和有效期，随时可以改回定时服用。",
+                text = "不设每日提醒，可记录库存和有效期。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -911,7 +891,7 @@ private fun Step3InventoryAndExpiry(
     onOpenExpiryPicker: () -> Unit,
     viewModel: MedEditViewModel
 ) {
-    FormSectionCard(title = "库存追踪") {
+    FormSectionCard(title = "库存") {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -920,9 +900,9 @@ private fun Step3InventoryAndExpiry(
                 .defaultMinSize(minHeight = MedboxThemeTokens.minTouchTarget)
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "记录药箱余量与缺药提醒", style = MaterialTheme.typography.bodyLarge)
+                Text(text = "记录余量", style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    text = "按当前扣库存策略自动更新余量",
+                    text = "余量不足时提醒",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -938,7 +918,7 @@ private fun Step3InventoryAndExpiry(
             MedboxStepper(
                 value = state.stockRemaining,
                 onValueChange = viewModel::updateStockRemaining,
-                label = "当前药箱余量",
+                label = "剩余数量",
                 minValue = 0.0,
                 maxValue = 9999.0,
                 step = 1.0,
@@ -955,35 +935,28 @@ private fun Step3InventoryAndExpiry(
                 onClick = onOpenStockUnit
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+            OutlinedTextField(
+                value = state.packageQuantityText,
+                onValueChange = { raw -> viewModel.updatePackageQuantityText(raw.filter { it.isDigit() || it == '.' }) },
+                label = { Text("每包数量") },
+                placeholder = { Text("如 28") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = MedboxShapes.medium,
+                colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = state.packageQuantityText,
-                    onValueChange = { raw -> viewModel.updatePackageQuantityText(raw.filter { it.isDigit() || it == '.' }) },
-                    label = { Text("每包装含量") },
-                    placeholder = { Text("如 28") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = MedboxShapes.medium,
-                    colors = fieldColors(),
-                    modifier = Modifier.weight(1f)
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    MedboxPickerField(
-                        label = "包装单位",
-                        valueText = state.packageUnit,
-                        onClick = onOpenPackageUnit
-                    )
-                }
-            }
+            )
+            MedboxPickerField(
+                label = "包装单位",
+                valueText = state.packageUnit,
+                onClick = onOpenPackageUnit
+            )
 
             OutlinedTextField(
                 value = state.lowThresholdText,
                 onValueChange = { raw -> viewModel.updateLowThresholdText(raw.filter { it.isDigit() || it == '.' }) },
-                label = { Text("低库存预警线（选填）") },
-                placeholder = { Text("留空自动按包装量 20% 估算") },
+                label = { Text("低库存提醒值") },
+                supportingText = { Text("留空按包装数量的 20% 估算") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = MedboxShapes.medium,
@@ -993,9 +966,9 @@ private fun Step3InventoryAndExpiry(
         }
     }
 
-    FormSectionCard(title = "有效期管理（选填）") {
+    FormSectionCard(title = "有效期") {
         MedboxPickerField(
-            label = "有效期至",
+            label = "到期日",
             valueText = state.expiryLocalDate,
             placeholder = "未设置有效期",
             leadingIcon = Icons.Rounded.CalendarMonth,
@@ -1004,7 +977,7 @@ private fun Step3InventoryAndExpiry(
         )
         if (state.expiryLocalDate.isNotBlank()) {
             MedboxButton(
-                text = "清除有效期",
+                text = "清除日期",
                 onClick = { viewModel.updateExpiryLocalDate("") },
                 variant = MedboxButtonVariant.Text
             )
@@ -1018,9 +991,8 @@ private fun FormSectionCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = MedboxShapes.large,
+        shape = MedboxShapes.extraLarge,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1032,7 +1004,7 @@ private fun FormSectionCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.semantics { heading() }
             )
             content()
@@ -1045,7 +1017,3 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = MaterialTheme.colorScheme.surface,
     unfocusedContainerColor = MaterialTheme.colorScheme.surface
 )
-
-private fun formatUiNum(value: Double): String =
-    if (value % 1.0 == 0.0) value.toInt().toString()
-    else value.toBigDecimal().stripTrailingZeros().toPlainString()

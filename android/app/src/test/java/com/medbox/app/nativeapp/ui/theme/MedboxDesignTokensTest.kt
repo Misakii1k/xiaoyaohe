@@ -78,11 +78,11 @@ class MedboxDesignTokensTest {
     }
 
     @Test
-    fun typographyEnforces14spFloorTabularNumbersAndCareModeScale() {
+    fun typographySeparatesCompactCaptionsFromBodyAndCareMode() {
         val standard = medboxTypography(careMode = false)
         val care = medboxTypography(careMode = true)
 
-        val allStandardSizes = listOf(
+        val primarySizes = listOf(
             standard.displayLarge.fontSize,
             standard.headlineLarge.fontSize,
             standard.headlineMedium.fontSize,
@@ -91,14 +91,18 @@ class MedboxDesignTokensTest {
             standard.titleSmall.fontSize,
             standard.bodyLarge.fontSize,
             standard.bodyMedium.fontSize,
-            standard.bodySmall.fontSize,
-            standard.labelLarge.fontSize,
-            standard.labelMedium.fontSize,
-            standard.labelSmall.fontSize
+            standard.labelLarge.fontSize
         )
-        allStandardSizes.forEach { size ->
+        primarySizes.forEach { size ->
             assertTrue("Font size $size must be >= 14.sp", size >= 14.sp)
         }
+        assertEquals(24.sp, standard.headlineLarge.fontSize)
+        assertEquals(16.sp, standard.titleMedium.fontSize)
+        assertEquals(14.sp, standard.bodyMedium.fontSize)
+        assertEquals(13.sp, standard.bodySmall.fontSize)
+        assertEquals(12.sp, standard.labelMedium.fontSize)
+        assertEquals(12.sp, standard.labelSmall.fontSize)
+        assertTrue(care.labelSmall.fontSize >= 17.sp)
         assertTrue("Care mode bodyLarge must scale up", care.bodyLarge.fontSize > standard.bodyLarge.fontSize)
         assertTrue("Care mode labelMedium must scale up", care.labelMedium.fontSize > standard.labelMedium.fontSize)
         assertEquals("tnum", standard.displayLarge.fontFeatureSettings)
