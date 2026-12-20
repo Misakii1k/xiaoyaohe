@@ -80,20 +80,27 @@ private fun MedboxSnackbarCard(data: SnackbarData) {
     val totalMs = custom?.autoDismissMs ?: if (visuals.actionLabel != null) MEDBOX_UNDO_WINDOW_MS else 3_000L
     val hasAction = !visuals.actionLabel.isNullOrBlank()
     val minHeight = MedboxThemeTokens.minTouchTarget
+    val reducedMotion = MedboxThemeTokens.reducedMotion
     val progress = remember(data) { Animatable(1f) }
 
-    LaunchedEffect(data) {
+    // Visual countdown bar runs on frame clock; never couple dismissal to animator scale,
+    // otherwise ANIMATOR_DURATION_SCALE=0 (reduced motion) would dismiss the 5s Undo bar instantly.
+    LaunchedEffect(data, reducedMotion) {
         if (hasAction || custom != null) {
             progress.snapTo(1f)
-            progress.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = totalMs.toInt(), easing = LinearEasing)
-            )
-            data.dismiss()
-        } else {
-            delay(totalMs)
-            data.dismiss()
+            if (!reducedMotion) {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = totalMs.toInt(), easing = LinearEasing)
+                )
+            }
         }
+    }
+
+    // Wall-clock dismissal guarantees the full 5-second undo window even under reduced motion.
+    LaunchedEffect(data) {
+        delay(totalMs)
+        data.dismiss()
     }
 
     Surface(

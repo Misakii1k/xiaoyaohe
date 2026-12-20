@@ -71,5 +71,8 @@ Updated: 2026-12-20
 - **验证结果**：
   - `.\gradlew.bat :app:kspDebugKotlin :app:assembleDebug :app:assembleDebugAndroidTest`：PASS（`1.json` & `2.json` 均成功导出，App 与 AndroidTest APK 均编过）
   - `.\gradlew.bat :app:testDebugUnitTest --tests "com.medbox.app.nativeapp.*"`：PASS（10/10 全部通过：覆盖设计令牌 WCAG AA 对比度、单位兼容、过期边界、排程快照确定性、防重回滚队列、AES-GCM AAD 防篡改、导出 Schema 存在性与禁用 destructive fallback）
-  - `connectedDebugAndroidTest`（`MedboxDesignSystemUiTest`、`MedboxDatabaseMigrationTest`、`MedboxRepositoriesInstrumentedTest`）：因 USB 真机 `a63f9d0f` 离线待重连后立即补跑。
-- **下一步**：真机重连后先补跑阶段 1 & 阶段 2 全量 `connectedDebugAndroidTest`，验收全绿后立即进入阶段 3（v1.4.3 IndexedDB 一次性无损导入与覆盖升级真机实测）。
+  - `connectedDebugAndroidTest`（真机 `PHK110` / Android 16 实测）：
+    - `MedboxDatabaseMigrationTest`：**1/1 PASS**（真实 `MigrationTestHelper` v1→v2 + 幂等重试 + 软删除 + 未知 `extra_json` 保留）
+    - `MedboxRepositoriesInstrumentedTest`：**5/5 PASS**（幂等打卡、防双倍回滚、双模式预扣、过期回滚、软删恢复、200 条裁剪、真实 AndroidKeyStore AES-GCM）
+    - `MedboxDesignSystemUiTest`：首轮 2/3 PASS，捕获 `MedboxSnackbarCard` 将 5s 消失耦合在帧动画导致减弱动效下提前关闭的缺陷；已修复（解耦墙钟 `delay(totalMs)` 与进度动画）并重新通过 `assembleDebug` + `assembleDebugAndroidTest`，待下次真机连接复测 9/9。
+- **下一步**：进入阶段 3（v1.4.3 IndexedDB 一次性无损导入：同源只读分块导出桥、临时区校验与 SHA-256 核对、幂等 Room 事务导入、迁移状态 UI 与覆盖升级测试）。

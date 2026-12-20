@@ -76,6 +76,7 @@ class MedboxDesignSystemUiTest {
         composeRule.onNodeWithText("确认删除此记录？").assertDoesNotExist()
 
         composeRule.onNodeWithTag("btn_text").performScrollTo().performClick()
-        composeRule.onNodeWithText("撤销").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithText("撤销").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.onNodeWithText("撤销").assertDoesNotExist()
     }
 }
