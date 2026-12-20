@@ -50,7 +50,7 @@
   z-index: 1;
 }
 
-/* 原生通栏底栏（iOS 18 / 微信原生质感）：满宽贴底 + 0.5px 精致顶边线 + 超薄毛玻璃 */
+/* 移动端通栏导航，使用实色表面与细分隔线 */
 .app-shell > .tabbar.app-navigation {
   position: relative;
   flex: 0 0 auto;
@@ -79,7 +79,7 @@
   inset-block-end: calc(16px + var(--safe-bottom));
 }
 
-/* 双参考图融和：顶栏保持大号粗标题，高透水凝玻璃面 */
+/* 顶栏沿用清晰标题层级，页面级令牌控制表面颜色 */
 .topbar {
   position: relative;
   inset: auto;
@@ -614,4 +614,31 @@
     gap: 6px;
     padding: 12px 4px;
   }
+}
+
+/* Material 3 Expressive shared shell */
+.app-shell { background: var(--color-bg); }
+.topbar {
+  background: var(--color-bg);
+  border-block-end: 1px solid var(--color-border);
+}
+.app-shell > .tabbar.app-navigation {
+  background: var(--color-surface-solid);
+  border-block-start: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+.tabbar.app-navigation a {
+  min-block-size: 48px;
+  color: var(--color-text-muted);
+}
+.tabbar.app-navigation a.active .ic {
+  inline-size: 56px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+}
+.tabbar.app-navigation a.active .ic svg { stroke: var(--color-primary); }
+@media (min-width: 768px) and (min-height: 600px) {
+  .app-shell > .tabbar.app-navigation { box-shadow: none; }
+  .tabbar.app-navigation a { min-block-size: 48px; border-radius: var(--radius-full); }
+  .tabbar.app-navigation a.active { background: var(--color-primary-soft); }
 }

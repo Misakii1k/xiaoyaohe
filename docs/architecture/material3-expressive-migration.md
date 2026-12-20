@@ -14,6 +14,8 @@ The production app remains the current Capacitor and TypeScript application unti
 - `src/ui/styles/tokens.css` now provides Material semantic color roles, shape steps, and elevation levels for the existing interface.
 - `src/ui/styles/primitives.css` uses those roles for shared cards, buttons, segmented controls, inputs, and bottom sheets.
 - `src/ui/styles/pages/today.css` applies the new roles to the Today page date rail, progress card, meal filters, medication rows, empty state, and primary check-in actions.
+- `src/ui/styles/shell.css`, `src/ui/styles/pages/medications.css`, and `src/ui/styles/pages/inventory.css` now use the shared solid surfaces, shape scale, readable type roles, and 48px navigation/filter targets on the medication and inventory paths.
+- Scanner and settings decoration, plus the medication editor NLU glow, now use solid semantic fills without blur filters or radial/conic gradients.
 - Existing route, database, reminder, sync, media, AI, and update behavior stays on its current implementation.
 
 ## Migration order
@@ -38,3 +40,5 @@ The production app remains the current Capacitor and TypeScript application unti
 - Its proposed IndexedDB-to-Room migration does not yet have an implemented protocol or verified recovery path.
 - Capacitor plugins currently provide reminders, LAN sync and APK distribution, speech, image saving, and other native bridges.
 - A product version bump and release artifacts belong to a complete user-facing release, not this design-system foundation work.
+- Medication and inventory browser preview has no user medication records, so card states with real stock values still need verification using a controlled local fixture or user-provided test account.
+- Settings and scanner visuals need another browser pass in both themes and at narrow phone sizes after their next migration slice.

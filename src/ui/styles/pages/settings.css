@@ -1636,13 +1636,7 @@ fieldset.lan-sync-extras legend {
   inline-size: 52px;
   block-size: 52px;
   border-radius: var(--radius-full);
-  /* 半透明光晕替代实心灰盘，保留圆形但不再"关住"图标 */
-  background: radial-gradient(
-    circle,
-    rgba(35, 106, 85, 0.18) 0%,
-    rgba(35, 106, 85, 0.08) 55%,
-    transparent 80%
-  );
+  background: var(--color-primary-soft);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1653,12 +1647,7 @@ fieldset.lan-sync-extras legend {
 }
 
 [data-theme='dark'] .profile-stat-icon {
-  background: radial-gradient(
-    circle,
-    rgba(52, 211, 153, 0.2) 0%,
-    rgba(52, 211, 153, 0.09) 55%,
-    transparent 80%
-  );
+  background: var(--color-primary-soft);
 }
 
 /* 3D 位图图标：已裁净透明边，适度放大并上移突破卡片边框 */
@@ -2048,8 +2037,7 @@ fieldset.lan-sync-extras legend {
   position: absolute;
   inset: -10px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(35, 106, 85, 0.28) 0%, rgba(42, 131, 105, 0.12) 45%, transparent 70%);
-  filter: blur(8px);
+  background: var(--color-primary-soft);
   z-index: 0;
   pointer-events: none;
 }

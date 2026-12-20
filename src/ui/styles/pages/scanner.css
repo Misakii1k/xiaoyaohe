@@ -73,13 +73,12 @@
 .scan-banner-visual::before {
   content: '';
   position: absolute;
-  inset: -12px;
+  inset: 0;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(35, 106, 85, 0.32) 0%, rgba(42, 131, 105, 0.16) 50%, transparent 72%);
-  filter: blur(14px);
+  background: var(--color-primary-soft);
   z-index: 0;
   pointer-events: none;
-  opacity: 0.9;
+  opacity: 0.72;
   transition: opacity 260ms var(--ease-out), transform 260ms var(--spring-glide);
 }
 

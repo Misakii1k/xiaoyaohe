@@ -810,3 +810,99 @@
   font-size: 16px;
   font-weight: 700;
 }
+
+/* Material 3 Expressive medication surfaces and touch targets */
+.med-header-title {
+  font-size: var(--fs-title1);
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.3px;
+}
+.med-header-sub,
+.med-item-spec,
+.section-label small,
+.amount small { font-size: var(--fs-footnote); }
+.med-search-row {
+  min-block-size: 48px;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+.med-search-input { min-block-size: 48px; font-size: var(--fs-subheadline); }
+.med-category-tabs { gap: var(--space-2); border: 0; }
+.med-category-pill {
+  min-block-size: 48px;
+  padding-inline: var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-size: var(--fs-footnote);
+}
+.med-category-pill.active,
+.med-category-pill[aria-pressed='true'] {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-color: var(--color-border);
+}
+.med-category-pill.active::after,
+.med-category-pill[aria-pressed='true']::after { display: none; }
+.med-feature-card {
+  min-block-size: 160px;
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--color-primary-soft);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .med-feature-card {
+  background: var(--color-primary-soft);
+  border-color: var(--color-border);
+}
+.feature-text h3 { font-size: var(--fs-title3); line-height: 1.35; }
+.feature-text p { color: var(--color-text-muted); font-size: var(--fs-footnote); }
+[data-theme='dark'] .feature-text p { color: var(--color-text-muted); }
+.medicine,
+.med-item-card {
+  padding: var(--space-3);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+}
+.medicine-art,
+.med-item-thumb { border-radius: var(--radius-lg); background: var(--color-surface-muted); }
+[data-theme='dark'] .medicine-art,
+[data-theme='dark'] .med-item-thumb { background: var(--color-surface-muted); }
+.med-item-name { font-size: var(--fs-subheadline); line-height: 1.4; }
+.med-item-spec,
+.amount small { line-height: 1.45; }
+.tag,
+.med-stock-pill {
+  min-block-size: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+}
+.med-empty-state,
+.empty {
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-solid);
+  font-size: var(--fs-subheadline);
+}
+.med-fab-add {
+  min-block-size: 56px;
+  border-radius: var(--radius-lg);
+  padding-inline: var(--space-5);
+  box-shadow: var(--shadow-md);
+  font-size: var(--fs-subheadline);
+}
+@media (max-width: 380px) {
+  .medicine-grid,
+  .med-card-list { gap: var(--space-2); }
+  .medicine,
+  .med-item-card { padding: var(--space-2); }
+}

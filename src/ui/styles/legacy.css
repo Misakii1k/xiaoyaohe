@@ -1952,15 +1952,9 @@ textarea {
   content: '';
   position: absolute;
   inset: -40% -10%;
-  background: conic-gradient(
-    from 0deg,
-    rgba(0, 122, 255, 0.28) 0%,
-    rgba(175, 82, 222, 0.24) 30%,
-    rgba(90, 200, 250, 0.28) 60%,
-    rgba(0, 122, 255, 0.28) 100%
-  );
-  filter: blur(40px);
-  opacity: 0.65;
+  inset: 0;
+  background: var(--color-primary-soft);
+  opacity: 0.4;
   z-index: 0;
   pointer-events: none;
 }
