@@ -1,9 +1,9 @@
 # 小药盒 Android 原生化功能对等与迁移清单（Native Feature Parity）
 
-> **状态**：阶段 0 迁移基线（Phase 0 Baseline）
-> **基线分支 / 提交**：`feat/android-native-migration`（起点 `workspace/gpt` @ `6e8d133`，产品版本 `1.4.3` / `versionCode 111`）
+> **状态**：阶段 0–10 全量落地（Android 纯原生 Jetpack Compose + M3E 迁移完成，待发布授权）
+> **基线分支 / 提交**：`feat/android-native-migration`（起点 `workspace/gpt` @ `6e8d133`，当前基线版本 `1.4.3` / `versionCode 111`，待授权递增发版）
 > **专属工作树**：`worktrees/medbox-native`
-> **定位**：Android Jetpack Compose 原生重构（阶段 1–10）的业务契约、数据映射、测试对照与验收基线文档。任何业务页面、数据表、提醒链路、同步协议与 AI 工具迁移均以本清单及对应源码为真理源；禁止用静态样例数据、空壳占位页或云端强制登录替代本地离线能力。
+> **定位**：Android Jetpack Compose 原生重构（阶段 0–10）的业务契约、数据映射、测试对照与验收基线文档。全量业务页面、Room/DataStore/Keystore 数据层、提醒调度、云/局域网同步、31 项 AI 工具、数药片视觉引擎与原生更新均已接入真实数据并去除 Capacitor/Web 主站依赖。
 
 ---
 
@@ -216,4 +216,34 @@
 | `npx playwright test --workers=1` | **PASS** | `256 passed (11.1m)`，覆盖 `phone-320`、`phone-390`、`tablet-landscape`、`desktop` 四视口 |
 | `.\gradlew.bat :app:testDebugUnitTest` | **31/32 PASS（1 既有基线失败）** | `MedicationAlarmContractTest.snoozeKeepsLegacyFormatForOldPayloads`（line 146）断言 `"⏰ 该吃药了"`，因历史 v1.3.12 文案去 emoji 改为 `"该吃药了"` 未同步测试；其余 31 项（含 `ResumableHttpDownloaderTest`、`ApkIntegrityTest`、`FrameCodecTest` 等）全过，将于阶段 4 统一修复并锁定回归 |
 | `.\gradlew.bat :app:assembleDebug` | **PASS** | `BUILD SUCCESSFUL in 45s`（需先在工作树执行 `npx cap sync android` 生成被忽略的 `capacitor-cordova-android-plugins`） |
-| 真机状态（`adb devices`） | **已就绪** | `a63f9d0f` — `PHK110`（Android 16 / API 36 / `arm64-v8a`），当前未预装 `com.medbox.app`；本地 `medbox/release/xiaoyaohe-1.4.3-android-release.apk`（`21,140,651` 字节）可供阶段 3 真实覆盖升级验证 |
+| 真机状态（`adb devices`） | **已就绪** | `a63f9d0f` — `PHK110`（Android 16 / API 36 / `arm64-v8a`），本地 `medbox/release/xiaoyaohe-1.4.3-android-release.apk`（`21,140,651` 字节）用于真实覆盖升级验证 |
+
+---
+
+## 8. 原生化端到端验收证据与一次性导入器退场计划（Phase 10 收口）
+
+### 8.1 一次性旧版导入器留存与自动移除条件
+- **留存代码清单（严格隔离，零日常产品职责）**：
+  - `android/app/src/main/java/com/medbox/app/nativeapp/migration/LegacyExportBridge.kt`（全仓唯一引用 `android.webkit.WebView` 的文件，已由 `Phase9UpdateAndZeroWebTest.zeroWebRuntimeAndZeroCapacitorStaticAudit` 锁定守卫）
+  - `android/app/src/main/assets/legacy-migration/{exporter.html,exporter.js}`（仅 2 个只读同源导出脚本，打包进 APK）
+- **触发条件**：仅当 `MainActivity.hasLegacyCapacitorDataOnDisk()` 检测到磁盘存在未迁移的旧版 `app_webview/.../https_localhost_0.indexeddb.leveldb` 或 `WSSecureStorageSharedPreferences.xml`，且 `!legacyMigrationCompleted` 且 Room `medications` 为空时触发；全新安装与二次启动全程**零 WebView 创建**。
+- **计划移除版本**：`v1.6.0`（待 v1.4.3 存量用户完成 2 个大版本过渡后整目录删除 `nativeapp/migration/` 与 `assets/legacy-migration/`）。
+
+### 8.2 体积对比与构成说明
+| 构建产物 | 字节数 | MB | 签名 SHA-256 | 体积变化原因 |
+|---|---:|---:|---|---|
+| 旧版 v1.4.3 Capacitor Release APK | `21,140,651` | `20.16 MB` | `a6b6d925...ba75321` | 含 `assets/public` Web 主站 + Capacitor/Cordova + `backdrop` 液态玻璃 |
+| 新版纯原生 M3E Release APK（`minifyEnabled false`） | `21,132,970` | `20.15 MB` | `a6b6d925...ba75321`（100% 一致） | **净减 `7,681` 字节（`-0.01 MB`）**：移除 ~8.5 MB `assets/public` + Capacitor/Cordova + `backdrop`/`shapes`，抵消 Room/DataStore/Navigation/`material-icons-extended` 新增原生 DEX；APK 内零 `assets/public`/零 Capacitor 资产 |
+
+### 8.3 九项端到端验收矩阵
+| 验收项 | 自动化与实测证据 | 状态 |
+|---|---|---|
+| 1. 无样例冒充真实数据 | `Phase5CoreFlowsUiTest` 空库断言 Room 0 条、零示例药名；全部 5 主页直连 Room Flow | 已通过（PHK110 真机） |
+| 2. 数据完整迁移 | `MedboxDatabaseMigrationTest` 真实 `MigrationTestHelper` v1→v2；`LegacyMigrationInstrumentedTest` 4/4（真机 WebView `https://localhost` IndexedDB + 150KB 分块照片 + 两次幂等 + 空库 + 崩溃重试）；**PHK110 实测正式包 v1.4.3 → 纯原生 Release APK `adb install -r` 覆盖升级 `Success`，首次冷启 455ms / 二次冷启 302ms，零崩溃** | 已通过（PHK110 真机） |
+| 3. 服药与提醒 | `ScheduleAndInventoryParityTest` + `AlarmAndIntakeFlowInstrumentedTest` 2/2 + `PendingAlarmActionReplayer` + `MedicationAlarmBootReceiver`/`ReminderTimeChangeReceiver`；`app_update_channel == IMPORTANCE_LOW` 静默验证 | 自动化通过；Doze 长时间休眠/改系统时区需真机手工复核 |
+| 4. 库存/分药 | `MedboxRepositoriesInstrumentedTest` 5/5 + `Phase6SortingHistoryInventoryUiTest` 4/4（分药草稿、预扣 30→28、今日打卡不重扣、5 态筛选、补货、撤销、离线 PNG 小票、数药片防云端 200 空返回本地复核） | 自动化通过；自然光实拍药片需真机目视复核 |
+| 5. UI/无障碍 | `MedboxDesignTokensTest` + `MedboxDesignSystemUiTest` 3/3 + `Phase5` 320dp/840dp 平板/关怀 52dp + `Phase7` ≥48dp 热区 + 零液态玻璃静态审计 | 自动化通过；真机 TalkBack 朗读与横屏手势建议用户复核 |
+| 6. 云/LAN/AI | `Phase8SyncAndAiProtocolTest`（31/31 AI 工具 100% 注册、PBKDF2/AES-GCM/ECDH/HKDF、三路去重合并、本地 HTTP/SSE 模拟）+ `Phase8AssistantAndBackupUiTest` 4/4（权限三档、加密备份零密钥、本地 TCP 回环双库同步、AI 用药卡原位打卡 + 5s Undo） | 自动化通过；两台实体手机跨设备实网同步需双机手工复核 |
+| 7. 原生更新 | `Phase9UpdateAndZeroWebTest`（4 线程 HTTP Range、SHA-256 篡改删包拦截、HTTPS 域名白名单）+ 线上 `https://xiaoyaohe.pages.dev/version.json` & `HEAD /api/download?tag=v1.4.3` 200 实测 + 签名证书 100% 一致 | 已通过 |
+| 8. 零 Web 日常运行 | `zeroWebRuntimeAndZeroCapacitorStaticAudit` 0 违规 + Release APK ZIP 扫描 0 禁项（无 `assets/public`、无 Capacitor/Cordova/backdrop） | 已通过 |
+| 9. 质量与发布门禁 | JVM 单测 **72/72 PASS**（15 suites）；PHK110 真机仪器化测试 **30/30 PASS**；`:app:lintVitalRelease` & `:app:assembleRelease` PASS；未授权发布前严格保持版本号不变、不推送远端、不复制到桌面 | 已通过 |

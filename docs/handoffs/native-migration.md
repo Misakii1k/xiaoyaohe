@@ -209,3 +209,25 @@ Updated: 2026-12-20
     - 旧版 v1.4.3 Release APK：`21,140,651` 字节（`20.16 MB`），签名 SHA-256：`a6b6d925609abff7c65f1688a34b91bd3fdb603921f43a8e9ede880edba75321`
     - 新版纯原生 Release APK：`21,132,970` 字节（`20.15 MB`，**净减 `7,681` 字节 / `-0.01 MB`**），SHA-256：`35323e777b3672981f524120a70d2b13493b01a11b6b144cc3ba4089b8e64eb9`；签名 SHA-256 与 v1.4.3 **100% 一致**；APK 仅含 `assets/dexopt/baseline.prof{,m}` 与 `assets/legacy-migration/exporter.{html,js}`，禁项扫描 `0`。
 - **下一步**：进入阶段 10（真机 `PHK110` 执行真实 v1.4.3 Release APK → 纯原生 Release APK 覆盖升级验证、断网冷启动、无障碍/UI 检查、同步更新 `design/design.md`、`docs/architecture/native-feature-parity.md`、`docs/releases/GUIDE.md` 并汇总 9 项验收矩阵）。
+
+---
+
+## Phase 10：端到端真机验收与文档收口（DONE，待用户授权后执行版本递增与线上发版）
+
+- **交付文件**：
+  - `design/design.md`（升级至 v2.1.0，同步 Android 纯原生 Jetpack Compose + M3E 组件映射、无障碍/热区/实色微质感与原生门禁命令）
+  - `docs/architecture/native-feature-parity.md`（更新至阶段 0–10 全量落地，登记一次性旧版导入器留存清单及 `v1.6.0` 移除计划、APK 体积构成与 9 项验收矩阵）
+  - `docs/releases/GUIDE.md`（更新 Android 端纯原生 4 线程断点下载 + 四重验签更新链路，明确 Android 端不再使用 Web Bundle 热更新）
+  - `docs/handoffs/native-migration.md`（全阶段验收记录与待用户手工复核项透明说明）
+- **真机 `PHK110`（Android 16 / API 36）真实正式包覆盖升级实测**：
+  1. 卸载 Debug 包 → 安装官方 `medbox/release/xiaoyaohe-1.4.3-android-release.apk` → 启动 v1.4.3 Capacitor（PID `28320`）生成旧 WebView Profile；
+  2. 直接执行 `adb install -r` 覆盖安装新版纯原生 Release APK（`21,132,970` 字节，证书 SHA-256 `a6b6d925...ba75321` 与 v1.4.3 100% 一致）→ **`Success`**；
+  3. 覆盖后首次冷启 `com.medbox.app/.nativeapp.MainActivity`：`LaunchState: COLD`, `TotalTime: 455ms`, PID `29738`, UI 树命中原生文本 `True`, `AndroidRuntime:E` 零崩溃；
+  4. 强停后二次冷启：`LaunchState: COLD`, **`TotalTime: 302ms`**, PID `30218`, `AndroidRuntime:E` 零崩溃；
+  5. Release 真机 `dumpsys notification` 通道实测：`medication_alarm_v2` (`mImportance=4`, `mVibrationEnabled=true`, `mShowBanner=true`)、`inventory_normal_v1` (`mImportance=3`, `mSound=null`, `mShowBanner=false`)、`app_update_channel` (`mImportance=2`, `mSound=null`, `mLights=false`, `mVibrationEnabled=false`, `mShowBanner=false`, `mShowBadge=false`)。
+- **线上只读端点核验**：
+  - `GET https://xiaoyaohe.pages.dev/version.json` → `HTTP 200`（`version: 1.4.3`, `versionCode: 111`, `updateScope: native`）；
+  - `HEAD https://xiaoyaohe.pages.dev/api/download?tag=v1.4.3` → `HTTP 200`, `Content-Length=21140651`, `Accept-Ranges=bytes`。
+- **发版门禁与待用户真机手工复核项**：
+  - 严格遵守发布红线：未获用户明确发布授权前，**未递增版本号/versionCode、未推送远端、未创建 GitHub Release、未向用户桌面复制任何构建产物**，亦未改动 `medbox/` 与 `worktrees/medbox-gpt/`。
+  - 需用户线下双机/真实环境复核的物理场景：① 两台实体手机跨设备实网云同步与局域网同步；② 长时间 Doze 深度息屏及手动切换系统时区后的精确响铃；③ 真机 TalkBack 语音朗读与手势导航/横屏操作；④ 自然光台面与单侧投影实拍药片照片清点。

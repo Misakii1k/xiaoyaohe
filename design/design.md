@@ -1,20 +1,18 @@
 # 小药盒 (medbox) 系统级 UI/UX 设计规范
 
-> **版本**：2.0.0
+> **版本**：2.1.0（Android 纯原生 Jetpack Compose M3E 落定）
 > **更新时间**：2026-12-20
-> **适用工程**：`medbox/`（Android Capacitor + TypeScript PWA，分阶段迁移至 Jetpack Compose）
+> **适用工程**：Android 纯原生 Jetpack Compose + Material 3 Expressive（`android/app/src/main/java/com/medbox/app/nativeapp/`）；独立 Web PWA 位于 `src/`，不再作为 Android 依赖。
 > **定位**：跨多工具（Claude / GPT / Grok / Trae-Qoder / 人类工程师）的**唯一设计真理源（Single Source of Truth）**。任何 UI 修改、新增页面或重构必须严格遵守本规范。
 
 ## Material 3 Expressive 改造方向
 
 小药盒从本规范 v1.1 开始迁移到 Google Material 3 Expressive。整体感受保持清晰、温和、可信，使用青绿品牌色、明确的表面层级、易读字阶和有节制的形状变化。设计语言统一到 Material 语义角色，同时保留小药盒自己的颜色、药品内容和操作顺序。
 
-- 迁移期间现有 PWA 与 Capacitor 应用继续承载真实用药、提醒、局域网同步、AI 助手和更新流程。任何 Compose 页面先接真实仓库和操作，再替换对应旧页面。
-- 禁止以静态样例页替换生产入口。药品、打卡、库存、分药、提醒、AI、同步、媒体桥接、更新和备份都要逐项完成真实数据接入与回归后，才能退出现有入口。
-- 颜色使用 Material 语义角色。Android 可选择系统动态配色，PWA 使用品牌青绿固定色板。两个端保持相同的角色语义和业务状态含义。
-- 表面使用纯色填充、细边线和轻阴影。禁止液态玻璃、整页模糊、折射滤镜和厚重透明叠层。
-- 控件沿用项目已有自有设计控件。Compose 迁移时在 `android/app/src/main/java/com/medbox/app/ui/` 建立对应的统一组件，不在页面里重复造控件。
-- 核心操作仍遵守一键服药、原位反馈、可撤销、准确取消通知、双通道更新、无障碍热区、动态字号和减少动效契约。
+- **Android 纯原生落定**：Android 端已完成从 Capacitor WebView 到 Kotlin + Jetpack Compose + Material 3 Expressive 的全量原生化迁出（入口 `com.medbox.app.nativeapp.MainActivity`）。日常使用零 WebView、零 HTML/CSS/JS、零 `io.github.kyant0:backdrop` 液态玻璃。独立网页端如需运行仍由 `src/` 独立构建，不再作为 Android 依赖。
+- **控件与组件映射**：Android 原生共享组件位于 `android/app/src/main/java/com/medbox/app/nativeapp/ui/theme/` 与 `ui/components/`（`MedboxTheme`、`MedboxButton`、`MedboxStatusBadge`、`MedboxSlotChip`、`MedboxSegmentedControl`、`MedboxStepper`、`MedboxTimePickerSheet`、`MedboxDatePickerSheet`、`MedboxBottomSheet`、`MedboxSnackbarHost`、`MedboxConfirmDialog`、`MedboxEmptyState`、`MedboxScaffold`）；Web 端沿用 `src/ui/primitives/`。
+- **颜色与实色表面**：颜色使用 Material 语义角色。Android 支持系统动态取色（同时保持 4 个服药时段色与成功/警告/危险状态色独立不变），Web 使用品牌青绿固定色板。全端统一实色微质感表面 + 1dp 物理微边框，彻底禁用液态玻璃模糊与折射滤镜。
+- **核心交互铁律**：所有主要可交互热区 ≥ 48dp（关怀大字模式 ≥ 52dp）、正文底线 ≥ 14sp、等宽数字 `tnum`、长药名自然换行、状态/时段胶囊严禁折行、一键原位服药（含 AI 助手用药卡内原位「已服」）+ 5 秒可撤销 Snackbar（减弱动效下使用独立墙钟计时）+ 准确取消系统通知、edge-to-edge 安全区统一走 `WindowInsets`。
 
 ### Material 语义角色
 
@@ -568,3 +566,22 @@ const timeCtrl = createTimeControl({
      npm run build:web
      ```
    - 在 Playwright 四视口测试（320px、390px、平板横屏、桌面）下无溢出与布局撕裂。
+
+### 7.4 Android Jetpack Compose 原生代码映射与验收门禁
+
+```text
+android/app/src/main/java/com/medbox/app/nativeapp/
+├── MainActivity.kt               # 纯原生 LAUNCHER（enableEdgeToEdge、零 WebView 冷启动）
+├── MedboxApp.kt                  # 自适应导航壳（手机 NavigationBar / ≥768dp 平板 NavigationRail）
+├── ui/theme/                     # Color.kt, Type.kt (14sp 底线 + tnum + 关怀大字), Shape.kt, MedboxTheme.kt
+├── ui/components/                # MedboxButtons, MedboxChips, MedboxSegmentedControl, MedboxStepper,
+│                                 # MedboxPickers, MedboxSheetsAndDialogs, MedboxFeedback, MedboxScaffold
+└── ui/{today,medications,sorting,history,inventory,assistant,settings,migration}/
+```
+
+- **Android 原生提交前必跑门禁**：
+  ```powershell
+  cd android
+  .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+  ```
+- **真机 Compose UI 与无障碍门禁**：覆盖 320dp 窄屏、840dp 平板、浅/深色、动态取色、关怀大字 52dp 热区、减弱动效 5 秒撤销、TalkBack 语义角色与 edge-to-edge 安全区。
