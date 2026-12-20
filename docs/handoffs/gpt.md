@@ -4,7 +4,13 @@ Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-20
 Status: 原生界面调整，未发版。workspace/gpt 从 6e8d133 快进到原生迁移 74602e7。
-Latest implementation commit: 338d949
+Latest implementation commit: 70cbe7f
+
+## 2026-12-20 原生提醒、扫码与视觉反馈
+
+- 70cbe7f 修改 android/app/src 下闹钟桥接、分组打卡、偏好、提醒计划和设置，补上测试强提醒与扫码解锁码。助手按文字输入、查询、回答等状态显示青绿反馈，今日进度与拍照数药同步调整。无语音输入。
+- CloudSyncClient、LoginTicket 和 CloudQr 对齐旧版登录授权，已登录设备确认，新设备轮询。云端记录只检查首批，未导入，完整云同步仍需适配。LanInvitation、LanQr 和 LanSyncManager 实现原生 v2 双端扫码合并，库存双方同意才传，不含照片、账号和旧版 v1 互通。
+- assembleDebug 与 testDebugUnitTest 77/77。独立 uiinspect 包真机 Phase5/6/7/8 和 AlarmAndIntake 共 20/20，含入口、双库回环与助手撤销。测试包已卸载。扫码登录仅本地模拟服务，待双机实扫、锁屏响铃和线上授权验证。未发版，保留两处既有图片删除。
 
 ## 2026-12-20 原生 UI 与设置动效
 
