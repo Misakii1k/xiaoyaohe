@@ -17,6 +17,10 @@ The production app remains the current Capacitor and TypeScript application unti
 - `src/ui/styles/shell.css`, `src/ui/styles/pages/medications.css`, and `src/ui/styles/pages/inventory.css` now use the shared solid surfaces, shape scale, readable type roles, and 48px navigation/filter targets on the medication and inventory paths.
 - The settings profile and primary category groups now use solid token surfaces, larger category icon containers, and 48px or larger interactive targets.
 - Scanner and settings decoration, plus the medication editor NLU glow, now use solid semantic fills without blur filters or radial/conic gradients.
+- The shared tap token and live button/role-button hit areas now use 48px. Picker rows, segmented controls, search clear, form inputs, and stepper controls follow the same baseline. Stepper buttons retain 48px hit areas while the full control remains aligned with adjacent fields.
+- The history calendar now scrolls within its card on narrow phones so its seven day columns remain 48px wide without causing page-level horizontal overflow.
+- The scan banner now uses a solid semantic surface, pill counter actions keep 48px targets at narrow and short viewports, and the medication and sorting wizards use a centered step label with a thin segmented progress track.
+- Assistant search source callouts use compact solid pills, and the progress ring keeps the shared readable label size in its full state.
 - Existing route, database, reminder, sync, media, AI, and update behavior stays on its current implementation.
 
 ## Migration order
@@ -42,4 +46,13 @@ The production app remains the current Capacitor and TypeScript application unti
 - Capacitor plugins currently provide reminders, LAN sync and APK distribution, speech, image saving, and other native bridges.
 - A product version bump and release artifacts belong to a complete user-facing release, not this design-system foundation work.
 - Medication and inventory browser preview has no user medication records, so card states with real stock values still need verification using a controlled local fixture or user-provided test account.
-- Settings and scanner visuals need another browser pass in both themes and at narrow phone sizes after their next migration slice.
+- Visual acceptance still needs to cover every settings subpage, populated inventory states, history, and assistant content in both themes. The current browser suite covered representative phone, tablet, and desktop flows, while E2E fixtures supplied sample records only inside isolated test browsers.
+- The native Compose prototype remains on a separate worktree and is not production-ready. Real data access and device verification remain necessary before any Android entry-point change.
+
+## Latest verified slice
+
+- `npm run build`: passed, including typecheck and production web bundle. The existing mixed dynamic/static import warning for `reminderPeriodsRepo.ts` remains.
+- `npm test`: 122 files and 864 tests passed.
+- Targeted Playwright regression: 112 tests passed across phone, tablet landscape, and desktop projects. Coverage included 320px/390px layouts, pill counter, camera actions, assistant cards, medication form alignment, settings layout, and a 48px visible-button check on Today.
+- The expanded cross-route, light/dark 48px hit-area audit passes at 320px. It covers Today, medications, scan, inventory, history, settings, appearance, reminders, AI, and sync.
+- No Android package was produced and no remote push or release was performed. Product version remains `1.4.3` / versionCode `111`.

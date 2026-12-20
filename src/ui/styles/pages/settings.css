@@ -280,7 +280,7 @@
   white-space: nowrap;
   padding-inline: var(--space-2);
   font-size: var(--fs-footnote);
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   justify-content: center;
 }
 
@@ -412,7 +412,7 @@
   text-align: center;
   padding-inline: var(--space-2);
   font-size: var(--fs-footnote);
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   justify-content: center;
 }
 
@@ -676,7 +676,7 @@
   justify-content: center;
   gap: 6px;
   width: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   border: 1.5px dashed var(--color-border);
   border-radius: var(--radius-lg, 14px);
   background: transparent;
@@ -1037,7 +1037,7 @@
 .llm-provider-actions .btn.small {
   padding: 4px 12px;
   font-size: 13px;
-  min-block-size: 34px;
+  min-block-size: var(--tap);
   border-radius: var(--radius-full);
 }
 .llm-activate-btn { color: var(--color-primary) !important; font-weight: 600; }
@@ -1097,7 +1097,7 @@
 .lan-sync-device-field { margin-block-end: var(--space-3); }
 .lan-sync-device-input {
   inline-size: 100%;
-  min-block-size: 42px;
+  min-block-size: var(--tap);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -1332,7 +1332,7 @@ fieldset.lan-sync-extras legend {
 }
 .lan-sync-syncall-row .btn {
   inline-size: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   border-radius: var(--radius-md);
   font-weight: 600;
 }
@@ -1344,7 +1344,7 @@ fieldset.lan-sync-extras legend {
   justify-content: center;
   gap: var(--space-2);
   min-inline-size: 0;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   font-weight: 600;
 }
 
@@ -2789,7 +2789,7 @@ fieldset.lan-sync-extras legend {
   margin-block-end: var(--space-1);
 }
 .period-editor-head .btn.text.small {
-  min-block-size: 36px;
+  min-block-size: var(--tap);
   padding-inline: 8px;
   margin-inline-start: -8px;
 }
@@ -3463,7 +3463,7 @@ fieldset.lan-sync-extras legend {
 
 .lan-sync-forget-btn {
   flex: 0 0 auto;
-  min-block-size: 32px;
+  min-block-size: var(--tap);
   padding-inline: 8px;
   font-size: 13px;
 }

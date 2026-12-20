@@ -24,15 +24,14 @@
   --brand-soft: var(--color-primary-soft, #e3ede6);
 
   /* ---- Liquid Glass 材质 token（浅色版：更白、更通透） ---- */
-  --glass-thin: rgba(255, 255, 255, 0.72);
-  --glass-regular: rgba(255, 255, 255, 0.86);
-  --glass-thick: rgba(255, 255, 255, 0.94);
+  --glass-thin: var(--color-surface-solid);
+  --glass-regular: var(--color-surface-solid);
+  --glass-thick: var(--color-surface-solid);
 
   --glass-border: var(--color-border, rgba(226, 232, 248, 0.8));
-  --glass-border-strong: rgba(255, 255, 255, 0.85);
-  --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.75);
-  --glass-highlight-strong: inset 0 1px 0 0 rgba(255, 255, 255, 0.85),
-    inset 0 -1px 0 0 rgba(0, 0, 0, 0.03);
+  --glass-border-strong: var(--color-border);
+  --glass-highlight: 0 0 0 0 transparent;
+  --glass-highlight-strong: 0 0 0 0 transparent;
 
   --shadow-sm: 0 4px 12px rgba(20, 30, 50, 0.05);
   --shadow-md: 0 8px 24px rgba(20, 30, 50, 0.08);
@@ -40,9 +39,9 @@
   --shadow-fab: 0 12px 32px rgba(35, 106, 85, 0.28);
 
   /* iOS 26 HIG 推荐 blur 半径：iPhone ≤ 40px */
-  --glass-blur: 24px;
-  --glass-blur-heavy: 36px;
-  --glass-saturate: 160%;
+  --glass-blur: 0px;
+  --glass-blur-heavy: 0px;
+  --glass-saturate: 100%;
 
   /* ---- 文本层级 ---- */
   --label-primary: #1c1c1e;
@@ -952,7 +951,7 @@ textarea {
 .progress-ring.is-full .ring-unit,
 .progress-ring.is-done .ring-unit,
 .progress-ring .ring-unit.is-full {
-  font-size: 10.5px;
+  font-size: var(--md-label-medium-size);
   margin-left: 1px;
 }
 
@@ -1828,13 +1827,13 @@ textarea {
  * ============ */
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --glass-thin: #ffffff;
-    --glass-regular: #ffffff;
-    --glass-thick: #ffffff;
-    --glass-border: rgba(60, 60, 67, 0.20);
-    --glass-border-strong: rgba(60, 60, 67, 0.32);
-    --glass-highlight: none;
-    --glass-highlight-strong: none;
+    --glass-thin: var(--color-surface-solid);
+    --glass-regular: var(--color-surface-solid);
+    --glass-thick: var(--color-surface-solid);
+    --glass-border: var(--color-border);
+    --glass-border-strong: var(--color-border);
+    --glass-highlight: 0 0 0 0 transparent;
+    --glass-highlight-strong: 0 0 0 0 transparent;
   }
   body { background: #f2f2f7; }
   @media (prefers-color-scheme: dark) {
@@ -1865,13 +1864,13 @@ textarea {
 /* ============ 暗色模式：默认禁用（"使用浅色"），仅当显式 [data-theme="dark"] 时生效 ============ */
 @media (prefers-color-scheme: dark) {
   :root[data-theme='dark'] {
-    --glass-thin: rgba(28, 28, 30, 0.60);
-    --glass-regular: rgba(28, 28, 30, 0.72);
-    --glass-thick: rgba(28, 28, 30, 0.82);
-    --glass-border: rgba(255, 255, 255, 0.15);
-    --glass-border-strong: rgba(255, 255, 255, 0.25);
-    --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
-    --glass-highlight-strong: inset 0 1px 0 0 rgba(255, 255, 255, 0.20);
+    --glass-thin: var(--color-surface-solid);
+    --glass-regular: var(--color-surface-solid);
+    --glass-thick: var(--color-surface-solid);
+    --glass-border: var(--color-border);
+    --glass-border-strong: var(--color-border);
+    --glass-highlight: 0 0 0 0 transparent;
+    --glass-highlight-strong: 0 0 0 0 transparent;
     --label-primary: #ffffff;
     --label-secondary: rgba(235, 235, 245, 0.65);
     --label-tertiary: rgba(235, 235, 245, 0.40);

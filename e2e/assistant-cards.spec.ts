@@ -160,7 +160,7 @@ test('places the unified AI assistant pill at the top-right across all primary t
     // AI 助手必须是顶栏中最靠右的按钮，且无横向溢出、无旧悬浮球
     expect(metrics!.pillRight).toBeGreaterThanOrEqual(metrics!.maxRight - 1);
     expect(metrics!.pillRight).toBeLessThanOrEqual(metrics!.viewportWidth + 1);
-    expect(metrics!.pillHeight).toBeGreaterThanOrEqual(44);
+    expect(metrics!.pillHeight).toBeGreaterThanOrEqual(48);
     expect(metrics!.bodyWidth).toBeLessThanOrEqual(metrics!.viewportWidth);
     expect(metrics!.launcherCount).toBe(0);
   }

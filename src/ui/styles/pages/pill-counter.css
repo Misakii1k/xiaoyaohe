@@ -51,8 +51,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 38px;
-  block-size: 38px;
+  inline-size: var(--tap);
+  block-size: var(--tap);
   padding: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
@@ -155,7 +155,7 @@
 }
 
 .pill-counter-mode-row .ui-segmented-control button {
-  min-block-size: 42px;
+  min-block-size: var(--tap);
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
@@ -192,7 +192,7 @@
 .pill-counter-consent-btn {
   flex: 0 0 auto;
   min-inline-size: max-content;
-  min-block-size: 32px;
+  min-block-size: var(--tap);
   padding: 4px 12px;
   border: 1px solid var(--color-primary);
   border-radius: var(--radius-full);
@@ -275,7 +275,7 @@
 .pill-tool-btn {
   flex: 1 1 0;
   min-inline-size: max-content;
-  min-block-size: 38px;
+  min-block-size: var(--tap);
   padding: 6px 8px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -327,7 +327,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-block-size: 34px;
+  min-block-size: var(--tap);
   padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -402,7 +402,7 @@
 
 .pill-sub-controls .pill-tool-btn {
   flex: 0 0 auto;
-  min-block-size: 36px;
+  min-block-size: var(--tap);
   background: var(--color-surface-solid);
 }
 
@@ -543,7 +543,7 @@
 }
 
 .pill-followup-mode .ui-segmented-control button {
-  min-block-size: 42px;
+  min-block-size: var(--tap);
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
@@ -776,10 +776,7 @@
     display: none;
   }
 
-  .pill-counter-close {
-    inline-size: 34px;
-    block-size: 34px;
-  }
+  .pill-counter-close { inline-size: var(--tap); block-size: var(--tap); }
 }
 
 @media (max-height: 620px) {
@@ -798,9 +795,7 @@
   }
 
   .pill-counter-mode-row .ui-segmented-control button,
-  .pill-followup-mode .ui-segmented-control button {
-    min-block-size: 38px;
-  }
+  .pill-followup-mode .ui-segmented-control button { min-block-size: var(--tap); }
 }
 
 @media (max-width: 360px) and (max-height: 620px) {

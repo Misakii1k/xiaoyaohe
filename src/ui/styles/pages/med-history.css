@@ -62,6 +62,13 @@
   padding: var(--space-3);
 }
 
+.calendar-track {
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
 .calendar-month-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -78,7 +85,8 @@
 .calendar-weekdays,
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(var(--tap), 1fr));
+  min-inline-size: calc(var(--tap) * 7);
   text-align: center;
 }
 

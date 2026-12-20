@@ -293,6 +293,7 @@ export async function renderMedHistoryPage(root: HTMLElement, signal?: AbortSign
     week.append(el('span', { text: day }));
   }
   const days = el('div', { class: 'calendar-grid' });
+  const calendarTrack = el('div', { class: 'calendar-track', role: 'group', 'aria-label': '日历日期' });
   const cursor = el('span', { class: 'calendar-selection', 'aria-hidden': 'true' });
   const legend = el('div', { class: 'calendar-legend' });
   const legendItems = [
@@ -321,7 +322,8 @@ export async function renderMedHistoryPage(root: HTMLElement, signal?: AbortSign
     monthTitle,
     createIconButton({ label: '下一月', icon: 'chevron-right', onClick: () => changeMonth(1) }),
   ]);
-  calendar.append(monthHeader, week, days, legend);
+  calendarTrack.append(week, days);
+  calendar.append(monthHeader, calendarTrack, legend);
   const plan = el('section', { class: 'history-plan-section', 'aria-labelledby': 'history-plan-heading' });
   const planHeading = el('h2', { class: 'history-plan-title', id: 'history-plan-heading', 'aria-live': 'polite' });
   const planSummary = el('span', { class: 'history-plan-summary' });

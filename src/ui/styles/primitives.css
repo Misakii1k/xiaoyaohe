@@ -271,7 +271,7 @@
   align-items: center;
   justify-content: center;
   inline-size: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   border: 0;
   background: transparent;
   color: var(--color-text);
@@ -389,7 +389,7 @@
 .ui-segmented-control button {
   position: relative;
   z-index: 1;
-  min-block-size: 38px;
+  min-block-size: var(--tap);
   border: 0;
   border-radius: var(--shape-full);
   background: var(--md-surface-container-high);
@@ -573,9 +573,9 @@ input[type='number']::-webkit-outer-spin-button {
   inline-size: 100%;
   min-inline-size: 0;
   max-inline-size: 100%;
-  /* 单行控件统一高度 --control-h，并排放在两列表单里上下对齐 */
+  /* The border can stay compact while the 48px step buttons fill the field. */
   block-size: var(--control-h);
-  padding: 3px;
+  padding: 0 3px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -584,10 +584,10 @@ input[type='number']::-webkit-outer-spin-button {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  inline-size: 36px;
-  block-size: 36px;
-  min-block-size: 36px;
-  min-inline-size: 36px;
+  inline-size: var(--tap);
+  block-size: var(--tap);
+  min-block-size: var(--tap);
+  min-inline-size: var(--tap);
   padding: 0;
   border: 0;
   border-radius: calc(var(--radius-md) - 4px);
@@ -789,7 +789,7 @@ a:active,
   min-block-size: var(--tap);
   padding-block: 10px;
   padding-inline-start: 42px;
-  padding-inline-end: 42px;
+  padding-inline-end: calc(var(--tap) + 12px);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -832,8 +832,8 @@ a:active,
   inset-inline-end: 10px;
   display: grid;
   place-items: center;
-  inline-size: 32px;
-  block-size: 32px;
+  inline-size: var(--tap);
+  block-size: var(--tap);
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
@@ -873,7 +873,7 @@ a:active,
   align-items: center;
   gap: var(--space-1);
   flex: 0 0 auto;
-  min-block-size: 38px;
+  min-block-size: var(--tap);
   padding-block: 6px;
   padding-inline: 14px;
   border: 1px solid var(--color-border);
@@ -1616,9 +1616,8 @@ a:active,
 }
 
 /* ---------- 单行表单控件统一高度 ----------
- * 文本框（padding + 行高算出来约 45.6px）、自绘选择器（44px）、步进器（44px）
- * 以前各自算高度，两列并排时会差 1~2px 看起来错位。统一钉死为同一个高度。 */
-:root { --control-h: 46px; }
+ * Text fields and custom controls align while keeping 48px hit areas. */
+:root { --control-h: var(--tap); }
 :is(.field, .medication-field, .inventory-review-field, .settings-sheet-content) > input:is([type='text'], [type='search'], [type='password'], [type='url'], [type='email'], [type='tel'], :not([type])),
 .ui-picker-trigger {
   box-sizing: border-box;

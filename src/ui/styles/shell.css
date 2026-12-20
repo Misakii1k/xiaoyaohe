@@ -262,7 +262,7 @@
   gap: 3px;
   min-inline-size: 0;
   flex: 1;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   padding: 2px 0;
   border-radius: var(--radius-sm);
   /* #8e8e93 在白底仅 3.26:1，加深至 4.6:1 满足小字号 AA */
@@ -570,7 +570,7 @@
   }
 
   .app-shell .tabbar.app-navigation a {
-    min-block-size: 44px;
+    min-block-size: var(--tap);
   }
 }
 

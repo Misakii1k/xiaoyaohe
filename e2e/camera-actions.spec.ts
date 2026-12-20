@@ -65,7 +65,7 @@ test('keeps camera actions aligned with the app button hierarchy', async ({ page
   expect(layout.actions.width).toBeLessThanOrEqual(620);
   expect(layout.buttons[0].width).toBeCloseTo(layout.actions.width, 0);
   expect(layout.buttons[1].width).toBeCloseTo(layout.buttons[2].width, 0);
-  expect(layout.buttons.every((button) => button.height >= 44)).toBe(true);
+  expect(layout.buttons.every((button) => button.height >= 48)).toBe(true);
   expect(layout.buttons.every((button) => button.right <= layout.viewportWidth)).toBe(true);
   expect(layout.captureBackground).toBe(layout.tokens.primaryPressed);
   expect(layout.albumBackground).toBe(layout.tokens.primarySoft);

@@ -13,7 +13,7 @@
 .medication-draft-selection strong { overflow-wrap: anywhere; }
 .medication-draft-selection input { inline-size: 20px; block-size: 20px; accent-color: var(--color-primary); }
 .medication-draft-actions { display: inline-flex; flex: none; gap: 2px; }
-.medication-draft-actions .ui-icon-button { min-inline-size: 36px; min-block-size: 36px; inline-size: 36px; block-size: 36px; }
+.medication-draft-actions .ui-icon-button { min-inline-size: var(--tap); min-block-size: var(--tap); inline-size: var(--tap); block-size: var(--tap); }
 .medication-draft-primary, .medication-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .medication-draft-primary > :first-child { grid-column: 1 / -1; }
 .medication-field { display: grid; min-inline-size: 0; gap: var(--space-1); color: var(--color-text-muted); font-size: var(--fs-footnote); }
@@ -24,7 +24,7 @@
 .field-label { color: var(--color-text); font-weight: 600; }
 .medication-slot-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .medication-slot-buttons button, .medication-duplicate-notice button {
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -107,7 +107,7 @@
 }
 .medication-draft-card > .ui-accordion { margin-block-start: var(--space-2); }
 .medication-field .ui-picker { inline-size: 100%; }
-.meal-slot-head .ui-picker-trigger { min-block-size: 40px; }
+.meal-slot-head .ui-picker-trigger { min-block-size: var(--tap); }
 .meal-slot-head .slot-tag {
   flex: 0 0 auto;
   white-space: nowrap;

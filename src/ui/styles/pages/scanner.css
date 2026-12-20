@@ -22,7 +22,7 @@
 
 /* 顶部 3D 插画横幅：跟随主色的浅绿实色面，不再用旧版靛蓝渐变 */
 .scan-banner-card {
-  background: linear-gradient(135deg, var(--color-primary-soft) 0%, var(--color-surface-solid) 100%);
+  background: var(--color-primary-soft);
   border-radius: var(--radius-xl);
   padding: var(--space-4) calc(var(--space-4) + 150px) var(--space-4) var(--space-5);
   display: flex;
@@ -480,7 +480,7 @@ body.camera-capture-active .tabbar {
 }
 
 .pill-camera-toolbar .ui-segmented-control button {
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   white-space: nowrap;
 }
 
@@ -488,7 +488,7 @@ body.camera-capture-active .tabbar {
   flex: 0 0 auto;
   inline-size: auto;
   width: auto;
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   min-inline-size: max-content;
   padding-inline: 12px;
   font-size: var(--fs-sm);

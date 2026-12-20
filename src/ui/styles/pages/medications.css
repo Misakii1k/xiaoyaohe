@@ -32,7 +32,7 @@
   background: var(--color-surface-muted, #edf1ef);
   border: 1px solid var(--color-border, #e1e8e4);
   border-radius: 12px;
-  min-height: 46px;
+  min-height: var(--tap);
   color: var(--color-text-muted);
 }
 .med-search-icon {
@@ -52,7 +52,7 @@
   width: 100%;
   font-size: 13px;
   color: var(--color-text);
-  min-height: 44px;
+  min-height: var(--tap);
 }
 .med-search-input::placeholder {
   color: var(--color-text-muted);
@@ -75,7 +75,7 @@
   flex-shrink: 0;
   min-width: max-content;
   padding: 0 4px 12px;
-  min-height: 44px;
+  min-height: var(--tap);
   font-size: 13px;
   font-weight: 500;
   color: var(--color-text-muted);
