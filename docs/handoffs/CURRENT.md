@@ -1,9 +1,15 @@
 # Current Integration State
 
-Updated: 2026-12-17
+Updated: 2026-12-20
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.4.3 (versionCode 111)
-Latest integration tag: v1.4.3
+Product version: 1.5.1 (versionCode 113)
+Latest integration tag: v1.5.1
+
+## Release v1.5.1 (versionCode 113, workspace/claude)
+
+- **稳定完整版回退发布**：原 `feature/android-native-m3e` 分支的 `v1.5.0`（`versionCode 112`）为纯原生重构早期骨架版，误发为正式 Release 导致全网推送。已将 `v1.5.0` 标记为 Pre-release，并基于稳定完整版 `v1.4.3`（`24bde3b`）在 `workspace/claude` 升版发布 `v1.5.1`（`versionCode 113`），确保已安装 `v1.5.0` 的设备可通过应用内更新直接覆盖安装恢复完整功能与既有数据，同时 `v1.4.3` 用户保持平滑兼容（`updateScope=web`，`minNativeVersionCode=111`）。
+- **发布说明**：`docs/releases/1.5.1.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,140,427` 字节（较 v1.4.3 的 `21,140,651` -224），SHA-256 `55303bea1668a3c15ca19f8515a08138f72d4623260d96f02b102b8731c88eea`；Web Bundle `8,492,583` 字节（较 v1.4.3 的 `8,492,835` -252），SHA-256 `11849fb75ad7cfffe0fbb3aa140b313d1928402ff822fa2a04a93388ea4e5ea5`；`updateScope=web`，`minNativeVersionCode=111`。
 
 ## Release v1.4.3 (versionCode 111, workspace/claude)
 
