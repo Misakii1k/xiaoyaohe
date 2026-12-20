@@ -2,11 +2,54 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-07
+Updated: 2026-12-17
 Status: active
-Latest version: `1.3.12` (Android `versionCode: 104`, 随 `v1.3.12` 发布上线)
+Latest version: `1.4.3` (Android `versionCode: 111`, 随 `v1.4.3` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 108. 扫码设备去重、单向扫码确认、智能云同步与默认多线程更新下载（`workspace/claude`，随 v1.4.3 / 111 发布）
+
+1. **登录设备去重（同设备 / 同 IP 不重复累积）**（`cloud/auth.sql`、`cloud/auth.ts`、`functions/api/cloud/[[path]].ts`、`src/cloud/auth.ts`）：
+   - `auth_sessions` 表增量扩展 `device_id`、`ip_hash`、`approver_id` 列及联合索引 `auth_sessions_dedup`；Pages 转发代理剥离伪造头并注入可信 `X-Medbox-Client-IP`；
+   - 客户端新增持久 `getCloudDeviceId()`（落盘 `localStorage`，关闭标签页不丢）与更细粒度设备标识（区分平台/浏览器/机型）；
+   - `/auth/devices` 过滤未认领临时行（`grant_box IS NULL`）；`/auth/claim` 与 `/auth/login` 采用两层去重：同 `device_id` 精确替换旧会话，首次出现的 `device_id`（清缓存/无痕/旧端）回落按 `(ip_hash, device)` 去重且排除授权方自身（`approver_id`），彻底消除重复记录且同 Wi-Fi 下手机与电脑互不误踢。
+2. **扫码授权单向确认（被授权方零点击）**（`src/cloud/auth.ts`、`src/cloud/authPanel.ts`、`cloud/auth.ts`）：
+   - 登录后二维码扩展为 6 段（含 `deviceId`，向下兼容 5 段），授权方确认卡直显目标设备名；
+   - 被授权方移除「已授权，完成登录」手动确认按钮，展示二维码后自动 1.5s 静默轮询 `/auth/claim`（未授权期间后端纯只读零写入），授权方确认后新设备自动完成登录、关闭弹窗并触发同步；超时提供原地「重新生成二维码」。
+3. **云端智能自动同步与大数据量优化**（`src/cloud/{syncMerge,syncData,syncEngine,sync}.ts`、`cloud/sync.ts`、`docs/cloud.md`）：
+   - 重构 `syncMerge.ts` 与 `syncEngine.ts` 为确定性、可交换的字段级三路合并 + 最新时间戳优先引擎（支持药品/库存/打卡/规则/时段/照片/对话/个人资料/外观/AI 服务商与密钥全类别自动收敛，移除逐条手动冲突确认列表）；
+   - 修复远端覆盖 `state.remote` 时需先物化 `@remote` 共同基准的关键边界、抑制 `applyChanges` 触发的同步回环、新增 4 路并发上传、未变更记录 O(1) 跳过解密、照片编码缓存、`/sync/pull` `skipRevs` 防回传，以及服务端/本地并发编辑自动重试自愈（最多 3 轮）。
+4. **更新下载默认 4 线程分片并发与断点续传**（`android/.../ResumableHttpDownloader.java`、`android/.../ApkDistributionPlugin.java`、`functions/api/download.ts`、`functions/api/_shared.ts`、`src/sync/lan/apkTransport.ts`、`src/pages/settings/panels/AppUpdatePanel.ts`、`src/ui/HomeUpdateBottomSheet.ts`）：
+   - 原生下载器默认 4 线程并发 HTTP Range 分片下载（≥ 256 KB 自动开启，`FileChannel.write(buf, pos)` 无锁写盘、分片级 `.part.meta` 原子持久化断点续传、单分片独立退避重连、不支持 Range 时自动静默降级单线程）；
+   - `/api/download` 补齐 120s 边缘资产元数据短缓存、强 `ETag` 与 `If-Range` 校验；完整包与轻量包进度栏默认展示实时下载速率与并发线程数。
+5. **验证**：`npm run typecheck` 与 `npx tsc -p cloud` 0 错误；全量 Vitest 122 文件 / 863 项通过（扩充 `cloudAuth.test.ts`、`cloudSync.test.ts`、`functionsApi.test.ts`、`bundleUpdateVerification.test.ts`）；Android `ResumableHttpDownloaderTest`（含 4 线程并发、单分片断流跨调用续传与 200 降级单线程）`BUILD SUCCESSFUL`；Playwright 4 视口 12/12 全过（含新增双端扫码单向确认 + 重复扫码去重 + 并发智能同步 E2E）；`npm run build` 成功。
+6. **上线与产物**：
+   - 远程 D1 `xiaoyaohe-cloud` 已完成 `device_id`、`ip_hash`、`approver_id` 增量加列与 `auth_sessions_dedup` 索引迁移，Worker `xiaoyaohe-cloud` 已部署上线（版本 `1d955840-dee6-448b-a180-28e58d5496f6`）；
+   - `release-build.mjs` 全量门禁与两遍签名出包通过（138 内嵌资源校验通过）；APK `21,140,651` 字节（SHA-256 `bd6bce18c733cad98682ef9943fef48c741521bb299eab71f511570e7a04072d`，较 v1.4.2 +20,348），Web Bundle `8,492,835` 字节（SHA-256 `25c38e4c6790c245341b1b357ed86988d294847edb0652a70e113365f39043ac`）；`updateScope=native`，`minNativeVersionCode=111`。
+
+### 107. 扣库存时机双模式与云端注册发码容错升级（`workspace/claude`）
+
+1. **云端注册发码排查与容错升级**（`cloud/auth.ts`、`tests/cloudAuth.test.ts`）：
+   - 定位线上 `/api/cloud/auth/send-code` 返回 502 根因：Cloudflare Workers Free 套餐对原生 Email Sending 施加 `email.sending.error.email.recipient_plan_restricted [code: 10208]`，仅允许向账号已验证目标邮箱发信，且当前 Worker 未配置 `RESEND_API_KEY`；
+   - 改进 `sendVerificationEmail`：补充 `console.error` 诊断日志；原生发信失败时若配置了 `RESEND_API_KEY` 自动回退至 Resend；未配置且命中套餐受限时返回明确提示；已部署 Worker `xiaoyaohe-cloud`（`02388f4a-67ca-4901-a02b-d63396456037`）。
+2. **扣库存时机双模式（「分药后扣库存」/「确认服药后扣库存」）**（`src/features/inventoryDeductionMode.ts`、`src/ui/inventoryDeductionSheet.ts`、`src/db/repositories/logsRepo.ts`、`src/pages/ScanSort.ts`、`src/ui/SortWizard.ts`、`src/pages/MedInventory.ts`、`src/pages/settings/subpages/RemindersSubpage.ts`、`src/ui/styles/pages/scanner.css`、`src/features/appSettings.ts`）：
+   - 默认保持「分药后扣库存」（兼容既有行为），切换为「确认服药后扣库存」后分药向导不扣库存、在确认服药后扣减（撤销服药同步回滚）；
+   - `recordPreDeduction` 同事务校验 `logs` store，跳过同日已确认服药扣过库存的时段，避免切换模式重复扣减；
+   - 在分药页首屏、库存页「更多操作」及「我的 → 时段与提醒」三处提供统一切换入口并接入 AI 助手设置白名单。
+3. **验证**：新增 `tests/inventoryDeductionMode.test.ts`，扩充 `tests/cloudAuth.test.ts`；Typecheck 0 错误，全量 Vitest 122 文件 / 857 项通过。
+
+### 106. 「账号与云端同步」页面全面重构并切换为邮箱验证码注册（`workspace/claude`）
+
+1. **云端 Worker 与 D1 升级为邮箱验证码注册（Resend）**（`cloud/auth.sql`、`cloud/auth.ts`、`cloud/types.ts`、`docs/cloud.md`）：
+   - `auth_config` 新增 `email_verify`（默认 `1`）与 `invite_required`（默认 `0`），新增 `auth_email_codes` 表（存邮箱 + SHA-256 哈希 + 过期时间 + 发送时间 + 错码次数）；
+   - 新增公开接口 `POST /auth/policy` 与 `POST /auth/send-code`（Resend HTTP API 发信，60s 冷却、10 分钟有效、5 次错码锁定、已注册拦截）；注册默认走邮箱 6 位验证码免邀请码，且保留老用户名账号登录兼容；管理员在 `/auth/devices` 与 `/auth/registration` 中可在线切换允许注册、邮箱验证与要求邀请码三项开关；
+   - 已对远程 D1 `xiaoyaohe-cloud` 完成建表与种子策略迁移，并部署 Worker `xiaoyaohe-cloud`（`3eed8021-86e1-4e00-b05b-641ab49841fb`）。
+2. **「账号与云端同步」页与「今日 → 家庭」抽屉重构**（`src/cloud/{auth,authPanel,sync,family,page}.ts`、`src/cloud/page.css`、`src/pages/settings/index.ts`）：
+   - 未登录态：品牌说明卡 + 本机历史关联账号提示与预填 + `SegmentedControl` 登录/注册切换 + 6 位邮箱验证码倒计时 + 两步注册保存恢复码（独立密文卡、一键复制与勾选确认）+ 扫码登录/忘记密码底抽屉；
+   - 已登录态：顶部「账号与同步状态卡」（用户名、管理员徽标、防折行状态胶囊、50 MB 空间进度条、立即同步、自动同步；有冲突时置顶本机/云端双卡对比）+ 三组统一设置导航行（同步内容分组勾选、加密备份列表、家庭成员与药箱/消息/关怀通知、登录设备与扫码授权、更换密码与恢复码、管理员注册与验证管理），主屏零裸露输入框；
+   - 补齐「我的」首页「账号与云端同步」实时状态摘要，并同步更新「今日 → 家庭」药箱切换抽屉。
+3. **验证**：新增 `tests/cloudAuth.test.ts`，更新 `e2e/cloud-account.spec.ts` 与 `e2e/cloud-workflow.spec.ts`；通过 TypeScript 前后端类型检查、全量 Vitest、Playwright 四视口回归、双遍 Web 构建与签名 Release APK 打包。待办：由用户在 Cloudflare Worker 中配置 `RESEND_API_KEY` 与 `EMAIL_FROM` 密钥即可在线真发验证码邮件。
 
 ### 105. 全端文案全面去 AI 化（oil-tone）与 AI 助手运行态思考/工具进度卡升级（`workspace/claude`）
 

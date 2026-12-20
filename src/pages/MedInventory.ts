@@ -68,6 +68,8 @@ import { takePendingInventoryReview } from '../ai/pendingInventoryReview';
 import { processInventoryReviewCommits } from '../features/inventoryReview';
 import { openPillCounterSheet } from '../features/pillCounter';
 import { openPillCountFollowupSheet } from '../features/pillCounterFollowup';
+import { getInventoryDeductionModeLabel } from '../features/inventoryDeductionMode';
+import { openInventoryDeductionModeSheet } from '../ui/inventoryDeductionSheet';
 import {
   openBatchManualRestockSheet,
   openPhotoStockInSheet,
@@ -175,6 +177,15 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
         desc: '导出需购或完整清单',
         icon: 'share',
         onClick: () => { sheet?.close(); openShareSheet(sorted, rulesByMedId); },
+      },
+      {
+        title: '扣库存时机',
+        desc: getInventoryDeductionModeLabel(),
+        icon: 'pillbox',
+        onClick: () => {
+          sheet?.close();
+          openInventoryDeductionModeSheet();
+        },
       },
     ];
 

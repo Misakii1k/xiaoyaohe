@@ -529,8 +529,9 @@ export async function recordPreDeduction(
   if (!med.inventory || entries.length === 0) return skippedResult(med);
 
   const d = await db();
-  const tx = d.transaction(['meds', 'inventoryLogs'], 'readwrite');
+  const tx = d.transaction(['meds', 'logs', 'inventoryLogs'], 'readwrite');
   const medStore = tx.objectStore('meds');
+  const logStore = tx.objectStore('logs');
   const inventoryLogStore = tx.objectStore('inventoryLogs');
   const fresh = await medStore.get(med.id);
   if (!fresh) {
@@ -580,6 +581,17 @@ export async function recordPreDeduction(
     if (!Number.isFinite(entry.quantity) || entry.quantity <= 0 || !unit) continue;
     if (!baselineUnit) baselineUnit = unit;
     if (!areDoseUnitsCompatible(baselineUnit, unit)) continue;
+
+    // 若该时段当天已通过「确认服药」扣过库存，分药时不再重复扣减。
+    const existingIntake = await logStore.get(entry.occurrenceId);
+    if (
+      existingIntake?.status === 'taken'
+      && !existingIntake.preDeducted
+      && Number.isFinite(existingIntake.inventoryDelta)
+      && (existingIntake.inventoryDelta ?? 0) > 0
+    ) {
+      continue;
+    }
 
     const prevDose = previousDoses[entry.occurrenceId] ?? 0;
     const currentDose = entry.quantity;

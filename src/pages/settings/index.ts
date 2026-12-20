@@ -21,6 +21,7 @@ import {
   isApkDistributionAvailable,
 } from '../../sync/lan/apkTransport';
 import { getLanSyncSummaryChip } from '../../sync/lan/settingsPanel';
+import { getCloudEntryChip } from '../../cloud/sync';
 import { navigate } from '../../router';
 
 import { renderProfileHero } from './components/ProfileHero';
@@ -167,13 +168,16 @@ export async function renderSettingsPage(
     onClick: () => navigate('/settings/sync'),
   });
 
+  const cloudRow = createSettingsNavRow({
+    title: '账号与云端同步',
+    iconName: 'cloud-check',
+    chip: { text: '未登录', tone: 'muted' },
+    testId: 'settings-entry-cloud',
+    onClick: () => navigate('/settings/cloud'),
+  });
+
   const dataGroup = createSettingsNavGroup('数据与同步', 'cloud', [
-    createSettingsNavRow({
-      title: '账号与云端同步',
-      iconName: 'cloud',
-      testId: 'settings-entry-cloud',
-      onClick: () => navigate('/settings/cloud'),
-    }).element,
+    cloudRow.element,
     storageRow.element,
     syncRow.element,
   ]);
@@ -226,13 +230,15 @@ export async function renderSettingsPage(
     updateRow.setStatus(getUpdateSummaryChip());
 
     try {
-      const [periods, permSummary, cacheInfo] = await Promise.all([
+      const [periods, permSummary, cacheInfo, cloudChip] = await Promise.all([
         listReminderPeriodSettings().catch(() => periodSettings),
         checkReminderPermissionSummary().catch(() => null),
         getAppCacheSize().catch(() => null),
+        getCloudEntryChip().catch(() => ({ text: '未登录', tone: 'muted' as const })),
       ]);
       if (signal?.aborted || seq !== refreshSeq) return;
 
+      cloudRow.setStatus(cloudChip);
       remindersRow.setStatus(computeRemindersChip(periods));
 
       if (permSummary) {
@@ -289,6 +295,11 @@ export async function renderSettingsPage(
   const onDataChanged = () => {
     void refreshDynamicStatuses(true);
   };
+  const onCloudChanged = () => {
+    void getCloudEntryChip().then(chip => {
+      if (!signal?.aborted) cloudRow.setStatus(chip);
+    });
+  };
 
   root.addEventListener('tab:deactivated', onDeactivated);
   root.addEventListener('tab:activated', onActivated);
@@ -297,6 +308,8 @@ export async function renderSettingsPage(
   window.addEventListener(CARE_MODE_CHANGE_EVENT, onAppearanceChanged);
   window.addEventListener(SORT_TTS_CHANGE_EVENT, onAppearanceChanged);
   window.addEventListener('medbox:data-changed', onDataChanged);
+  window.addEventListener('medbox:cloud-change', onCloudChanged);
+  window.addEventListener('medbox:sync-status', onCloudChanged);
 
   settingsPageCleanupByRoot.get(root)?.();
   let cleaned = false;
@@ -310,6 +323,8 @@ export async function renderSettingsPage(
     window.removeEventListener(CARE_MODE_CHANGE_EVENT, onAppearanceChanged);
     window.removeEventListener(SORT_TTS_CHANGE_EVENT, onAppearanceChanged);
     window.removeEventListener('medbox:data-changed', onDataChanged);
+    window.removeEventListener('medbox:cloud-change', onCloudChanged);
+    window.removeEventListener('medbox:sync-status', onCloudChanged);
     stopRingtonePreview();
     stopSortSpeech();
     signal?.removeEventListener('abort', cleanup);

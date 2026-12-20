@@ -5,8 +5,9 @@ import { getLlmProviderSet, setLlmProviderSet, type LlmProviderSet } from '../ai
 import { isCareModeEnabled, setCareModeEnabled } from '../features/careMode';
 import { compressBoxPhoto } from '../features/medPhotos';
 import { getThemePreference, setThemePreference, type ThemePreference } from '../ui/theme';
-import { equal, type MedicineBundle } from './syncMerge';
+import { bundleUpdatedAt, equal, type MedicineBundle } from './syncMerge';
 import { rescheduleMedicationReminders } from '../features/reminderScheduler';
+import { canonicalLanJson } from '../sync/lan/entities';
 
 export const labels = {
   medicine: '药品、用药计划、打卡与库存',
@@ -30,6 +31,20 @@ export type Doc =
   | { kind: 'providers'; id: string; value: LlmProviderSet }
   | { kind: 'secrets'; id: string; value: { id: string; baseUrl: string; apiKey: string }[] };
 
+const META_PREFIX = 'medbox.sync.meta.';
+const MAX_PHOTO_CACHE = 120;
+const photoEncodingCache = new Map<string, string>();
+let applyingCloudChanges = false;
+
+/** 供云同步调度器判断当前 data-changed 事件是否由云端落库触发，避免同步自回环。 */
+export function isApplyingCloudChanges(): boolean {
+  return applyingCloudChanges;
+}
+
+export function clearPhotoEncodingCache(): void {
+  photoEncodingCache.clear();
+}
+
 export function encode(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 16384) s += String.fromCharCode(...bytes.subarray(i, i + 16384));
@@ -40,18 +55,80 @@ export function decode(value: string) {
   return Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 }
 
-async function image(blob: Blob) {
-  if (blob.size > 300_000) {
-    const compressed = await compressBoxPhoto(blob, { maxEdge: 1600, targetBytes: 250_000 });
-    if (compressed.size < blob.size) blob = compressed;
+async function image(blob: Blob, cacheKey?: string) {
+  if (cacheKey) {
+    const cached = photoEncodingCache.get(cacheKey);
+    if (cached) return cached;
   }
-  return blob.type + ',' + encode(new Uint8Array(await blob.arrayBuffer()));
+  let target = blob;
+  if (target.size > 300_000) {
+    const compressed = await compressBoxPhoto(target, { maxEdge: 1600, targetBytes: 250_000 });
+    if (compressed.size < target.size) target = compressed;
+  }
+  const encoded = target.type + ',' + encode(new Uint8Array(await target.arrayBuffer()));
+  if (cacheKey) {
+    if (photoEncodingCache.size >= MAX_PHOTO_CACHE) {
+      const oldest = photoEncodingCache.keys().next().value;
+      if (oldest !== undefined) photoEncodingCache.delete(oldest);
+    }
+    photoEncodingCache.set(cacheKey, encoded);
+  }
+  return encoded;
 }
 
 function toBlob(value: string) {
   const [type, content] = value.split(',');
   if (!content || !type || !/^image\/(jpeg|png|webp|avif|gif|jpg)$/i.test(type)) throw new Error('照片格式有误');
   return new Blob([decode(content)], { type });
+}
+
+function readMetaMtime(kind: 'profile' | 'appearance' | 'providers' | 'secrets', value: unknown): number {
+  const fp = canonicalLanJson(value);
+  const key = META_PREFIX + kind;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { fp?: string; at?: number };
+      if (parsed && parsed.fp === fp && typeof parsed.at === 'number') {
+        return parsed.at;
+      }
+    }
+    const at = Date.now();
+    localStorage.setItem(key, JSON.stringify({ fp, at }));
+    return at;
+  } catch {
+    return 0;
+  }
+}
+
+function writeMetaMtime(kind: 'profile' | 'appearance' | 'providers' | 'secrets', value: unknown, at?: number): void {
+  try {
+    localStorage.setItem(META_PREFIX + kind, JSON.stringify({
+      fp: canonicalLanJson(value),
+      at: typeof at === 'number' && at > 0 ? at : Date.now(),
+    }));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function resolveDocUpdatedAt(doc: Doc | undefined): number {
+  if (!doc) return 0;
+  switch (doc.kind) {
+    case 'medicine':
+      return bundleUpdatedAt(doc.value);
+    case 'periods':
+      return doc.value.updatedAt ?? 0;
+    case 'photos':
+      return doc.value.at ?? 0;
+    case 'chats':
+      return doc.value.createdAt ?? 0;
+    case 'profile':
+    case 'appearance':
+    case 'providers':
+    case 'secrets':
+      return readMetaMtime(doc.kind, doc.value);
+  }
 }
 
 const clinical = ['meds', 'rules', 'logs', 'inventoryLogs', 'scheduleRevisions'] as const;
@@ -90,23 +167,47 @@ export async function collect(options: Options): Promise<Doc[]> {
   }
   if (options.photos) {
     for (const { blob, originalBlob, ...row } of await transaction.objectStore('photos').getAll()) {
-      docs.push({ kind: 'photos', id: row.id, value: {
-        ...row, blob: await image(blob), originalBlob: originalBlob && await image(originalBlob),
-      } });
+      const mainKey = `${row.id}:${row.at}:main:${blob.size}:${blob.type}`;
+      const origKey = originalBlob ? `${row.id}:${row.at}:orig:${originalBlob.size}:${originalBlob.type}` : undefined;
+      docs.push({
+        kind: 'photos',
+        id: row.id,
+        value: {
+          ...row,
+          blob: await image(blob, mainKey),
+          originalBlob: originalBlob && await image(originalBlob, origKey),
+        },
+      });
     }
   }
   const name = localStorage.getItem(nickname);
   const avatar = localStorage.getItem(avatarId);
   if (options.profile && (name || avatar)) docs.push({ kind: 'profile', id: 'me', value: { name, avatar } });
-  if (options.appearance) docs.push({ kind: 'appearance', id: 'theme', value: {
-    theme: getThemePreference(), care: isCareModeEnabled(),
-  } });
+  if (options.appearance) {
+    docs.push({
+      kind: 'appearance',
+      id: 'theme',
+      value: {
+        theme: getThemePreference(),
+        care: isCareModeEnabled(),
+      },
+    });
+  }
   if (options.providers || options.secrets) {
     const { providers, activeId, failover } = getLlmProviderSet();
-    if (options.providers) docs.push({ kind: 'providers', id: 'ai', value: {
-      providers: providers.map(({ id, baseUrl, label, model, protocol }) => ({ id, baseUrl, label, model, protocol, apiKey: '' })),
-      activeId, failover,
-    } });
+    if (options.providers) {
+      docs.push({
+        kind: 'providers',
+        id: 'ai',
+        value: {
+          providers: providers.map(({ id, baseUrl, label, model, protocol }) => ({
+            id, baseUrl, label, model, protocol, apiKey: '',
+          })),
+          activeId,
+          failover,
+        },
+      });
+    }
     const keys = providers.filter(p => p.apiKey).map(({ id, baseUrl, apiKey }) => ({ id, baseUrl, apiKey }));
     if (options.secrets && keys.length) docs.push({ kind: 'secrets', id: 'keys', value: keys });
   }
@@ -116,6 +217,7 @@ export async function collect(options: Options): Promise<Doc[]> {
 export interface Change {
   before?: Doc;
   after?: Doc;
+  updatedAt?: number;
 }
 
 function changed(): never {
@@ -176,8 +278,11 @@ export async function applyChanges(changes: Change[]) {
         if (!after) await table.delete(doc.id);
         else {
           if (doc.id !== doc.value.id) changed();
-          await table.put({ ...doc.value, blob: toBlob(doc.value.blob),
-            originalBlob: doc.value.originalBlob ? toBlob(doc.value.originalBlob) : undefined });
+          await table.put({
+            ...doc.value,
+            blob: toBlob(doc.value.blob),
+            originalBlob: doc.value.originalBlob ? toBlob(doc.value.originalBlob) : undefined,
+          });
         }
       }
     }
@@ -187,38 +292,53 @@ export async function applyChanges(changes: Change[]) {
     await tx.done.catch(() => undefined);
     throw error;
   }
-  notifyDataChanged();
+
+  applyingCloudChanges = true;
+  try {
+    notifyDataChanged();
+  } finally {
+    applyingCloudChanges = false;
+  }
+
   if (reschedule) await rescheduleMedicationReminders();
-  for (const { before, after } of changes) {
+  for (const { before, after, updatedAt } of changes) {
     if (before?.kind === 'profile' && !after) {
       localStorage.removeItem(nickname);
       localStorage.removeItem(avatarId);
+      writeMetaMtime('profile', { name: null, avatar: null }, updatedAt);
     }
     if (after?.kind === 'profile') {
       if (after.value.name) localStorage.setItem(nickname, after.value.name);
       else localStorage.removeItem(nickname);
       if (after.value.avatar) localStorage.setItem(avatarId, after.value.avatar);
       else localStorage.removeItem(avatarId);
+      writeMetaMtime('profile', after.value, updatedAt);
     }
     if (after?.kind === 'appearance') {
       setThemePreference(after.value.theme);
       await setCareModeEnabled(after.value.care);
+      writeMetaMtime('appearance', after.value, updatedAt);
     }
   }
-  const providers = changes.find(c => c.after?.kind === 'providers')?.after;
+  const providersChange = changes.find(c => c.after?.kind === 'providers');
+  const providers = providersChange?.after;
   const secrets = changes.find(c => c.after?.kind === 'secrets' || c.before?.kind === 'secrets');
   if (providers || secrets) {
     const local = getLlmProviderSet();
     const settings = providers?.kind === 'providers' ? providers.value : local;
     const keys = secrets ? (secrets.after?.kind === 'secrets' ? secrets.after.value : []) : local.providers;
-    if (secrets && keys.some(key => !settings.providers.some(p => key.id === p.id && key.baseUrl === p.baseUrl))) {
-      throw new Error('请先同步助手模型和服务商，再同步密钥');
-    }
     await setLlmProviderSet({
       ...settings,
       providers: settings.providers.map(p => ({
-        ...p, apiKey: keys.find(key => key.id === p.id && key.baseUrl === p.baseUrl)?.apiKey ?? '',
+        ...p,
+        apiKey: keys.find(key => key.id === p.id && key.baseUrl === p.baseUrl)?.apiKey ?? '',
       })),
     });
+    if (providers?.kind === 'providers') {
+      writeMetaMtime('providers', providers.value, providersChange?.updatedAt);
+    }
+    if (secrets?.after?.kind === 'secrets') {
+      writeMetaMtime('secrets', secrets.after.value, secrets.updatedAt);
+    }
   }
 }

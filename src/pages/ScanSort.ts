@@ -55,6 +55,15 @@ import { setPendingPrefill } from '../ai/pendingPrefill';
 import { setPendingMedicationBatch } from '../ai/pendingMedicationBatch';
 import { openMedOnboardWizard } from '../ui/MedOnboardWizard';
 import { openSortWizard, type SortWizardEntry, type SortWizardItem } from '../ui/SortWizard';
+import {
+  getInventoryDeductionMode,
+  getInventoryDeductionModeDescription,
+  getInventoryDeductionModeLabel,
+  INVENTORY_DEDUCTION_MODE_CHANGE_EVENT,
+  setInventoryDeductionMode,
+  type InventoryDeductionMode,
+} from '../features/inventoryDeductionMode';
+import { INVENTORY_DEDUCTION_MODE_OPTIONS } from '../ui/inventoryDeductionSheet';
 import { addLocalDays, isMedicationExpiredOn, projectScheduleDate, toLocalDate } from '../domain/medicationSchedule';
 import { rescheduleMedicationReminders } from '../features/reminderScheduler';
 import { applyExplicitDose, createMedicationDraft } from '../domain/medicationDraft';
@@ -198,8 +207,15 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     });
   };
 
+  let renderedDeductionMode: InventoryDeductionMode = getInventoryDeductionMode();
   renderPage({ root, title: '分药', activeTab: 'scan', topRight: topbarAiPill(), content });
   renderHome();
+  const handleDeductionModeChange = () => {
+    if (!disposed && !home.hidden && getInventoryDeductionMode() !== renderedDeductionMode) {
+      buildHome();
+    }
+  };
+  window.addEventListener(INVENTORY_DEDUCTION_MODE_CHANGE_EVENT, handleDeductionModeChange);
   const removeBackDismiss = registerBackDismiss(() => {
     if (home.hidden) renderHome();
     else return false;
@@ -264,6 +280,34 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
 
     actionCards.append(sortCard, scanCard);
     controls.append(actionCards);
+
+    // 2.5 扣库存时机选择（分药后扣库存 / 确认服药后扣库存）
+    const currentDeductionMode = getInventoryDeductionMode();
+    renderedDeductionMode = currentDeductionMode;
+    const deductionCard = el('div', {
+      class: 'scan-deduction-card',
+      'data-testid': 'scan-deduction-mode-card',
+    });
+    const deductionDesc = el('div', {
+      class: 'scan-deduction-desc',
+      text: getInventoryDeductionModeDescription(currentDeductionMode),
+    });
+    const deductionHeader = el('div', { class: 'scan-deduction-head' }, [
+      el('span', { class: 'scan-deduction-title', text: '扣库存时机' }),
+    ]);
+    const deductionControl = createSegmentedControl<InventoryDeductionMode>(
+      '扣库存时机',
+      INVENTORY_DEDUCTION_MODE_OPTIONS,
+      currentDeductionMode,
+      (next) => {
+        renderedDeductionMode = next;
+        setInventoryDeductionMode(next);
+        deductionDesc.textContent = getInventoryDeductionModeDescription(next);
+        toast(`已切换为「${getInventoryDeductionModeLabel(next)}」`);
+      },
+    );
+    deductionCard.append(deductionHeader, deductionControl, deductionDesc);
+    controls.append(deductionCard);
 
     // 3. 快捷操作
     const quickSection = el('div', { class: 'scan-quick-section' });
@@ -448,6 +492,11 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
         }));
       openSortWizard(items, {
         onComplete: async (summary) => {
+          if (getInventoryDeductionMode() === 'intake') {
+            toast('已完成分药，库存将在确认服药后扣减');
+            void refreshHome();
+            return;
+          }
           let deducted = 0;
           let skipped = 0;
           let failed = 0;
@@ -766,6 +815,7 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
+    window.removeEventListener(INVENTORY_DEDUCTION_MODE_CHANGE_EVENT, handleDeductionModeChange);
     removeBackDismiss();
     switchSequence += 1;
     operationSequence += 1;

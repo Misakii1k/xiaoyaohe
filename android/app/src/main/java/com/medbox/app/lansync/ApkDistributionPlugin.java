@@ -227,10 +227,12 @@ public final class ApkDistributionPlugin extends Plugin {
             return;
         }
         final String absolutePath = dest.getAbsolutePath();
+        final int threads = ResumableHttpDownloader.clampThreads(
+                call.getInt("threads", ResumableHttpDownloader.DEFAULT_THREAD_COUNT));
 
         ioExecutor.execute(() -> {
             try {
-                long bytes = doDownloadHttp(urlString, absolutePath);
+                long bytes = doDownloadHttp(urlString, absolutePath, threads);
                 JSObject result = new JSObject();
                 result.put("bytes", bytes);
                 result.put("destPath", absolutePath);
@@ -497,6 +499,8 @@ public final class ApkDistributionPlugin extends Plugin {
         String urlString = call.getString("url");
         String version = call.getString("version");
         String expectedSha256 = call.getString("sha256");
+        final int threads = ResumableHttpDownloader.clampThreads(
+                call.getInt("threads", ResumableHttpDownloader.DEFAULT_THREAD_COUNT));
 
         if (urlString == null || urlString.isEmpty()) {
             call.reject("url is required", "INVALID_URL");
@@ -517,8 +521,8 @@ public final class ApkDistributionPlugin extends Plugin {
                 // 使用按版本确定的缓存文件名，使秒级更新包在弱网中断后也可断点续传
                 tempZip = new File(cacheDir, "bundle-v" + version + ".zip");
 
-                // 1. 通过支持断点续传与自动重连的安全 HTTP 客户端下载至缓存 zip
-                long bytes = doDownloadHttp(urlString, tempZip.getAbsolutePath());
+                // 1. 通过默认多线程断点续传与自动重连的安全 HTTP 客户端下载至缓存 zip
+                long bytes = doDownloadHttp(urlString, tempZip.getAbsolutePath(), threads);
                 if (bytes <= 0) throw new IOException("Downloaded 0 bytes");
 
                 // 下载已完成并落盘，后续无论校验成功或失败都应清理临时包（损坏包不可复用）
@@ -929,7 +933,7 @@ public final class ApkDistributionPlugin extends Plugin {
                         long partRetentionMs = 24L * 60 * 60 * 1000;
                         for (File f : files) {
                             String name = f.getName().toLowerCase();
-                            if (name.endsWith(".part") || name.endsWith(".part.meta")) {
+                            if (name.endsWith(".part") || name.endsWith(".part.meta") || name.endsWith(".part.meta.tmp")) {
                                 if (now - f.lastModified() > partRetentionMs) {
                                     deleteRecursively(f);
                                 }
@@ -1173,20 +1177,23 @@ public final class ApkDistributionPlugin extends Plugin {
         }
     }
 
-    private long doDownloadHttp(String initialUrl, String destPath) throws IOException {
+    private long doDownloadHttp(String initialUrl, String destPath, int threads) throws IOException {
         File destFile = new File(destPath);
-        ResumableHttpDownloader downloader = new ResumableHttpDownloader();
-        return downloader.download(initialUrl, destFile, (received, total, percent, reconnecting, attempt, maxAttempts, resumedFrom) -> {
-            JSObject progress = new JSObject();
-            progress.put("received", received);
-            progress.put("total", total);
-            progress.put("percent", percent);
-            progress.put("reconnecting", reconnecting);
-            progress.put("attempt", attempt);
-            progress.put("maxAttempts", maxAttempts);
-            progress.put("resumedFrom", resumedFrom);
-            notifyListeners("downloadProgress", progress);
-        });
+        ResumableHttpDownloader downloader = new ResumableHttpDownloader(threads);
+        return downloader.downloadDetailed(initialUrl, destFile,
+                (received, total, percent, reconnecting, attempt, maxAttempts, resumedFrom, activeThreads, speedBytesPerSec) -> {
+                    JSObject progress = new JSObject();
+                    progress.put("received", received);
+                    progress.put("total", total);
+                    progress.put("percent", percent);
+                    progress.put("reconnecting", reconnecting);
+                    progress.put("attempt", attempt);
+                    progress.put("maxAttempts", maxAttempts);
+                    progress.put("resumedFrom", resumedFrom);
+                    progress.put("threads", activeThreads);
+                    progress.put("speedBytesPerSec", speedBytesPerSec);
+                    notifyListeners("downloadProgress", progress);
+                });
     }
 
     /**

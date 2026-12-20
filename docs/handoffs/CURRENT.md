@@ -1,9 +1,31 @@
 # Current Integration State
 
-Updated: 2026-12-15
-Integration branch: main (同步自 workspace/gpt)
-Product version: 1.4.0 (versionCode 108)
-Latest integration tag: v1.4.0
+Updated: 2026-12-17
+Integration branch: main (同步自 workspace/claude)
+Product version: 1.4.3 (versionCode 111)
+Latest integration tag: v1.4.3
+
+## Release v1.4.3 (versionCode 111, workspace/claude)
+
+- **扫码登录设备去重与单向授权自动登录**：远程 D1 `auth_sessions` 增量添加 `device_id`、`ip_hash`、`approver_id` 及联合索引 `auth_sessions_dedup`，Pages 代理 `functions/api/cloud/[[path]].ts` 透传可信客户端 IP；`/auth/devices` 过滤未认领临时授权，`/auth/claim` 与 `/auth/login` 按 `device_id` 与 `(ip_hash, device)`（保护 `approver_id`）两层去重；被授权方移除手动确认按钮并自动 1.5s 只读轮询认领，授权方确认后新设备自动登录。
+- **云端智能自动同步与大数据量优化**：重构 `src/cloud/{syncMerge,syncData,syncEngine,sync}.ts` 为字段级三路合并 + 最新时间戳自动收敛引擎，取消逐条手动冲突确认；新增 O(1) 未变更跳过解密、照片编码缓存、`@remote` 轻量基线物化、4 路并发上传、`/sync/pull` `skipRevs` 跳过回传、同步落库防回环及并发冲突自动重试自愈；远程 Worker `xiaoyaohe-cloud` 已部署（版本 `1d955840`）。
+- **更新下载默认 4 线程分片并发与断点续传**：升级 Android 原生 `ResumableHttpDownloader.java` 与 `ApkDistributionPlugin.java` 默认 4 线程 HTTP Range 分片并发 + 分片级断点续传 + 自动降级单线程；`functions/api/download.ts` 新增 120s 边缘资产元数据短缓存、强 `ETag` 与 `If-Range` 校验；完整包与轻量包进度条展示实时下载速率与并发线程数。
+- **发布说明**：`docs/releases/1.4.3.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,140,651` 字节（较 v1.4.2 的 `21,120,303` +20,348），SHA-256 `bd6bce18c733cad98682ef9943fef48c741521bb299eab71f511570e7a04072d`；Web Bundle `8,492,835` 字节（较 v1.4.2 的 `8,488,791` +4,044），SHA-256 `25c38e4c6790c245341b1b357ed86988d294847edb0652a70e113365f39043ac`；`updateScope=native`，`minNativeVersionCode=111`。
+
+## Release v1.4.2 (versionCode 110, workspace/claude)
+
+- **扣库存时机双模式（「分药后扣库存」/「确认服药后扣库存」）**：新增 `src/features/inventoryDeductionMode.ts`、`src/ui/inventoryDeductionSheet.ts` 并接入 `appSettings.ts` 白名单；「分药」页首屏、「库存 → 更多操作」与「我的 → 时段与提醒」均提供统一切换入口（自绘 `SegmentedControl` / `openBottomSheet`）；选择「确认服药后扣库存」时分药向导仅作核对不扣库存、确认服药后再扣减；`logsRepo.ts` 的 `recordPreDeduction` 补齐同日已确认服药时段的防重扣保护。
+- **云端注册发码容错与诊断增强**：`cloud/auth.ts` 接入 Cloudflare 原生 Email Sending 后补充失败日志、在配置 `RESEND_API_KEY` 时自动回退 Resend 通道，并对 Cloudflare Workers Free 套餐外部收件人受限（`recipient_plan_restricted` / `10208`）返回明确提示；已部署 `xiaoyaohe-cloud` Worker（版本 `02388f4a`）。
+- **发布说明**：`docs/releases/1.4.2.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,120,303` 字节（较 v1.4.1 的 `21,118,376` +1,927），SHA-256 `c97770afd0fbe5d2c6e4ff72ea7c4764f8d6f50e57085506f1d0806e2cf9c6af`；Web Bundle `8,488,791` 字节（较 v1.4.1 的 `8,486,919` +1,872），SHA-256 `5670a20db047a94ffc2e4604960aba49d051b054afca5db8f1dda837906a59df`；`updateScope=web`，`minNativeVersionCode=58`。
+
+## Release v1.4.1 (versionCode 109, workspace/claude)
+
+- **云端注册切换为邮箱 6 位验证码（Resend）并保留管理员在线开关**：`cloud/auth.sql` 新增 `auth_email_codes` 表与 `email_verify=1` / `invite_required=0` 默认策略；`cloud/auth.ts` 新增 `/auth/policy` 与 `/auth/send-code`（60 秒冷却、10 分钟有效期、5 次错码限流与 SHA-256 哈希存储，通过 Resend API 发信），注册默认走邮箱验证码免邀请码，兼容老用户名账号登录；管理员在「注册与验证管理」抽屉内可在线切换允许注册、邮箱验证与邀请码开关。远程 D1 已迁移且 Worker `xiaoyaohe-cloud` 已部署（版本 `3eed8021`），线上 `/api/cloud/auth/policy` 实测返回 200。
+- **「账号与云端同步」页面分层重构与家庭抽屉美化**：未登录态改为顶部品牌说明 + 本机原关联账号预填提醒 + `SegmentedControl` 登录/注册切换 + 两步注册保存恢复码 + 抽屉承载扫码登录/忘记密码；已登录态改为「账号与同步状态卡（状态胶囊、50 MB 空间进度条、立即同步、自动同步、冲突双卡对照）」+ 三组统一导航行（「同步与备份」「家庭与成员」「账号与安全」），同步内容分组勾选、加密备份、登录设备、改密换恢复码、管理员策略及创建/加入家庭全部收进底部抽屉；补齐「我的」首页「账号与云端同步」实时状态摘要并同步优化「今日 → 家庭」药箱切换抽屉。
+- **发布说明**：`docs/releases/1.4.1.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,118,376` 字节（较 v1.4.0 的 `21,107,309` +11,067），SHA-256 `03d45bbb7c79e0f2bb68a28502a0d7839dc9958129b7752203f30616f93521ba`；Web Bundle `8,486,919` 字节（较 v1.4.0 的 `8,475,973` +10,946），SHA-256 `229f7cd4fe420454c7bc921b0ab3e0da84ec2b3a1a60814f4d02e1c6811ae83b`；`updateScope=web`，`minNativeVersionCode=58`。
 
 ## Release v1.4.0 (versionCode 108, workspace/gpt)
 

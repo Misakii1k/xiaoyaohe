@@ -8,12 +8,68 @@ interface Account { id: string; username: string; admin: boolean; publicKey: str
 interface AuthResult extends Account { wrapped: string }
 export interface Session extends Account, Secrets { token: string }
 const storage = 'cloud-account-v1';
+const deviceIdKey = 'medbox.cloud.device-id.v1';
 const ownerKey = 'medbox.sync.owner';
 const ownerName = 'medbox.sync.ownerName';
 const ownerMismatch = '本机药箱已关联其他账号。请登录原账号，或使用另一台设备。';
 const encoder = new TextEncoder();
 const ecdh = { name: 'ECDH', namedCurve: 'P-256' };
-const device = () => Capacitor.isNativePlatform() ? 'Android 小药盒' : '浏览器';
+let fallbackDeviceId = '';
+
+export function getCloudDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(deviceIdKey)?.trim();
+    if (existing && /^[A-Za-z0-9._-]{8,80}$/.test(existing)) return existing;
+    const generated = crypto.randomUUID();
+    localStorage.setItem(deviceIdKey, generated);
+    return generated;
+  } catch {
+    if (!fallbackDeviceId) fallbackDeviceId = crypto.randomUUID();
+    return fallbackDeviceId;
+  }
+}
+
+function device(): string {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const custom = localStorage.getItem('medbox.lan-sync.device-name.v1')?.trim();
+      if (custom) return custom.replaceAll(':', ' ').slice(0, 50);
+    } catch {
+      /* ignore */
+    }
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const modelMatch = /Android [^;]+;\s*([^;)]+?)(?:\s+Build\/|\))/i.exec(ua);
+    const model = modelMatch?.[1]?.trim();
+    if (model && model.length >= 2 && model !== 'K' && model !== 'Mobile') {
+      return (`Android · ${model}`).replaceAll(':', ' ').slice(0, 50);
+    }
+    return 'Android 小药盒';
+  }
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const os = /Windows/i.test(ua)
+    ? 'Windows'
+    : /iPhone|iPad|iPod/i.test(ua)
+      ? 'iOS'
+      : /Android/i.test(ua)
+        ? 'Android'
+        : /Mac OS X|Macintosh/i.test(ua)
+          ? 'macOS'
+          : /Linux/i.test(ua)
+            ? 'Linux'
+            : '';
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /OPR\/|Opera/i.test(ua)
+      ? 'Opera'
+      : /Firefox\//i.test(ua)
+        ? 'Firefox'
+        : /Chrome\/|CriOS/i.test(ua)
+          ? 'Chrome'
+          : /Safari\//i.test(ua)
+            ? 'Safari'
+            : '浏览器';
+  return (os ? `${os} · ${browser}` : browser).replaceAll(':', ' ').slice(0, 50);
+}
 
 export async function getSession(): Promise<Session | null> {
   let raw;
@@ -121,26 +177,74 @@ function checkOwner(username: string, registering = false) {
 }
 
 export async function deleteAccount(session: Session, username: string, password: string) {
-  if (username !== session.username) throw new Error('请完整输入当前账号的用户名。');
-  const { proof } = await credentials(username, password);
-  await api('/auth/delete', { username, proof, confirm: true }, session.token);
+  const account = normalizeAccount(username);
+  if (account !== session.username) throw new Error('请完整输入当前账号的邮箱或用户名。');
+  const { proof } = await credentials(account, password);
+  await api('/auth/delete', { username: account, proof, confirm: true }, session.token);
   await clearSession();
 }
 
-export async function signIn(username: string, password: string, registration?: { recoveryCode: string; invite: string }) {
-  checkOwner(username, Boolean(registration));
-  const { proof, wrapping } = await credentials(username, password);
+export interface RegistrationPolicy {
+  registerEnabled: boolean;
+  emailVerify: boolean;
+  inviteRequired: boolean;
+}
+
+export function normalizeAccount(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.includes('@') ? trimmed.toLowerCase() : trimmed;
+}
+
+export async function getRegistrationPolicy(): Promise<RegistrationPolicy> {
+  try {
+    const result = await api<Partial<RegistrationPolicy>>('/auth/policy', {});
+    return {
+      registerEnabled: result.registerEnabled !== false,
+      emailVerify: result.emailVerify !== false,
+      inviteRequired: result.inviteRequired === true,
+    };
+  } catch {
+    return { registerEnabled: true, emailVerify: true, inviteRequired: false };
+  }
+}
+
+export async function sendEmailCode(email: string): Promise<{ ok: true; cooldown: number; expiresIn: number }> {
+  return api<{ ok: true; cooldown: number; expiresIn: number }>('/auth/send-code', {
+    email: email.trim().toLowerCase(),
+  });
+}
+
+export function getBoundOwnerName(): string | null {
+  try {
+    if (!localStorage.getItem(ownerKey)) return null;
+    return localStorage.getItem(ownerName) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function signIn(
+  username: string,
+  password: string,
+  registration?: { recoveryCode: string; emailCode?: string; invite?: string },
+) {
+  const account = normalizeAccount(username);
+  checkOwner(account, Boolean(registration));
+  const { proof, wrapping } = await credentials(account, password);
   const token = randomSecret();
-  const params = { username, proof, token, device: device() };
+  const params = { username: account, proof, token, device: device(), deviceId: getCloudDeviceId() };
   if (!registration) {
     await save(await api<AuthResult>('/auth/login', params), token, wrapping);
     return;
   }
   const pair = await crypto.subtle.generateKey(ecdh, true, ['deriveBits']);
   const secrets = { key: randomSecret(), privateKey: encode(await crypto.subtle.exportKey('pkcs8', pair.privateKey)) };
+  const invite = registration.invite?.trim();
+  const emailCode = registration.emailCode?.trim();
   const result = await api<AuthResult>('/auth/register', {
     ...params,
-    invite: registration.invite,
+    ...(invite ? { invite } : {}),
+    ...(emailCode ? { emailCode } : {}),
     publicKey: encode(await crypto.subtle.exportKey('raw', pair.publicKey)),
     wrapped: await wrap(wrapping, secrets),
     recovery: await hash('recover:' + registration.recoveryCode),
@@ -162,34 +266,94 @@ export async function rotateCredentials(session: Session, password: string, reco
 }
 
 export async function resetPassword(username: string, password: string, recoveryCode: string) {
-  checkOwner(username);
-  const { wrapping, proof } = await credentials(username, password);
+  const account = normalizeAccount(username);
+  checkOwner(account);
+  const { wrapping, proof } = await credentials(account, password);
   const recovery = await hash('recover:' + recoveryCode);
-  const box = await api<{ wrapped: string }>('/auth/recover', { username, recovery });
+  const box = await api<{ wrapped: string }>('/auth/recover', { username: account, recovery });
   const secrets = await unwrap(recoveryCode, box.wrapped);
-  await api('/auth/reset', { username, recovery, proof, wrapped: await wrap(wrapping, secrets) });
-  await signIn(username, password);
+  await api('/auth/reset', { username: account, recovery, proof, wrapped: await wrap(wrapping, secrets) });
+  await signIn(account, password);
+}
+
+export interface ParsedLoginQr {
+  issued: number;
+  digest: string;
+  secret: string;
+  deviceName: string;
+  deviceId: string;
+}
+
+export function parseLoginQr(qr: string): ParsedLoginQr {
+  const [prefix, issuedRaw, digest, secret, deviceNameRaw, deviceIdRaw = ''] = qr.split(':');
+  const issued = Number(issuedRaw);
+  const age = Date.now() - issued;
+  if (
+    prefix !== 'xyh-login'
+    || !Number.isFinite(age)
+    || age < -30000
+    || age > 120000
+    || !digest
+    || !/^[\w-]{43}$/.test(digest)
+    || !secret
+    || !/^[\w-]{43}$/.test(secret)
+  ) {
+    throw new Error('登录码无效或已过期，请重新生成登录码。');
+  }
+  const deviceName = (deviceNameRaw || '新设备').trim().slice(0, 50) || '新设备';
+  const deviceId = /^[A-Za-z0-9._-]{8,80}$/.test(deviceIdRaw.trim()) ? deviceIdRaw.trim() : '';
+  return { issued, digest, secret, deviceName, deviceId };
+}
+
+export interface LoginTicket {
+  qr: string;
+  expiresAt: number;
+  tryClaim: () => Promise<'claimed' | 'pending'>;
+  claim: () => Promise<void>;
 }
 
 // Only the digest of the new device's bearer is visible to the approving phone.
-export async function loginTicket() {
+export async function loginTicket(): Promise<LoginTicket> {
   const token = randomSecret();
   const secret = randomSecret();
-  const qr = ['xyh-login', Date.now(), await hash(token), secret, device()].join(':');
+  const issued = Date.now();
+  const deviceName = device();
+  const deviceId = getCloudDeviceId();
+  const qr = ['xyh-login', issued, await hash(token), secret, deviceName, deviceId].join(':');
+  let claimed = false;
+  const tryClaim = async (): Promise<'claimed' | 'pending'> => {
+    if (claimed) return 'claimed';
+    const account = await api<AuthResult | { pending: true }>(
+      '/auth/claim',
+      { device: deviceName, deviceId },
+      token,
+    );
+    if ('pending' in account) return 'pending';
+    claimed = true;
+    await save(account, token, secret);
+    return 'claimed';
+  };
   return {
     qr,
+    expiresAt: issued + 120_000,
+    tryClaim,
     async claim() {
-      const account = await api<AuthResult | { pending: true }>('/auth/claim', {}, token);
-      if ('pending' in account) throw new Error('请先在已登录手机上确认授权。');
-      await save(account, token, secret);
+      const result = await tryClaim();
+      if (result !== 'claimed') throw new Error('请先在已登录手机上确认授权。');
     },
   };
 }
 
 export async function approveDevice(session: Session, qr: string) {
-  const [prefix, issued, digest, secret, deviceName] = qr.split(':');
-  const age = Date.now() - Number(issued);
-  if (prefix !== 'xyh-login' || !Number.isFinite(age) || age < -30000 || age > 120000 ||
-      !digest || !secret || !/^[\w-]{43}$/.test(secret)) throw new Error('请重新生成登录码。');
-  await api('/auth/approve', { digest, device: deviceName, wrapped: await wrap(secret, session) }, session.token);
+  const { digest, secret, deviceName, deviceId } = parseLoginQr(qr);
+  await api(
+    '/auth/approve',
+    {
+      digest,
+      device: deviceName,
+      ...(deviceId ? { deviceId } : {}),
+      wrapped: await wrap(secret, session),
+    },
+    session.token,
+  );
 }

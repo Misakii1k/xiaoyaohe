@@ -738,3 +738,33 @@ body.camera-capture-active .tabbar {
     block-size: 40px;
   }
 }
+
+.scan-deduction-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.scan-deduction-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.scan-deduction-title {
+  font-size: var(--fs-subheadline);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.scan-deduction-desc {
+  font-size: var(--fs-footnote);
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}

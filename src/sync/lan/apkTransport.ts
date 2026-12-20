@@ -23,6 +23,9 @@ export const APK_DISTRIBUTION_PORT = 38473;
 /** 支持 Web 增量热更新的最低原生 APK versionCode（从提醒重复弹出根治与居底滑块起要求底座 >= 58）。 */
 export const DEFAULT_MIN_NATIVE_BUNDLE_VERSION_CODE = 58;
 
+/** 默认更新下载线程数（默认多线程分片并发加速，服务端不支持 Range 时自动回退单线程）。 */
+export const DEFAULT_DOWNLOAD_THREADS = 4;
+
 /**
  * 云端更新通道的部署源（定义见 app/cloudOrigin.ts，供更新通道、数药片与 AI 中转转发共用）。
  * 版本元数据 `version.json` 与私有仓库代理 `/api/releases`、`/api/download` 都在它下面。
@@ -85,6 +88,20 @@ export interface DownloadProgressInfo {
   attempt?: number;
   maxAttempts?: number;
   resumedFrom?: number;
+  threads?: number;
+  speedBytesPerSec?: number;
+}
+
+/** 格式化实时下载速率（如 2.4 MB/s、512 KB/s）；无有效速率返回空串。 */
+export function formatDownloadSpeed(bytesPerSec?: number): string {
+  if (typeof bytesPerSec !== 'number' || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '';
+  if (bytesPerSec >= 1024 * 1024) {
+    return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+  }
+  if (bytesPerSec >= 1024) {
+    return `${Math.round(bytesPerSec / 1024)} KB/s`;
+  }
+  return `${Math.round(bytesPerSec)} B/s`;
 }
 
 export interface AvailableUpdate {
@@ -169,7 +186,7 @@ interface ApkDistributionPlugin {
   startServer(options: { apkPath: string }): Promise<{ port: number; apkPath: string }>;
   stopServer(): Promise<void>;
   download(options: { host: string; port: number; destPath: string }): Promise<{ bytes: number; destPath: string }>;
-  downloadHttp?(options: { url: string; destPath: string }): Promise<{ bytes: number; destPath: string }>;
+  downloadHttp?(options: { url: string; destPath: string; threads?: number }): Promise<{ bytes: number; destPath: string }>;
   probePeer?(options: { host: string; port?: number; timeoutMs?: number }): Promise<{
     reachable: boolean;
     host: string;
@@ -194,7 +211,7 @@ interface ApkDistributionPlugin {
   }>;
   installApk(options: { apkPath: string; expectedVersionCode?: number }): Promise<void>;
   deleteApk(options: { apkPath: string }): Promise<{ deleted: boolean }>;
-  downloadAndUnpackBundle?(options: { url: string; version: string; sha256?: string }): Promise<{
+  downloadAndUnpackBundle?(options: { url: string; version: string; sha256?: string; threads?: number }): Promise<{
     success: boolean;
     version: string;
     basePath: string;
@@ -452,6 +469,8 @@ export async function downloadUpdate(
               attempt: typeof data.attempt === 'number' ? data.attempt : undefined,
               maxAttempts: typeof data.maxAttempts === 'number' ? data.maxAttempts : undefined,
               resumedFrom: typeof data.resumedFrom === 'number' ? data.resumedFrom : undefined,
+              threads: typeof data.threads === 'number' ? data.threads : undefined,
+              speedBytesPerSec: typeof data.speedBytesPerSec === 'number' ? data.speedBytesPerSec : undefined,
             });
           }
         },
@@ -473,7 +492,7 @@ export async function downloadUpdate(
       if (!target) {
         throw new Error('更新包下载地址不可信，已拒绝下载。请稍后重试或改用官方渠道。');
       }
-      const result = await plugin.downloadHttp({ url: target, destPath });
+      const result = await plugin.downloadHttp({ url: target, destPath, threads: DEFAULT_DOWNLOAD_THREADS });
       downloadedPath = result.destPath;
 
       // 便宜的完整性前置校验：元数据给了字节数就必须对上，再进昂贵的验签。
@@ -588,14 +607,20 @@ export async function downloadAndApplyWebBundle(
             attempt: typeof data.attempt === 'number' ? data.attempt : undefined,
             maxAttempts: typeof data.maxAttempts === 'number' ? data.maxAttempts : undefined,
             resumedFrom: typeof data.resumedFrom === 'number' ? data.resumedFrom : undefined,
+            threads: typeof data.threads === 'number' ? data.threads : undefined,
+            speedBytesPerSec: typeof data.speedBytesPerSec === 'number' ? data.speedBytesPerSec : undefined,
           };
+          const speedText = formatDownloadSpeed(info.speedBytesPerSec);
+          const threadText = info.threads && info.threads > 1 ? `${info.threads} 线程` : '';
+          const extras = [speedText, threadText].filter(Boolean).join(' · ');
+          const suffix = extras ? `（${extras}）` : '';
           if (info.reconnecting) {
             const attemptText = info.attempt && info.maxAttempts ? `（第 ${info.attempt}/${info.maxAttempts} 次）` : '';
             onProgress(`网络波动，正在断点重连${attemptText}...`, info);
           } else if (info.resumedFrom && info.resumedFrom > 0 && info.percent < 100) {
-            onProgress(`正在从断点续传 ${info.percent}%...`, info);
+            onProgress(`正在从断点续传 ${info.percent}%${suffix}...`, info);
           } else {
-            onProgress(`正在下载更新 ${info.percent}%...`, info);
+            onProgress(`正在下载更新 ${info.percent}%${suffix}...`, info);
           }
         },
       );
@@ -610,6 +635,7 @@ export async function downloadAndApplyWebBundle(
       url: target,
       version: update.version,
       sha256: update.bundleSha256.toLowerCase(),
+      threads: DEFAULT_DOWNLOAD_THREADS,
     });
   } finally {
     if (progressHandle) {

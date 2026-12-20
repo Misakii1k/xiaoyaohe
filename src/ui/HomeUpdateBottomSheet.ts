@@ -6,6 +6,7 @@ import {
   compareVersion,
   downloadAndApplyWebBundle,
   downloadUpdate,
+  formatDownloadSpeed,
   getAvailableUpdate,
   installApk,
   LOCAL_APP_VERSION,
@@ -192,9 +193,15 @@ export function openHomeUpdateBottomSheet(update: AvailableUpdate): BottomSheetH
         const sizeLabel = total > 0
           ? `${(received / (1024 * 1024)).toFixed(1)}MB / ${(total / (1024 * 1024)).toFixed(1)}MB`
           : '正在下载安装包...';
-        progressText.textContent = info?.resumedFrom && info.resumedFrom > 0
-          ? `断点续传 · ${sizeLabel}`
-          : sizeLabel;
+        const speedText = formatDownloadSpeed(info?.speedBytesPerSec);
+        const threadText = info?.threads && info.threads > 1 ? `${info.threads} 线程` : '';
+        const parts = [
+          info?.resumedFrom && info.resumedFrom > 0 ? '断点续传' : '',
+          sizeLabel,
+          speedText,
+          threadText,
+        ].filter(Boolean);
+        progressText.textContent = parts.join(' · ');
         triggerBtn.textContent = `下载中 ${percent}%`;
       });
       toast(`已下载 v${update.version}，正在调起安装器`, 3200);
