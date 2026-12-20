@@ -44,3 +44,32 @@ Updated: 2026-12-20
   - `.\gradlew.bat :app:assembleDebugAndroidTest`：PASS
   - `.\gradlew.bat :app:connectedDebugAndroidTest`（`MedboxDesignSystemUiTest`）：执行安装前 USB 设备 `a63f9d0f` 断开（`device not found`），待真机重连后随阶段 2 `MigrationTestHelper` 一并真机实测。
 - **下一步**：进入阶段 2（Room 数据层、导出 schema、`MigrationTestHelper`、Preferences DataStore、Keystore 凭据仓库与事务型领域仓库）。
+
+---
+
+## Phase 2：Room 数据层、偏好存储、Keystore 凭据库与领域仓库（DONE，待真机重连补跑仪器化迁移/事务测试）
+
+- **架构与 Schema 设计**：
+  - 全量覆盖旧 IndexedDB 主库 10 表 + 云同步增量状态 `cloud_sync_state` + 极旧库归档 `legacy_archive_kv` + 迁移审计 `migration_audits`（共 13 张 Room 表）。
+  - 高频查询字段（如 `deleted`、`updated_at`、`expiry_local_date`、`med_id`、`due_at`、`occurrence_id`、`source_rule_id`、`effective_date`、`timestamp`、`session_id`）建强类型索引列；嵌套子对象与未知历史字段保在受控 `*_json` / `extra_json` 列。
+  - 照片二进制落盘应用私有目录 `files/med_photos/`，Room `photos` 表仅保存索引、路径与 SHA-256，防止 SQLite CursorWindow 溢出与同步明文泄漏。
+  - 启用 KSP2 `room.schemaLocation` 导出真实 schema v1 (`1.json`) 与 v2 (`2.json`) 并检入 `android/app/schemas/`；`MedboxDatabase` 提供幂等 `MIGRATION_1_2`，严格禁止 `fallbackToDestructiveMigration()`（已加入单测守卫）。
+- **偏好与安全边界**：
+  - `NativePreferencesStore`（Preferences DataStore）仅保存非敏感设置；
+  - `NativeSecretStore` 使用 `AndroidKeyStore` 256-bit `AES/GCM/NoPadding`（AAD 绑定 key 名、SHA-256 哈希文件名、原子 rename 落盘至 `noBackupFilesDir`）隔离保存 AI 密钥、云账号令牌与局域网配对密钥。
+- **交付文件**：
+  - `android/app/build.gradle`
+  - `android/app/schemas/com.medbox.app.nativeapp.data.MedboxDatabase/{1,2}.json`
+  - `android/app/src/main/java/com/medbox/app/nativeapp/data/MedboxDatabase.kt`
+  - `android/app/src/main/java/com/medbox/app/nativeapp/data/entity/*.kt`（10 文件，13 实体）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/data/dao/*.kt`（10 DAO）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/data/preferences/NativePreferencesStore.kt`
+  - `android/app/src/main/java/com/medbox/app/nativeapp/data/security/NativeSecretStore.kt`
+  - `android/app/src/main/java/com/medbox/app/nativeapp/data/repository/{InventoryUnitRules,MedicationRepository,IntakeAndInventoryRepository,AssistantRepository,PhotoStorageRepository}.kt`
+  - `android/app/src/test/java/com/medbox/app/nativeapp/data/DataLayerUnitTest.kt`
+  - `android/app/src/androidTest/java/com/medbox/app/nativeapp/data/{MedboxDatabaseMigrationTest,MedboxRepositoriesInstrumentedTest}.kt`
+- **验证结果**：
+  - `.\gradlew.bat :app:kspDebugKotlin :app:assembleDebug :app:assembleDebugAndroidTest`：PASS（`1.json` & `2.json` 均成功导出，App 与 AndroidTest APK 均编过）
+  - `.\gradlew.bat :app:testDebugUnitTest --tests "com.medbox.app.nativeapp.*"`：PASS（10/10 全部通过：覆盖设计令牌 WCAG AA 对比度、单位兼容、过期边界、排程快照确定性、防重回滚队列、AES-GCM AAD 防篡改、导出 Schema 存在性与禁用 destructive fallback）
+  - `connectedDebugAndroidTest`（`MedboxDesignSystemUiTest`、`MedboxDatabaseMigrationTest`、`MedboxRepositoriesInstrumentedTest`）：因 USB 真机 `a63f9d0f` 离线待重连后立即补跑。
+- **下一步**：真机重连后先补跑阶段 1 & 阶段 2 全量 `connectedDebugAndroidTest`，验收全绿后立即进入阶段 3（v1.4.3 IndexedDB 一次性无损导入与覆盖升级真机实测）。

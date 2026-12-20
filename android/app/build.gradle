@@ -1,6 +1,8 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
+apply plugin: 'com.google.devtools.ksp'
 
 // Local release signing (keystore.properties is gitignored; generate with keytool if missing)
 def keystorePropertiesFile = rootProject.file('app/keystore.properties')
@@ -42,6 +44,9 @@ android {
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:*.apk'
         }
+    }
+    sourceSets {
+        androidTest.assets.srcDirs += files("$projectDir/schemas")
     }
     signingConfigs {
         release {
@@ -91,6 +96,13 @@ dependencies {
     implementation "androidx.lifecycle:lifecycle-runtime-compose:$lifecycleVersion"
     implementation "androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycleVersion"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion"
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:$serializationVersion"
+    // Room 持久层 + KSP2（导出 schema 至 android/app/schemas/，严禁 destructive fallback）
+    implementation "androidx.room:room-runtime:$roomVersion"
+    implementation "androidx.room:room-ktx:$roomVersion"
+    ksp "androidx.room:room-compiler:$roomVersion"
+    // Preferences DataStore（仅非敏感偏好；高敏密钥与令牌走 Android Keystore）
+    implementation "androidx.datastore:datastore-preferences:$datastoreVersion"
     implementation "io.github.kyant0:shapes:1.2.0"
     implementation "androidx.activity:activity-compose:$androidxActivityVersion"
     // 扫码解除强制提醒：CameraX 取景 + ZXing QR 解码（纯 Java，无内置识别模型，控体积；
@@ -109,7 +121,15 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     androidTestImplementation "androidx.compose.ui:ui-test-junit4:$androidxComposeVersion"
+    androidTestImplementation "androidx.room:room-testing:$roomVersion"
+    androidTestImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:$coroutinesVersion"
     implementation project(':capacitor-cordova-android-plugins')
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
+    arg("room.generateKotlin", "true")
 }
 
 apply from: 'capacitor.build.gradle'
