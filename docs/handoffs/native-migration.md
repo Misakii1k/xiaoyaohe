@@ -111,6 +111,6 @@ Updated: 2026-12-20
   - `android/app/src/test/java/com/medbox/app/nativeapp/domain/ScheduleAndInventoryParityTest.kt`
   - `android/app/src/androidTest/java/com/medbox/app/nativeapp/domain/AlarmAndIntakeFlowInstrumentedTest.kt`
 - **验证结果**：
-  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 Android JVM 单测（含全部既有 32 项 + 阶段 1–4 全部新增测试）**100% PASS**，`BUILD SUCCESSFUL`。
-  - 真机仪器化测试套件现共 15 项（阶段 1: 3 项、阶段 2: 6 项、阶段 3: 4 项、阶段 4: 2 项），全部编译打包通过，待真机 `PHK110` 再次解锁连线后一次性真机验收。
-- **下一步**：真机跑通阶段 1–4 全部 15 项仪器化测试后，进入阶段 5（原生主壳、自适应导航、今日页、药品库与 3 步编辑流程）。
+  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 Android JVM 单测（含全部既有 32 项 + 阶段 1–4 全部新增测试）**50/50 PASS**，`BUILD SUCCESSFUL`。
+  - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (15 tests)` in 8.976s**（`MedboxDesignSystemUiTest` 3/3、`MedboxDatabaseMigrationTest` 1/1、`MedboxRepositoriesInstrumentedTest` 5/5、`LegacyMigrationInstrumentedTest` 4/4 含真实 `https://localhost` WebView IndexedDB 150KB 分块迁移与两次幂等、`AlarmAndIntakeFlowInstrumentedTest` 2/2）。
+- **下一步**：进入阶段 5（原生主壳、自适应导航、今日页、药品库与 3 步编辑流程）。
