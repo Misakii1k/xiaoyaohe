@@ -17,6 +17,15 @@ test('renders assistant card variants, tool trace and code copy without overflow
   await expect(panel.locator('.ai-content-card.is-inventory')).toBeVisible();
   await expect(panel.locator('.ai-content-card.is-stats')).toBeVisible();
   await expect(panel.locator('.ai-content-card.is-search')).toBeVisible();
+  const sourceLinkTargets = await panel.locator('.ai-content-card.is-search > .ai-markdown a').evaluateAll((links) =>
+    links.map((link) => {
+      const rect = link.getBoundingClientRect();
+      const target = getComputedStyle(link, '::after');
+      return rect.height + Math.abs(parseFloat(target.insetBlockStart)) + Math.abs(parseFloat(target.insetBlockEnd));
+    }),
+  );
+  expect(sourceLinkTargets.length).toBeGreaterThan(0);
+  expect(sourceLinkTargets.every((height) => height >= 47.5)).toBe(true);
   await expect(panel.locator('.ai-bubble .ai-content-card')).toHaveCount(0);
 
   const layout = await page.evaluate(() => {

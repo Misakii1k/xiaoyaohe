@@ -368,3 +368,7 @@ Polish the new medication-history experience so the information hierarchy remain
 - Verification: custom reminder deletion target passed across all four Playwright projects. The paired-device sync layout and share target check passed across all four projects with one worker. AI card and primary route regression passed 20/20.
 - A run of the sync check with eight workers hit a 15-second initial settings heading timeout. The same test passed on a single phone project and then all four projects with one worker.
 - The first implementation slice is committed as `b2f78d6`. The current settings guard and doc alignment are the follow-up slice. No remote push, release, APK, or product version change.
+- Added an AI search-source link target assertion to `e2e/assistant-cards.spec.ts`; the full assistant card file passed 16/16 across four Playwright projects with one worker. Its pseudo-element expansion is included in the measured interactive height.
+- `npm test` and `npm run build` had passed immediately before this E2E-only addition. No app source changed in this follow-up. Two pre-existing design PNG deletions remain unstaged.
+- Remaining acceptance work is broader visual review of settings subpages, populated inventory states and history in both themes, plus physical Android verification. The current E2E suite verifies representative fixtures and does not replace device checks.
+- Latest commit at handoff: `059c4c0` before the pending E2E/documentation follow-up. Product remains `1.4.3` / versionCode `111`; no push, APK, or release.

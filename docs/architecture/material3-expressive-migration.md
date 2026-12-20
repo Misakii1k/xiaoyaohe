@@ -62,5 +62,6 @@ The production app remains the current Capacitor and TypeScript application unti
 - Latest verification after the inventory and legacy-style fixes: `npm test` passed (122 files / 864 tests), `npm run build` passed, the full viewport suite passed (64 tests), and the new inventory keyboard/preset target check passed in all four Playwright projects.
 - History and AI card audit found the status, surface, and calendar rules already aligned. The source-link target and skipped-state surface identified in that audit are included in the latest changes.
 - The custom reminder delete target check passed on all four Playwright projects. The LAN sharing target and sync layout check also passed on all four projects when run with a single worker.
+- AI assistant card regression passed 16/16 across phone-320, phone-390, tablet-landscape, and desktop. The search-source link target assertion is included and passed at the 48px baseline.
 - A source scan found no blur filters or active decorative gradients in migrated pages. The two gradients remaining in `primitives.css` draw the chevron on the legacy native-select fallback.
 - No Android package was produced and no remote push or release was performed. Product version remains `1.4.3` / versionCode `111`.
