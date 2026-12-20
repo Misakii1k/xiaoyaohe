@@ -9,9 +9,9 @@
   /* B 方案（清爽秩序）：冰白背景、石墨文字、青绿主色 */
   --color-bg: #f6f8f7;
   --color-bg-mesh: #f6f8f7;
-  --color-surface: rgba(255, 255, 255, 0.94);
+  --color-surface: var(--md-surface);
   --color-surface-solid: #ffffff;
-  --color-surface-glass: rgba(255, 255, 255, 0.88);
+  --color-surface-glass: var(--md-surface-container-low);
   --color-surface-muted: #edf1ef;
   --color-text: #202e2b;
   /* 次要文字：需同时压住白卡、冰白底与浅灰底（5.15 / 4.83 / 4.52） */
@@ -19,12 +19,12 @@
   --color-border: #e1e8e4;
   --color-border-glass: #e1e8e4;
 
-  --color-primary: #236a55;
+  --color-primary: var(--md-primary);
   --color-primary-pressed: #175940;
-  --color-primary-soft: #e3ede6;
-  --color-primary-gradient: linear-gradient(135deg, #236a55 0%, #175940 100%);
+  --color-primary-soft: var(--md-primary-container);
+  --color-primary-gradient: var(--md-primary);
   /* 主色填充面上的文字色：浅色主色足够深，用白字（6.43:1） */
-  --color-on-primary: #ffffff;
+  --color-on-primary: var(--md-on-primary);
   --color-hero-gradient: linear-gradient(135deg, #236a55 0%, #34785c 50%, #4a8c72 100%);
   --color-lilac: #236a55;
   --color-ink-purple: #202e2b;
@@ -34,6 +34,29 @@
   --color-danger: #c94a4a;
   --color-accent-coral: #d46859;
   --color-accent-mint: #2a8369;
+
+  /* Material 3 Expressive semantic roles. Legacy tokens remain aliases while pages migrate. */
+  --md-primary: #236a55;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #d7eee3;
+  --md-on-primary-container: #143b2d;
+  --md-secondary: #53645b;
+  --md-on-secondary: #ffffff;
+  --md-secondary-container: #d7e7dc;
+  --md-on-secondary-container: #17251d;
+  --md-surface: #ffffff;
+  --md-on-surface: #202e2b;
+  --md-surface-variant: #e7eee9;
+  --md-on-surface-variant: #46534c;
+  --md-surface-container-low: #f2f6f3;
+  --md-surface-container: #edf2ee;
+  --md-surface-container-high: #e7ede9;
+  --md-outline: #758279;
+  --md-outline-variant: #d3ddd6;
+  --md-error: #ba1a1a;
+  --md-on-error: #ffffff;
+  --md-error-container: #ffdad6;
+  --md-on-error-container: #410002;
 
   /* 助手 Markdown 渲染面：代码块 / inline code / 表格 / 引用 */
   --color-code-bg: #2a2c36;
@@ -86,6 +109,22 @@
   --fs-title2: 22px;
   --fs-title1: 28px;
   --fs-largeTitle: 32px;
+  --md-display-large-size: calc(44px * var(--care-scale));
+  --md-display-large-line: calc(52px * var(--care-scale));
+  --md-headline-medium-size: calc(28px * var(--care-scale));
+  --md-headline-medium-line: calc(36px * var(--care-scale));
+  --md-title-large-size: calc(22px * var(--care-scale));
+  --md-title-large-line: calc(28px * var(--care-scale));
+  --md-title-medium-size: calc(18px * var(--care-scale));
+  --md-title-medium-line: calc(24px * var(--care-scale));
+  --md-body-large-size: calc(16px * var(--care-scale));
+  --md-body-large-line: calc(24px * var(--care-scale));
+  --md-body-medium-size: calc(14px * var(--care-scale));
+  --md-body-medium-line: calc(20px * var(--care-scale));
+  --md-label-large-size: calc(14px * var(--care-scale));
+  --md-label-large-line: calc(20px * var(--care-scale));
+  --md-label-medium-size: calc(14px * var(--care-scale));
+  --md-label-medium-line: calc(20px * var(--care-scale));
 
   --space-1: 4px;
   --space-2: 8px;
@@ -100,7 +139,18 @@
   --radius-lg: 20px;
   --radius-xl: 26px;
   --radius-full: 999px;
-  --tap: 44px;
+  --shape-extra-small: 4px;
+  --shape-small: 8px;
+  --shape-medium: 12px;
+  --shape-large: 16px;
+  --shape-large-increased: 20px;
+  --shape-extra-large: 28px;
+  --shape-full: 999px;
+  --m3-elevation-0: none;
+  --m3-elevation-1: 0 1px 2px rgba(32, 46, 43, 0.08);
+  --m3-elevation-2: 0 1px 3px rgba(32, 46, 43, 0.12), 0 2px 6px rgba(32, 46, 43, 0.08);
+  --m3-elevation-3: 0 2px 6px rgba(32, 46, 43, 0.12), 0 4px 10px rgba(32, 46, 43, 0.08);
+  --tap: 48px;
   --shadow-sm: 0 1px 3px rgba(32, 46, 43, 0.04), 0 4px 12px rgba(32, 46, 43, 0.03);
   --shadow-md: 0 4px 16px rgba(35, 106, 85, 0.07), 0 2px 6px rgba(32, 46, 43, 0.04);
   --shadow-lg: 0 12px 32px rgba(35, 106, 85, 0.10), 0 4px 12px rgba(32, 46, 43, 0.06);
@@ -186,21 +236,21 @@
 :root[data-theme='dark'] {
   --color-bg: #17181d;
   --color-bg-mesh: #17181d;
-  --color-surface: rgba(30, 34, 32, 0.92);
-  --color-surface-solid: #1e2220;
-  --color-surface-glass: rgba(30, 34, 32, 0.82);
-  --color-surface-muted: rgba(40, 46, 44, 0.9);
+  --color-surface: var(--md-surface);
+  --color-surface-solid: var(--md-surface);
+  --color-surface-glass: var(--md-surface-container-low);
+  --color-surface-muted: var(--md-surface-container);
   --color-text: #edf2ef;
   --color-text-muted: #95a39e;
   --color-border: rgba(70, 84, 79, 0.75);
   --color-border-glass: rgba(255, 255, 255, 0.14);
 
-  --color-primary: #48a88c;
+  --color-primary: var(--md-primary);
   --color-primary-pressed: #368f74;
-  --color-primary-soft: #183329;
-  --color-primary-gradient: linear-gradient(135deg, #48a88c 0%, #368f74 100%);
+  --color-primary-soft: var(--md-primary-container);
+  --color-primary-gradient: var(--md-primary);
   /* 主色填充面上的文字色：暗色主色偏亮，白字仅 2.89:1，改用深墨绿（6.17:1） */
-  --color-on-primary: #0d1a16;
+  --color-on-primary: var(--md-on-primary);
   --color-hero-gradient: linear-gradient(135deg, #48a88c 0%, #57b594 50%, #74d6a2 100%);
   --color-lilac: #48a88c;
   --color-ink-purple: #c2d8cf;
@@ -210,6 +260,28 @@
   --color-danger: #e26363;
   --color-accent-coral: #e27d6f;
   --color-accent-mint: #48a88c;
+
+  --md-primary: #48a88c;
+  --md-on-primary: #0d1a16;
+  --md-primary-container: #214b3b;
+  --md-on-primary-container: #d7eee3;
+  --md-secondary: #b9ccbf;
+  --md-on-secondary: #25352c;
+  --md-secondary-container: #3a4d42;
+  --md-on-secondary-container: #d7e7dc;
+  --md-surface: #1e2220;
+  --md-on-surface: #edf2ef;
+  --md-surface-variant: #333a35;
+  --md-on-surface-variant: #c0cbc3;
+  --md-surface-container-low: #222724;
+  --md-surface-container: #282e2a;
+  --md-surface-container-high: #303732;
+  --md-outline: #89968d;
+  --md-outline-variant: #414a44;
+  --md-error: #ffb4ab;
+  --md-on-error: #690005;
+  --md-error-container: #93000a;
+  --md-on-error-container: #ffdad6;
 
   /* 助手 Markdown 渲染面：深色模式下代码块维持深色，调亮边框与底色对比 */
   --color-code-bg: #1e2027;

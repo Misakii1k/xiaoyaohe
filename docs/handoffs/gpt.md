@@ -2,9 +2,19 @@
 
 Tool: GPT/Codex
 Branch: `workspace/gpt`
-Updated: 2026-12-15
-Status: v1.4.0（108）已上线。main、workspace/gpt 和 v1.4.0 远端均指向 5141547。
-Latest implementation commit: 9a24153
+Updated: 2026-12-20
+Status: v1.4.3（111）基线已同步；Material 3 Expressive 第一阶段完成共享令牌与今日页视觉迁移，现有业务入口保留。
+Latest implementation commit: pending
+
+## Material 3 Expressive 第一阶段 2026-12-20
+
+- `design/design.md` 更新为 2.0.0，确定青绿品牌色、Material 语义角色、实色表面、48px 触控热区，以及先迁真实页面再切原生入口的流程。
+- `src/ui/styles/tokens.css` 新增浅色与深色语义色、形状刻度、字阶和阴影等级，并将全局触控热区调整为 48px。
+- `src/ui/styles/primitives.css` 让共享卡片、按钮、分段控件、输入框和底部抽屉使用 Material 语义令牌。`src/ui/styles/pages/today.css` 迁移日期选择、进度卡、时段筛选、药品行、空状态和打卡主按钮。
+- `docs/architecture/material3-expressive-migration.md` 记录分阶段方案、验收点和原生迁移风险。另一个本地 `feature/android-native-m3e` 工作树的 Compose 演示壳层仍有示例数据和占位页，不能切换生产入口。旧 IndexedDB 到 Room 的迁移协议尚未实现。
+- 验证：`npm run build` 通过，包含 TypeScript 检查与 Web 生产构建。浏览器中核对今日页浅色和深色显示，并将主题偏好恢复为“跟随系统”。未运行单测或 Android 真机验证。
+- 本轮未递增产品版本，也未生成或发布 APK。根 `medbox` 工作树已有的两项设计图片删除状态仍未纳入本分支。
+- 后续先迁移今日页真实服药数据闭环，再扩展药品、库存、分药、历史、设置和 AI 助手，最后评估 Compose 入口替换。
 
 ## Release v1.4.0 (versionCode 108)
 
