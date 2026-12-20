@@ -15,6 +15,9 @@ buildscript {
         classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.10'
         // Compose 编译插件的实现构件（apply plugin 'org.jetbrains.kotlin.plugin.compose' 由它提供）
         classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.3.10'
+        // 原生序列化与 KSP2 编译插件（版本矩阵锁定 Kotlin 2.3.10 + KSP 2.3.6）
+        classpath 'org.jetbrains.kotlin:kotlin-serialization:2.3.10'
+        classpath 'com.google.devtools.ksp:symbol-processing-gradle-plugin:2.3.6'
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
