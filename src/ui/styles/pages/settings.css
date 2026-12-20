@@ -194,7 +194,7 @@
 
 .settings-page .btn::before { display: none; }
 .settings-page .btn.tonal { border-color: transparent; background: var(--color-primary-soft); color: var(--color-primary); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.settings-page .btn.text { min-inline-size: 44px; padding-inline: var(--space-2); border-color: transparent; background: transparent; color: var(--color-primary); }
+.settings-page .btn.text { min-inline-size: var(--tap); padding-inline: var(--space-2); border-color: transparent; background: transparent; color: var(--color-primary); }
 .settings-page .btn:active:not([disabled]) { transform: translateY(1px); box-shadow: none; }
 
 .settings-section,

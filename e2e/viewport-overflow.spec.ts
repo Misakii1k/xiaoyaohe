@@ -317,10 +317,14 @@ test.describe('设置分层页防截断与防重叠回归', () => {
 
       // 每台已配对设备：IP 地址与共用库存按钮不能相交重叠
       const overlaps: string[] = [];
+      const undersizedShares: string[] = [];
       for (const row of Array.from(document.querySelectorAll<HTMLElement>('.lan-sync-peer-row'))) {
         const addr = row.querySelector<HTMLElement>('.lan-sync-peer-addr')?.getBoundingClientRect();
         const pill = row.querySelector<HTMLElement>('.lan-sync-share-pill')?.getBoundingClientRect();
         if (addr && pill) {
+          if (pill.width < 47.5 || pill.height < 47.5) {
+            undersizedShares.push(`${pill.width.toFixed(1)}x${pill.height.toFixed(1)}`);
+          }
           const hitX = addr.right > pill.left - 2 && addr.left < pill.right;
           const hitY = addr.bottom > pill.top && addr.top < pill.bottom;
           if (hitX && hitY) overlaps.push(`addr.right=${addr.right} pill.left=${pill.left}`);
@@ -335,6 +339,7 @@ test.describe('设置分层页防截断与防重叠回归', () => {
       return {
         truncatedTitles,
         overlaps,
+        undersizedShares,
         descToBtnGap,
         docScroll: document.documentElement.scrollWidth,
         docClient: document.documentElement.clientWidth,
@@ -343,6 +348,7 @@ test.describe('设置分层页防截断与防重叠回归', () => {
 
     expect(syncCheck.truncatedTitles).toEqual([]);
     expect(syncCheck.overlaps).toEqual([]);
+    expect(syncCheck.undersizedShares).toEqual([]);
     expect(syncCheck.descToBtnGap).toBeGreaterThanOrEqual(8);
     expect(syncCheck.docScroll).toBeLessThanOrEqual(syncCheck.docClient);
   });

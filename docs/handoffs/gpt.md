@@ -360,3 +360,11 @@ Polish the new medication-history experience so the information hierarchy remain
 - Static scan found no blur filters or active decorative gradients in the migrated styles. The remaining gradients are the tiny chevron shape in the native-select fallback.
 - Broader visual acceptance remains open for settings subpages, populated inventory states, assistant search rendering, and physical Android behavior. No APK or release was made. Product version remains `1.4.3` / versionCode `111`.
 - The two pre-existing design PNG deletions remain unstaged.
+
+### Settings and assistant target follow-up 2026-12-20
+
+- Matched the design spec's AI check-in class to the implementation and clarified that expressive hero emphasis uses solid semantic fills.
+- Raised settings text controls to the shared 48px inline minimum. Added a custom reminder delete target check and a paired-device LAN share target assertion.
+- Verification: custom reminder deletion target passed across all four Playwright projects. The paired-device sync layout and share target check passed across all four projects with one worker. AI card and primary route regression passed 20/20.
+- A run of the sync check with eight workers hit a 15-second initial settings heading timeout. The same test passed on a single phone project and then all four projects with one worker.
+- The first implementation slice is committed as `b2f78d6`. The current settings guard and doc alignment are the follow-up slice. No remote push, release, APK, or product version change.

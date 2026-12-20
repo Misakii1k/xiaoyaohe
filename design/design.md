@@ -104,11 +104,9 @@ graph LR
 
 #### 品牌主色 (Brand & Accents)
 - **Primary / 品牌主色**：
-  - 浅色：`--color-primary: #236a55` (清爽青绿，沉稳高对比) | 渐变：`--color-primary-gradient: linear-gradient(135deg, #236a55 0%, #175940 100%)` | 按下态：`--color-primary-pressed: #175940`
-  - 深色：`--color-primary: #48a88c` (柔和草青) | 渐变：`linear-gradient(135deg, #48a88c 0%, #368f74 100%)` | 按下态：`--color-primary-pressed: #368f74`
-- **Hero / 层次渐变**：
-  - 浅色：`--color-hero-gradient: linear-gradient(135deg, #236a55 0%, #34785c 50%, #4a8c72 100%)`
-  - 深色：`linear-gradient(135deg, #48a88c 0%, #57b594 50%, #74d6a2 100%)`
+  - 浅色使用 `--color-primary: #236a55` 和 `--color-primary-pressed: #175940`，保持清爽青绿与高对比。
+  - 深色使用 `--color-primary: #48a88c` 和 `--color-primary-pressed: #368f74`，适配深色背景。
+- **Hero / 重点表面**：根据文字对比度使用 `primary` 或 `primaryContainer` 纯色填充。层级由字号、形状、留白和表面明度建立，不使用装饰渐变。
 - **Soft / 强调浅底**：
   - 浅色：`--color-primary-soft: #e3ede6` | 深色：`--color-primary-soft: #183329`
 - **On-Primary / 主色上文本**：

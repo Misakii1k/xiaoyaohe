@@ -23,6 +23,7 @@ The production app remains the current Capacitor and TypeScript application unti
 - The inventory overview action is now a keyboard-operable shared button. Restock preset buttons keep 48px targets. Scanner secondary actions and compatibility button/card states use solid semantic surfaces.
 - Removed remaining active decorative gradients from legacy status buttons and the inventory sticky action edge. Profile card base rules now use the same solid surface as their final override.
 - AI source links now extend to the shared 48px target, skipped statistics use an opaque surface token, and the design contract matches the implemented medication action class. Profile rename also uses the shared target size.
+- The design spec now describes solid primary emphasis surfaces. Settings text actions and reminder period delete buttons use the shared 48px size, with an E2E guard for custom-period deletion and paired-device sharing.
 - Assistant search source callouts use compact solid pills, and the progress ring keeps the shared readable label size in its full state.
 - Existing route, database, reminder, sync, media, AI, and update behavior stays on its current implementation.
 
@@ -60,5 +61,6 @@ The production app remains the current Capacitor and TypeScript application unti
 - The expanded cross-route, light/dark 48px hit-area audit passes at 320px. It covers Today, medications, scan, inventory, history, settings, appearance, reminders, AI, and sync.
 - Latest verification after the inventory and legacy-style fixes: `npm test` passed (122 files / 864 tests), `npm run build` passed, the full viewport suite passed (64 tests), and the new inventory keyboard/preset target check passed in all four Playwright projects.
 - History and AI card audit found the status, surface, and calendar rules already aligned. The source-link target and skipped-state surface identified in that audit are included in the latest changes.
+- The custom reminder delete target check passed on all four Playwright projects. The LAN sharing target and sync layout check also passed on all four projects when run with a single worker.
 - A source scan found no blur filters or active decorative gradients in migrated pages. The two gradients remaining in `primitives.css` draw the chevron on the legacy native-select fallback.
 - No Android package was produced and no remote push or release was performed. Product version remains `1.4.3` / versionCode `111`.
