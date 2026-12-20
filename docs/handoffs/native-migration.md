@@ -251,3 +251,27 @@ Updated: 2026-12-20
   - 动效强度需真机目视确认（当前主标签为 1/3 屏宽同向滑动 + 淡入淡出，二级页为整屏右滑 + 1/4 视差）。
   - Debug 包与设备上现有 Release 包签名不同，无法直接覆盖安装；真机验收需另出 Release 包。
   - 版本号未动、未推送远端、未创建 GitHub Release、未向用户桌面复制任何构建产物。
+---
+
+## Phase 12：动效改为 Material 3 expressive 那套（DONE，未推送）
+
+- **范围**：页面转场、卡片到详情页的容器变形、预测式返回、控件动效。只动表现层，不动数据层与领域逻辑。
+- **一个必须记住的事实**：material3 1.4.0 里 `MotionScheme` 和 `MaterialExpressiveTheme` 都是 internal，App 代码拿不到库里的动效规范。所以 `ui/theme/Motion.kt` 按库 expressive 令牌的同一组弹簧参数落地（数值从库字节码读出：空间 默认 0.8/380、快 0.6/800、慢 0.8/200；效果 默认 1.0/1600、快 1.0/3800）。库自带控件仍用库自己的动效。
+- **交付文件**：
+  - `ui/theme/Motion.kt`（重写）：去掉固定时长与缓动曲线，改为弹簧；`medboxSpatial` / `medboxSpatialSlow` / `medboxEffects` / `medboxEffectsFast`；转场 `medboxSharedAxisXEnter/Exit`（主标签，30dp 同向位移 + 交叉淡入）、`medboxFadeThroughEnter/Exit`（其余页面，92% 缩放淡入）、`medboxContainerEnter/Exit`（容器变形页只做交叉淡入）；页内状态、列表位移同样换成弹簧。系统关闭动画时仍然全部 `snap()`。
+  - `MedboxApp.kt`：`NavHost` 包进 `SharedTransitionLayout`，按路由选择转场；返回手势由 NavHost 自带的预测式返回驱动。
+  - `ui/navigation/MedboxSharedTransition.kt`（新建）：`medboxShared(key)`，两端用同一个 key 即可做容器变形。
+  - `ui/medications/MedicationsScreen.kt` / `MedEditScreen.kt`：药品卡片与编辑页根容器配对（`med_<id>`）。
+  - `ui/settings/SettingsScreen.kt`：设置行与子页根容器配对。
+  - `ui/components/MedboxSegmentedControl.kt`：换成库自带 `SingleChoiceSegmentedButtonRow` + `SegmentedButton`（跑道形、选中带对勾、形状变形），保留 `itemTagPrefix` 测试标签。
+  - `ui/components/MedboxButtons.kt`、`MedboxChips.kt` 等：去掉自定义按压缩放和按钮圆角变化，只留库自带涟漪。
+  - `androidTest/.../MedboxDesignSystemUiTest.kt`：分段按钮角色断言由 `Role.Tab` 改为库自带的 `Role.RadioButton`。
+- **验证结果**：
+  - `:app:compileDebugKotlin` PASS；`:app:testDebugUnitTest` PASS；`:app:assembleRelease` PASS（`21,149,354` 字节）。
+  - 真机 `a63f9d0f`（PHK110，Android 16）覆盖安装成功，启动无崩溃；logcat 无应用异常。
+  - 把系统动画放慢 6 倍后连拍确认：设置行 → 子页容器变形（前进、返回都正常）；左缘滑动返回时容器跟随手势收缩（预测式返回生效）；主标签切换为 30dp 同向位移 + 交叉淡入；分段控件为库原生外观。
+  - 药品卡片 → 编辑页的容器变形**未在真机上验证**：当时药箱为空，没有卡片可点。它与设置行用的是同一套机制。
+  - 仪器化测试本轮未跑（Debug 包与设备上的正式包签名不同，覆盖安装会丢数据）。
+- **未做 / 待用户拍板**：
+  - 静态外观没有向参考图靠拢（卡片 1px 描边、顶栏样式、列表行版式都没动），因为这与项目现有规则冲突，需要用户同意。
+  - 版本号未动、未推送远端、未向用户桌面复制任何构建产物。

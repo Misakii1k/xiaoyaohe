@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Image
@@ -108,12 +109,12 @@ import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxTimePickerSheet
 import com.medbox.app.nativeapp.ui.navigation.SecondaryRoutes
+import com.medbox.app.nativeapp.ui.navigation.medboxShared
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
-import com.medbox.app.nativeapp.ui.theme.medboxPressScale
 import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -221,7 +222,6 @@ fun SettingsHomeScreen(
                 interactionSource = interactionSource,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .medboxPressScale(interactionSource, pressedScale = 0.98f)
                     .testTag("settings_profile_card")
             ) {
                 Row(
@@ -1539,6 +1539,10 @@ fun SettingsAboutSubpage(
 
 // ─── Shared Settings Primitives ─────────────────────────────────────────────────
 
+/** The settings row that opens a subpage, matched by test tag, so the row can morph into the page. */
+private fun settingsSharedKey(subpageTag: String): String =
+    if (subpageTag == "subpage_lan") "settings_row_sync" else "settings_row_${subpageTag.removePrefix("subpage_")}"
+
 @Composable
 private fun SettingsSubpageScaffold(
     title: String,
@@ -1549,6 +1553,8 @@ private fun SettingsSubpageScaffold(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .medboxShared(settingsSharedKey(testTag))
+            .background(MaterialTheme.colorScheme.background)
             .testTag(testTag)
     ) {
         Surface(
@@ -1634,7 +1640,7 @@ private fun SettingsRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = MedboxThemeTokens.minTouchTarget)
-            .medboxPressScale(interactionSource, pressedScale = 0.98f)
+            .medboxShared(testTag)
             .testTag(testTag)
     ) {
         Row(

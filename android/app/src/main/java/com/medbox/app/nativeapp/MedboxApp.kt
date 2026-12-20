@@ -1,8 +1,11 @@
 package com.medbox.app.nativeapp
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -91,6 +96,8 @@ import com.medbox.app.nativeapp.ui.medications.MedEditViewModel
 import com.medbox.app.nativeapp.ui.medications.MedicationsScreen
 import com.medbox.app.nativeapp.ui.medications.MedicationsViewModel
 import com.medbox.app.nativeapp.ui.migration.MigrationStatusScreen
+import com.medbox.app.nativeapp.ui.navigation.LocalMedboxSharedTransition
+import com.medbox.app.nativeapp.ui.navigation.MedboxSharedTransition
 import com.medbox.app.nativeapp.ui.navigation.PrimaryDestination
 import com.medbox.app.nativeapp.ui.navigation.SecondaryRoutes
 import com.medbox.app.nativeapp.ui.settings.SettingsAboutSubpage
@@ -110,12 +117,13 @@ import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
-import com.medbox.app.nativeapp.ui.theme.medboxAxisEnter
-import com.medbox.app.nativeapp.ui.theme.medboxAxisExit
-import com.medbox.app.nativeapp.ui.theme.medboxPopEnter
-import com.medbox.app.nativeapp.ui.theme.medboxPopExit
-import com.medbox.app.nativeapp.ui.theme.medboxPushEnter
-import com.medbox.app.nativeapp.ui.theme.medboxPushExit
+import com.medbox.app.nativeapp.ui.theme.MedboxMotion
+import com.medbox.app.nativeapp.ui.theme.medboxContainerEnter
+import com.medbox.app.nativeapp.ui.theme.medboxContainerExit
+import com.medbox.app.nativeapp.ui.theme.medboxFadeThroughEnter
+import com.medbox.app.nativeapp.ui.theme.medboxFadeThroughExit
+import com.medbox.app.nativeapp.ui.theme.medboxSharedAxisXEnter
+import com.medbox.app.nativeapp.ui.theme.medboxSharedAxisXExit
 import com.medbox.app.nativeapp.ui.today.TodayScreen
 import com.medbox.app.nativeapp.ui.today.TodayViewModel
 import kotlinx.coroutines.launch
@@ -269,249 +277,317 @@ private fun MedboxNavHost(
 ) {
     val reducedMotion = MedboxThemeTokens.reducedMotion
     val primaryOrder = remember { PrimaryDestination.entries.map { it.route } }
-
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier,
-        // Primary tabs travel sideways in bar order; every other push slides in from the right.
-        enterTransition = {
-            val from = primaryOrder.indexOf(initialState.destination.route)
-            val to = primaryOrder.indexOf(targetState.destination.route)
-            when {
-                reducedMotion -> EnterTransition.None
-                from >= 0 && to >= 0 -> medboxAxisEnter(forward = to > from)
-                else -> medboxPushEnter()
-            }
-        },
-        exitTransition = {
-            val from = primaryOrder.indexOf(initialState.destination.route)
-            val to = primaryOrder.indexOf(targetState.destination.route)
-            when {
-                reducedMotion -> ExitTransition.None
-                from >= 0 && to >= 0 -> medboxAxisExit(forward = to > from)
-                else -> medboxPushExit()
-            }
-        },
-        popEnterTransition = { if (reducedMotion) EnterTransition.None else medboxPopEnter() },
-        popExitTransition = { if (reducedMotion) ExitTransition.None else medboxPopExit() }
-    ) {
-        composable(PrimaryDestination.Today.route) {
-            val todayVm: TodayViewModel = viewModel(factory = TodayViewModel.factory(container))
-            TodayScreen(
-                viewModel = todayVm,
-                snackbarHostState = snackbarHostState,
-                onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
-                onOpenHistory = { navController.navigate(SecondaryRoutes.HISTORY) },
-                onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
-            )
-        }
-
-        composable(PrimaryDestination.Medications.route) {
-            val medsVm: MedicationsViewModel = viewModel(factory = MedicationsViewModel.factory(container))
-            MedicationsScreen(
-                viewModel = medsVm,
-                snackbarHostState = snackbarHostState,
-                onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
-                onEditMedication = { medId -> navController.navigate(SecondaryRoutes.medEdit(medId)) },
-                onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
-            )
-        }
-
-        composable(PrimaryDestination.Sorting.route) {
-            val sortingVm: SortingViewModel = viewModel(factory = SortingViewModel.factory(container))
-            SortingScreen(
-                viewModel = sortingVm,
-                snackbarHostState = snackbarHostState,
-                onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
-                onEditMedication = { medId -> navController.navigate(SecondaryRoutes.medEdit(medId)) },
-                onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
-            )
-        }
-
-        composable(PrimaryDestination.Inventory.route) {
-            val inventoryVm: InventoryViewModel = viewModel(factory = InventoryViewModel.factory(container))
-            InventoryScreen(
-                viewModel = inventoryVm,
-                snackbarHostState = snackbarHostState,
-                onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
-                onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
-            )
-        }
-
-        composable(PrimaryDestination.Settings.route) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(
-                    container = container,
-                    securityService = container.securityAndStorageService,
-                    isBatteryWhitelisted = container::isIgnoringBatteryOptimizations
-                )
-            )
-            SettingsHomeScreen(
-                viewModel = settingsVm,
-                snackbarHostState = snackbarHostState,
-                onNavigateRoute = { route -> navController.navigate(route) }
-            )
-        }
-
-        composable(SecondaryRoutes.SETTINGS_REMINDERS) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsRemindersSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
-        }
-
-        composable(SecondaryRoutes.SETTINGS_APPEARANCE) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsAppearanceSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
-        }
-
-        composable(SecondaryRoutes.SETTINGS_KEEP_ALIVE) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsKeepAliveSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
-        }
-
-        composable(SecondaryRoutes.SETTINGS_AI) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsAiSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
-        }
-
-        composable(SecondaryRoutes.SETTINGS_STORAGE) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsStorageSubpage(
-                viewModel = settingsVm,
-                snackbarHostState = snackbarHostState,
-                onOpenMigration = { navController.navigate(SecondaryRoutes.MIGRATION) },
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(SecondaryRoutes.SETTINGS_SYNC) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsLanSubpage(
-                viewModel = settingsVm,
-                snackbarHostState = snackbarHostState,
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(SecondaryRoutes.SETTINGS_CLOUD) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsCloudSubpage(
-                viewModel = settingsVm,
-                snackbarHostState = snackbarHostState,
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(SecondaryRoutes.SETTINGS_UPDATE) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsUpdateSubpage(
-                viewModel = settingsVm,
-                snackbarHostState = snackbarHostState,
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(SecondaryRoutes.SETTINGS_ABOUT) {
-            val settingsVm: SettingsViewModel = viewModel(
-                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
-            )
-            SettingsAboutSubpage(
-                viewModel = settingsVm,
-                snackbarHostState = snackbarHostState,
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(SecondaryRoutes.MED_CREATE) {
-            val editVm: MedEditViewModel = viewModel(factory = MedEditViewModel.factory(container, null))
-            MedEditScreen(
-                viewModel = editVm,
-                onBack = { navController.popBackStack() },
-                onSaved = { _, _, name ->
-                    navController.popBackStack()
-                    onShowSavedMessage("已添加 $name")
-                },
-                onDeleted = { medId, name ->
-                    navController.popBackStack()
-                    onShowUndoDelete(medId, name)
-                }
-            )
-        }
-
-        composable(
-            route = SecondaryRoutes.MED_EDIT_PATTERN,
-            arguments = listOf(navArgument("medId") { type = NavType.StringType })
-        ) { entry ->
-            val medId = entry.arguments?.getString("medId")
-            val editVm: MedEditViewModel = viewModel(
-                key = "med_edit_$medId",
-                factory = MedEditViewModel.factory(container, medId)
-            )
-            MedEditScreen(
-                viewModel = editVm,
-                onBack = { navController.popBackStack() },
-                onSaved = { _, _, name ->
-                    navController.popBackStack()
-                    onShowSavedMessage("已保存 $name")
-                },
-                onDeleted = { deletedId, name ->
-                    navController.popBackStack()
-                    onShowUndoDelete(deletedId, name)
-                }
-            )
-        }
-
-        composable(SecondaryRoutes.HISTORY) {
-            val historyVm: HistoryViewModel = viewModel(factory = HistoryViewModel.factory(container))
-            HistoryScreen(
-                viewModel = historyVm,
-                snackbarHostState = snackbarHostState,
-                onBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(SecondaryRoutes.ASSISTANT) {
-            val assistantVm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container))
-            AssistantScreen(
-                viewModel = assistantVm,
-                snackbarHostState = snackbarHostState,
-                onBack = { navController.popBackStack() },
-                onOpenAiSettings = { navController.navigate(SecondaryRoutes.SETTINGS_AI) },
-                onNavigateRoute = { route -> navController.navigate(route) }
-            )
-        }
-
-        composable(SecondaryRoutes.MIGRATION) {
-            val scope = rememberCoroutineScope()
-            val migrator = remember(container) { container.createLegacyMigrator() }
-            val migrationState by migrator.state.collectAsStateWithLifecycle()
-            MigrationStatusScreen(
-                state = migrationState,
-                onStartOrRetry = {
-                    scope.launch {
-                        runCatching { migrator.migrateIfNeeded(forceReRun = true) }
-                    }
-                },
-                onContinue = { navController.popBackStack() }
-            )
-        }
+    val axisOffsetPx = with(LocalDensity.current) { MedboxMotion.SharedAxisOffsetDp.dp.roundToPx() }
+    // Pages opened from a card or row: the shared container does the moving, the page only cross-fades.
+    val containerRoutes = remember {
+        setOf(
+            SecondaryRoutes.MED_EDIT_PATTERN,
+            SecondaryRoutes.SETTINGS_REMINDERS,
+            SecondaryRoutes.SETTINGS_APPEARANCE,
+            SecondaryRoutes.SETTINGS_KEEP_ALIVE,
+            SecondaryRoutes.SETTINGS_AI,
+            SecondaryRoutes.SETTINGS_STORAGE,
+            SecondaryRoutes.SETTINGS_SYNC,
+            SecondaryRoutes.SETTINGS_CLOUD,
+            SecondaryRoutes.SETTINGS_UPDATE,
+            SecondaryRoutes.SETTINGS_ABOUT
+        )
     }
+
+    SharedTransitionLayout(modifier = modifier) {
+        val sharedScope = this
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            // Primary tabs share the X axis, pages opened from a card or row morph out of that card,
+            // everything else fades through. Back gestures follow the same transitions.
+            enterTransition = {
+                val from = primaryOrder.indexOf(initialState.destination.route)
+                val to = primaryOrder.indexOf(targetState.destination.route)
+                when {
+                    reducedMotion -> EnterTransition.None
+                    from >= 0 && to >= 0 -> medboxSharedAxisXEnter(to > from, axisOffsetPx)
+                    targetState.destination.route in containerRoutes -> medboxContainerEnter()
+                    else -> medboxFadeThroughEnter()
+                }
+            },
+            exitTransition = {
+                val from = primaryOrder.indexOf(initialState.destination.route)
+                val to = primaryOrder.indexOf(targetState.destination.route)
+                when {
+                    reducedMotion -> ExitTransition.None
+                    from >= 0 && to >= 0 -> medboxSharedAxisXExit(to > from, axisOffsetPx)
+                    targetState.destination.route in containerRoutes -> medboxContainerExit()
+                    else -> medboxFadeThroughExit()
+                }
+            },
+            popEnterTransition = {
+                when {
+                    reducedMotion -> EnterTransition.None
+                    initialState.destination.route in containerRoutes -> medboxContainerEnter()
+                    else -> medboxFadeThroughEnter()
+                }
+            },
+            popExitTransition = {
+                when {
+                    reducedMotion -> ExitTransition.None
+                    initialState.destination.route in containerRoutes -> medboxContainerExit()
+                    else -> medboxFadeThroughExit()
+                }
+            }
+        ) {
+                composable(PrimaryDestination.Today.route) {
+                    val todayVm: TodayViewModel = viewModel(factory = TodayViewModel.factory(container))
+                    TodayScreen(
+                        viewModel = todayVm,
+                        snackbarHostState = snackbarHostState,
+                        onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
+                        onOpenHistory = { navController.navigate(SecondaryRoutes.HISTORY) },
+                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                    )
+                }
+
+                composable(PrimaryDestination.Medications.route) {
+                    MedboxSharedDestination(sharedScope, this) {
+                        val medsVm: MedicationsViewModel = viewModel(factory = MedicationsViewModel.factory(container))
+                        MedicationsScreen(
+                            viewModel = medsVm,
+                            snackbarHostState = snackbarHostState,
+                            onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
+                            onEditMedication = { medId -> navController.navigate(SecondaryRoutes.medEdit(medId)) },
+                            onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                        )
+                    }
+                }
+
+                composable(PrimaryDestination.Sorting.route) {
+                    val sortingVm: SortingViewModel = viewModel(factory = SortingViewModel.factory(container))
+                    SortingScreen(
+                        viewModel = sortingVm,
+                        snackbarHostState = snackbarHostState,
+                        onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
+                        onEditMedication = { medId -> navController.navigate(SecondaryRoutes.medEdit(medId)) },
+                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                    )
+                }
+
+                composable(PrimaryDestination.Inventory.route) {
+                    val inventoryVm: InventoryViewModel = viewModel(factory = InventoryViewModel.factory(container))
+                    InventoryScreen(
+                        viewModel = inventoryVm,
+                        snackbarHostState = snackbarHostState,
+                        onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
+                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                    )
+                }
+
+                composable(PrimaryDestination.Settings.route) {
+                    MedboxSharedDestination(sharedScope, this) {
+                        val settingsVm: SettingsViewModel = viewModel(
+                            factory = SettingsViewModel.factory(
+                                container = container,
+                                securityService = container.securityAndStorageService,
+                                isBatteryWhitelisted = container::isIgnoringBatteryOptimizations
+                            )
+                        )
+                        SettingsHomeScreen(
+                            viewModel = settingsVm,
+                            snackbarHostState = snackbarHostState,
+                            onNavigateRoute = { route -> navController.navigate(route) }
+                        )
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_REMINDERS) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsRemindersSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_APPEARANCE) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsAppearanceSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_KEEP_ALIVE) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsKeepAliveSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_AI) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsAiSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_STORAGE) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsStorageSubpage(
+                        viewModel = settingsVm,
+                        snackbarHostState = snackbarHostState,
+                        onOpenMigration = { navController.navigate(SecondaryRoutes.MIGRATION) },
+                        onBack = { navController.popBackStack() }
+                    )
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_SYNC) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsLanSubpage(
+                        viewModel = settingsVm,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { navController.popBackStack() }
+                    )
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_CLOUD) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsCloudSubpage(
+                        viewModel = settingsVm,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { navController.popBackStack() }
+                    )
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_UPDATE) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsUpdateSubpage(
+                        viewModel = settingsVm,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { navController.popBackStack() }
+                    )
+                    }
+                }
+
+                composable(SecondaryRoutes.SETTINGS_ABOUT) {
+                    MedboxSharedDestination(sharedScope, this) {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+                    )
+                    SettingsAboutSubpage(
+                        viewModel = settingsVm,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { navController.popBackStack() }
+                    )
+                    }
+                }
+
+                composable(SecondaryRoutes.MED_CREATE) {
+                    val editVm: MedEditViewModel = viewModel(factory = MedEditViewModel.factory(container, null))
+                    MedEditScreen(
+                        viewModel = editVm,
+                        onBack = { navController.popBackStack() },
+                        onSaved = { _, _, name ->
+                            navController.popBackStack()
+                            onShowSavedMessage("已添加 $name")
+                        },
+                        onDeleted = { medId, name ->
+                            navController.popBackStack()
+                            onShowUndoDelete(medId, name)
+                        }
+                    )
+                }
+
+                composable(
+                    route = SecondaryRoutes.MED_EDIT_PATTERN,
+                    arguments = listOf(navArgument("medId") { type = NavType.StringType })
+                ) { entry ->
+                    val medId = entry.arguments?.getString("medId")
+                    MedboxSharedDestination(sharedScope, this) {
+                        val editVm: MedEditViewModel = viewModel(
+                            key = "med_edit_$medId",
+                            factory = MedEditViewModel.factory(container, medId)
+                        )
+                        MedEditScreen(
+                            viewModel = editVm,
+                            onBack = { navController.popBackStack() },
+                            onSaved = { _, _, name ->
+                                navController.popBackStack()
+                                onShowSavedMessage("已保存 $name")
+                            },
+                            onDeleted = { deletedId, name ->
+                                navController.popBackStack()
+                                onShowUndoDelete(deletedId, name)
+                            },
+                            sharedMedId = medId
+                        )
+                    }
+                }
+
+                composable(SecondaryRoutes.HISTORY) {
+                    val historyVm: HistoryViewModel = viewModel(factory = HistoryViewModel.factory(container))
+                    HistoryScreen(
+                        viewModel = historyVm,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(SecondaryRoutes.ASSISTANT) {
+                    val assistantVm: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container))
+                    AssistantScreen(
+                        viewModel = assistantVm,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { navController.popBackStack() },
+                        onOpenAiSettings = { navController.navigate(SecondaryRoutes.SETTINGS_AI) },
+                        onNavigateRoute = { route -> navController.navigate(route) }
+                    )
+                }
+
+                composable(SecondaryRoutes.MIGRATION) {
+                    val scope = rememberCoroutineScope()
+                    val migrator = remember(container) { container.createLegacyMigrator() }
+                    val migrationState by migrator.state.collectAsStateWithLifecycle()
+                    MigrationStatusScreen(
+                        state = migrationState,
+                        onStartOrRetry = {
+                            scope.launch {
+                                runCatching { migrator.migrateIfNeeded(forceReRun = true) }
+                            }
+                        },
+                        onContinue = { navController.popBackStack() }
+                    )
+                }
+            }
+    }
+}
+
+@Composable
+private fun MedboxSharedDestination(
+    sharedScope: SharedTransitionScope,
+    visibility: AnimatedVisibilityScope,
+    content: @Composable () -> Unit
+) {
+    val shared = remember(sharedScope, visibility) { MedboxSharedTransition(sharedScope, visibility) }
+    CompositionLocalProvider(LocalMedboxSharedTransition provides shared) { content() }
 }
 
 @Composable

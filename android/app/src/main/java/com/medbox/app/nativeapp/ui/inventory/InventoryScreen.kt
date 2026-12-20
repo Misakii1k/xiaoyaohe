@@ -82,7 +82,6 @@ import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
-import com.medbox.app.nativeapp.ui.theme.medboxPressScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -398,7 +397,6 @@ private fun InventoryMedCard(
         interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
-            .medboxPressScale(interactionSource, pressedScale = 0.98f)
             .testTag("inventory_card_${card.medId}")
     ) {
         Column(

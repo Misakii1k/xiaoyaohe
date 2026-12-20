@@ -92,9 +92,8 @@ import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
-import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
 import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
-import com.medbox.app.nativeapp.ui.theme.medboxTween
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -553,7 +552,7 @@ private fun SortingWizardFlow(
                     } else {
                         MaterialTheme.colorScheme.outlineVariant
                     },
-                    animationSpec = medboxTween(),
+                    animationSpec = medboxEffects(),
                     label = "sorting_cell_border"
                 )
                 val borderWidth by animateDpAsState(
@@ -562,7 +561,7 @@ private fun SortingWizardFlow(
                     } else {
                         MedboxElevation.BorderWidth
                     },
-                    animationSpec = medboxTween(),
+                    animationSpec = medboxEffects(),
                     label = "sorting_cell_border_width"
                 )
                 Surface(
@@ -573,7 +572,6 @@ private fun SortingWizardFlow(
                     interactionSource = interactionSource,
                     modifier = medboxAnimateItem()
                         .fillMaxWidth()
-                        .medboxPressScale(interactionSource, pressedScale = 0.98f)
                         .testTag("sorting_slot_cell_${cell.occurrenceId}")
                 ) {
                     Row(

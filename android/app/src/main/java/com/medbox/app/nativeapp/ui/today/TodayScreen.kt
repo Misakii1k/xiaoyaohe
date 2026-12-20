@@ -79,15 +79,14 @@ import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
-import com.medbox.app.nativeapp.ui.theme.MedboxMotion
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
 import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
-import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
 import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
+import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import com.medbox.app.nativeapp.ui.theme.medboxStateTransitions
-import com.medbox.app.nativeapp.ui.theme.medboxTween
 import kotlinx.coroutines.flow.collectLatest
 import java.time.Instant
 import java.time.ZoneId
@@ -400,7 +399,7 @@ private fun WeekCalendarCard(
                             day.isToday -> MaterialTheme.colorScheme.primaryContainer
                             else -> MaterialTheme.colorScheme.surfaceContainerLow
                         },
-                        animationSpec = medboxTween(),
+                        animationSpec = medboxEffects(),
                         label = "day_pill_bg"
                     )
                     val fg by animateColorAsState(
@@ -409,7 +408,7 @@ private fun WeekCalendarCard(
                             day.isToday -> MaterialTheme.colorScheme.onPrimaryContainer
                             else -> MaterialTheme.colorScheme.onSurface
                         },
-                        animationSpec = medboxTween(),
+                        animationSpec = medboxEffects(),
                         label = "day_pill_fg"
                     )
                     Surface(
@@ -445,7 +444,7 @@ private fun TodayProgressHeroCard(state: TodayUiState, modifier: Modifier = Modi
     val allDone = state.totalCount > 0 && state.pendingCount == 0
     val percent by animateIntAsState(
         targetValue = (state.progressFraction * 100f).toInt(),
-        animationSpec = medboxTween(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing),
+        animationSpec = medboxSpatial(),
         label = "today_percent"
     )
     val containerColor by animateColorAsState(
@@ -454,7 +453,7 @@ private fun TodayProgressHeroCard(state: TodayUiState, modifier: Modifier = Modi
         } else {
             MaterialTheme.colorScheme.surface
         },
-        animationSpec = medboxTween(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing),
+        animationSpec = medboxSpatial(),
         label = "today_progress_container"
     )
     val (riseEnter, riseExit) = medboxRiseTransitions()
@@ -537,7 +536,7 @@ private fun TodaySlotGroupCard(
         } else {
             MaterialTheme.colorScheme.outlineVariant
         },
-        animationSpec = medboxTween(),
+        animationSpec = medboxEffects(),
         label = "slot_group_border"
     )
     val borderWidth by animateDpAsState(
@@ -546,12 +545,12 @@ private fun TodaySlotGroupCard(
         } else {
             MedboxElevation.BorderWidth
         },
-        animationSpec = medboxTween(),
+        animationSpec = medboxEffects(),
         label = "slot_group_border_width"
     )
     val border = BorderStroke(borderWidth, borderColor)
-    val fadeSpec = medboxTween<Float>()
-    val sizeSpec = medboxTween<IntSize>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing)
+    val fadeSpec = medboxEffects<Float>()
+    val sizeSpec = medboxSpatial<IntSize>()
     val (stateEnter, stateExit) = medboxStateTransitions()
     val focusState = when {
         group.isNextFocus -> 1
@@ -624,7 +623,7 @@ private fun TodaySlotGroupCard(
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
-                        animationSpec = medboxTween(),
+                        animationSpec = medboxEffects(),
                         label = "dose_name_color"
                     )
                     Surface(
@@ -635,7 +634,6 @@ private fun TodaySlotGroupCard(
                         interactionSource = interactionSource,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .medboxPressScale(interactionSource, pressedScale = 0.98f)
                             .testTag("today_dose_item_${item.occurrence.id}")
                     ) {
                         Row(

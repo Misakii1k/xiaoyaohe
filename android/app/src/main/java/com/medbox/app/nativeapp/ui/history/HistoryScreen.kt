@@ -70,16 +70,15 @@ import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
-import com.medbox.app.nativeapp.ui.theme.MedboxMotion
 import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
 import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
-import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
 import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
+import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import com.medbox.app.nativeapp.ui.theme.medboxStateTransitions
-import com.medbox.app.nativeapp.ui.theme.medboxTween
 import kotlinx.coroutines.flow.collectLatest
 
 @Composable
@@ -207,7 +206,7 @@ fun HistoryScreen(
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 },
-                                animationSpec = medboxTween(),
+                                animationSpec = medboxEffects(),
                                 label = "history_day_bg"
                             )
                             val fg by animateColorAsState(
@@ -216,7 +215,7 @@ fun HistoryScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
-                                animationSpec = medboxTween(),
+                                animationSpec = medboxEffects(),
                                 label = "history_day_fg"
                             )
                             Surface(
@@ -306,7 +305,6 @@ fun HistoryScreen(
                     interactionSource = interactionSource,
                     modifier = medboxAnimateItem()
                         .fillMaxWidth()
-                        .medboxPressScale(interactionSource, pressedScale = 0.98f)
                         .testTag("history_item_${row.occurrence.id}")
                 ) {
                     Row(
@@ -457,10 +455,10 @@ private fun AdherenceStatsCard(state: HistoryUiState) {
         state.adherencePercent >= 65 -> "良好"
         else -> "需关注"
     }
-    val barSpec = medboxTween<Float>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing)
+    val barSpec = medboxSpatial<Float>()
     val percent by animateIntAsState(
         targetValue = state.adherencePercent,
-        animationSpec = medboxTween<Int>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing),
+        animationSpec = medboxSpatial<Int>(),
         label = "adherence_percent"
     )
     val (riseEnter, riseExit) = medboxRiseTransitions()

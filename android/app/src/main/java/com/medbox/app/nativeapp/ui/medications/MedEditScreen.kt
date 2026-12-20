@@ -13,6 +13,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -86,13 +87,15 @@ import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxStepProgressBar
 import com.medbox.app.nativeapp.ui.components.MedboxStepper
 import com.medbox.app.nativeapp.ui.components.MedboxTimePickerSheet
+import com.medbox.app.nativeapp.ui.navigation.medboxShared
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
-import com.medbox.app.nativeapp.ui.theme.MedboxMotion
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
 import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
-import com.medbox.app.nativeapp.ui.theme.medboxTween
+import com.medbox.app.nativeapp.ui.theme.medboxSpatial
+import com.medbox.app.nativeapp.ui.theme.medboxSpatialSlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -107,7 +110,8 @@ fun MedEditScreen(
     onBack: () -> Unit,
     onSaved: (medId: String, isNew: Boolean, medName: String) -> Unit,
     onDeleted: (medId: String, medName: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sharedMedId: String? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -172,9 +176,9 @@ fun MedEditScreen(
 
     val formScrollState = rememberScrollState()
     val reducedMotion = MedboxThemeTokens.reducedMotion
-    val fadeSpec = medboxTween<Float>()
-    val sizeSpec = medboxTween<IntSize>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing)
-    val pageSpec = medboxTween<IntOffset>(MedboxMotion.PageMillis, MedboxMotion.PageEasing)
+    val fadeSpec = medboxEffects<Float>()
+    val sizeSpec = medboxSpatial<IntSize>()
+    val pageSpec = medboxSpatialSlow<IntOffset>()
     val (riseEnter, riseExit) = medboxRiseTransitions()
 
     // Every step starts at the top; otherwise the next step would open at the previous step's scroll offset.
@@ -185,6 +189,8 @@ fun MedEditScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .medboxShared(sharedMedId?.let { "med_$it" })
+            .background(MaterialTheme.colorScheme.background)
             .testTag("med_edit_screen")
     ) {
         // Top header bar

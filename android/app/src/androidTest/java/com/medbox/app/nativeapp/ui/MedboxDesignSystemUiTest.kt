@@ -56,7 +56,7 @@ class MedboxDesignSystemUiTest {
 
         composeRule.onNodeWithTag("segment_item_1")
             .performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .performClick()
         composeRule.onNodeWithTag("segment_item_1")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))

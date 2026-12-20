@@ -42,7 +42,7 @@ import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapeRadii
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
-import com.medbox.app.nativeapp.ui.theme.medboxTween
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
 
 /**
  * Solid-surface bottom sheet consuming navigation bar + IME insets cleanly.
@@ -202,7 +202,7 @@ fun MedboxStepProgressBar(
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
                     },
-                    animationSpec = medboxTween(),
+                    animationSpec = medboxEffects(),
                     label = "wizard_step_$step"
                 )
                 Box(

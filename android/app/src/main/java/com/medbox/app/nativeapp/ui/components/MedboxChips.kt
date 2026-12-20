@@ -34,8 +34,7 @@ import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
-import com.medbox.app.nativeapp.ui.theme.medboxPressScale
-import com.medbox.app.nativeapp.ui.theme.medboxTween
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
 
 enum class MedboxStatusTone {
     Ok,
@@ -129,12 +128,12 @@ fun MedboxSlotChip(
 
     val containerColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else accent.bg,
-        animationSpec = medboxTween(),
+        animationSpec = medboxEffects(),
         label = "slot_chip_container"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else accent.fg,
-        animationSpec = medboxTween(),
+        animationSpec = medboxEffects(),
         label = "slot_chip_content"
     )
     val borderColor by animateColorAsState(
@@ -143,7 +142,7 @@ fun MedboxSlotChip(
         } else {
             MaterialTheme.colorScheme.outlineVariant
         },
-        animationSpec = medboxTween(),
+        animationSpec = medboxEffects(),
         label = "slot_chip_border"
     )
     val border = BorderStroke(
@@ -225,7 +224,7 @@ fun MedboxSelectableCard(
         } else {
             MaterialTheme.colorScheme.outlineVariant
         },
-        animationSpec = medboxTween(),
+        animationSpec = medboxEffects(),
         label = "selectable_card_border"
     )
     val border = BorderStroke(
@@ -244,7 +243,6 @@ fun MedboxSelectableCard(
         interactionSource = interactionSource,
         modifier = modifier
             .defaultMinSize(minHeight = minTarget)
-            .medboxPressScale(interactionSource, pressedScale = 0.98f)
             .semantics {
                 this.selected = selected
                 if (contentDescriptionText != null) {

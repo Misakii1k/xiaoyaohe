@@ -87,13 +87,14 @@ import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
+import com.medbox.app.nativeapp.ui.navigation.medboxShared
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
-import com.medbox.app.nativeapp.ui.theme.MedboxMotion
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
 import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
-import com.medbox.app.nativeapp.ui.theme.medboxTween
+import com.medbox.app.nativeapp.ui.theme.medboxEffects
+import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
@@ -113,8 +114,8 @@ fun MedicationsScreen(
     var showSortSheet by remember { mutableStateOf(false) }
     var showBatchSlotSheet by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-    val barFade = medboxTween<Float>()
-    val barSize = medboxTween<IntSize>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing)
+    val barFade = medboxEffects<Float>()
+    val barSize = medboxSpatial<IntSize>()
 
     LaunchedEffect(state.batchMode) {
         if (state.batchMode) {
@@ -364,6 +365,7 @@ fun MedicationsScreen(
                                 }
                             },
                             modifier = medboxAnimateItem()
+                                .medboxShared("med_${card.id}")
                         )
                     }
                 }
