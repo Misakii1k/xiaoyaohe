@@ -3,8 +3,14 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-20
-Status: v1.4.3（111）基线已同步；Material 3 Expressive 第一阶段完成共享令牌与今日页视觉迁移，现有业务入口保留。
-Latest implementation commit: ad4701f
+Status: 原生界面调整，未发版。workspace/gpt 从 6e8d133 快进到原生迁移 74602e7。
+Latest implementation commit: 338d949
+
+## 2026-12-20 原生 UI 与设置动效
+
+- 原生 MainActivity、MedboxApp、ui 共享组件与页面，恢复旧图、四页操作和 AI 查询卡，缩小标准字号与图标，保留关怀模式。设置增加首屏主题切换、分组色与滑动转场。五张资源来自 src/assets/images3d。
+- 标准包 assembleDebug + testDebugUnitTest 72/72。独立包 com.medbox.app.uiinspect 真机 Phase5、Phase6、Phase8 助手 12 项通过，Phase7 设置持久化测试同步现有脱敏说明后单独重跑通过。Phase6 新增长药名 1.0/1.3 字号回归，传 captureScreens=true 可写测试缓存截图。
+- 只在 GPT 工作树处理。原有忽略的 Capacitor 产物转存 android/.gradle/legacy-assets-74602e7，保留两处既有图片删除。未推送，未动原版安装。测试包已卸载。手机拒绝录屏，未验证动画帧率，仍需 Android 17 实机验收。
 
 ## Material 3 Expressive 第一阶段 2026-12-20
 
