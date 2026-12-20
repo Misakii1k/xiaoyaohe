@@ -48,6 +48,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.ZoneId
@@ -56,8 +59,18 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class Phase6SortingHistoryInventoryUiTest {
 
+    private val composeRule = createComposeRule()
+
+    private val dbCleanupRule = object : TestWatcher() {
+        override fun finished(description: Description) {
+            container.sortDraftStore.clear()
+            if (::db.isInitialized) db.close()
+            if (::prefFile.isInitialized) prefFile.delete()
+        }
+    }
+
     @get:Rule
-    val composeRule = createComposeRule()
+    val ruleChain: RuleChain = RuleChain.outerRule(dbCleanupRule).around(composeRule)
 
     private lateinit var context: Context
     private lateinit var db: MedboxDatabase
@@ -96,9 +109,8 @@ class Phase6SortingHistoryInventoryUiTest {
 
     @After
     fun tearDown() {
-        container.sortDraftStore.clear()
-        db.close()
-        prefFile.delete()
+        // DB & temp files are closed by dbCleanupRule AFTER composeRule destroys the Activity
+        // and cancels all ViewModel Room Flows.
     }
 
     private fun seedMed(

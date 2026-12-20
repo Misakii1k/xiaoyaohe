@@ -89,6 +89,17 @@ import com.medbox.app.nativeapp.ui.medications.MedicationsViewModel
 import com.medbox.app.nativeapp.ui.migration.MigrationStatusScreen
 import com.medbox.app.nativeapp.ui.navigation.PrimaryDestination
 import com.medbox.app.nativeapp.ui.navigation.SecondaryRoutes
+import com.medbox.app.nativeapp.ui.settings.SettingsAboutSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsAiSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsAppearanceSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsCloudSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsHomeScreen
+import com.medbox.app.nativeapp.ui.settings.SettingsKeepAliveSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsLanSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsRemindersSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsStorageSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsUpdateSubpage
+import com.medbox.app.nativeapp.ui.settings.SettingsViewModel
 import com.medbox.app.nativeapp.ui.sorting.SortingScreen
 import com.medbox.app.nativeapp.ui.sorting.SortingViewModel
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
@@ -294,10 +305,88 @@ private fun MedboxNavHost(
         }
 
         composable(PrimaryDestination.Settings.route) {
-            SettingsQuickHubScreen(
-                container = container,
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(
+                    container = container,
+                    securityService = container.securityAndStorageService,
+                    isBatteryWhitelisted = container::isIgnoringBatteryOptimizations
+                )
+            )
+            SettingsHomeScreen(
+                viewModel = settingsVm,
+                snackbarHostState = snackbarHostState,
+                onNavigateRoute = { route -> navController.navigate(route) }
+            )
+        }
+
+        composable(SecondaryRoutes.SETTINGS_REMINDERS) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsRemindersSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+        }
+
+        composable(SecondaryRoutes.SETTINGS_APPEARANCE) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsAppearanceSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+        }
+
+        composable(SecondaryRoutes.SETTINGS_KEEP_ALIVE) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsKeepAliveSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+        }
+
+        composable(SecondaryRoutes.SETTINGS_AI) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsAiSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+        }
+
+        composable(SecondaryRoutes.SETTINGS_STORAGE) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsStorageSubpage(
+                viewModel = settingsVm,
                 onOpenMigration = { navController.navigate(SecondaryRoutes.MIGRATION) },
-                onOpenHistory = { navController.navigate(SecondaryRoutes.HISTORY) }
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(SecondaryRoutes.SETTINGS_SYNC) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsLanSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+        }
+
+        composable(SecondaryRoutes.SETTINGS_CLOUD) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsCloudSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+        }
+
+        composable(SecondaryRoutes.SETTINGS_UPDATE) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsUpdateSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+        }
+
+        composable(SecondaryRoutes.SETTINGS_ABOUT) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
+            )
+            SettingsAboutSubpage(
+                viewModel = settingsVm,
+                snackbarHostState = snackbarHostState,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -440,165 +529,6 @@ private fun MedboxNavigationRail(
                 ),
                 modifier = Modifier.testTag("nav_rail_${dest.route}")
             )
-        }
-    }
-}
-
-@Composable
-private fun SettingsQuickHubScreen(
-    container: NativeAppContainer,
-    onOpenMigration: () -> Unit,
-    onOpenHistory: () -> Unit
-) {
-    val prefs by container.preferencesStore.preferencesFlow
-        .collectAsStateWithLifecycle(initialValue = NativeUserPreferences())
-    val scope = rememberCoroutineScope()
-
-    LazyColumn(
-        contentPadding = PaddingValues(MedboxSpacing.Space4),
-        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("settings_hub_screen")
-    ) {
-        item {
-            Text(
-                text = "我的与设置",
-                style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.semantics { heading() }
-            )
-        }
-        item {
-            Surface(
-                shape = MedboxShapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                    modifier = Modifier.padding(MedboxSpacing.Space4)
-                ) {
-                    Text(text = "外观与适老无障碍", style = MaterialTheme.typography.titleMedium)
-                    MedboxSegmentedControl(
-                        options = listOf(
-                            MedboxSegmentOption(ThemePreference.System, "跟随系统"),
-                            MedboxSegmentOption(ThemePreference.Light, "浅色"),
-                            MedboxSegmentOption(ThemePreference.Dark, "深色")
-                        ),
-                        selectedValue = prefs.themePreference,
-                        onSelect = { pref -> scope.launch { container.preferencesStore.setThemePreference(pref) } },
-                        itemTagPrefix = "settings_theme_seg"
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = "关怀大字模式", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                text = "放大字号与按钮热区至 52dp",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = prefs.careModeEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.preferencesStore.setCareModeEnabled(enabled) }
-                            },
-                            modifier = Modifier.testTag("settings_care_mode_switch")
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = "跟随壁纸动态取色（Android 12+）", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                text = "保持用药状态语义色独立不变",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = prefs.dynamicColorEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.preferencesStore.setDynamicColorEnabled(enabled) }
-                            },
-                            modifier = Modifier.testTag("settings_dynamic_color_switch")
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            Surface(
-                shape = MedboxShapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                    modifier = Modifier.padding(MedboxSpacing.Space4)
-                ) {
-                    Text(text = "库存扣减时机", style = MaterialTheme.typography.titleMedium)
-                    MedboxSegmentedControl(
-                        options = listOf(
-                            MedboxSegmentOption(InventoryDeductionMode.Sort, "分药后扣"),
-                            MedboxSegmentOption(InventoryDeductionMode.Intake, "服药后扣")
-                        ),
-                        selectedValue = prefs.inventoryDeductionMode,
-                        onSelect = { mode ->
-                            scope.launch { container.preferencesStore.setInventoryDeductionMode(mode) }
-                        },
-                        itemTagPrefix = "settings_deduction_seg"
-                    )
-                }
-            }
-        }
-        item {
-            Surface(
-                shape = MedboxShapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                    modifier = Modifier.padding(MedboxSpacing.Space4)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(text = "旧版数据迁移", style = MaterialTheme.typography.titleMedium)
-                        MedboxStatusBadge(
-                            label = if (prefs.legacyMigrationCompleted) "已迁移" else "待检查",
-                            tone = if (prefs.legacyMigrationCompleted) MedboxStatusTone.Ok else MedboxStatusTone.Info
-                        )
-                    }
-                    MedboxButton(
-                        text = "检查并导入旧版药箱数据",
-                        onClick = onOpenMigration,
-                        variant = MedboxButtonVariant.Tonal,
-                        leadingIcon = Icons.Rounded.Sync,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    MedboxButton(
-                        text = "查看用药历史",
-                        onClick = onOpenHistory,
-                        variant = MedboxButtonVariant.Outlined,
-                        leadingIcon = Icons.Rounded.CalendarMonth,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
         }
     }
 }

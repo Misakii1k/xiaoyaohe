@@ -15,7 +15,9 @@ import com.medbox.app.nativeapp.migration.LegacyCapacitorSecureStorageReader
 import com.medbox.app.nativeapp.migration.LegacyExportBridge
 import com.medbox.app.nativeapp.migration.LegacyIndexedDbMigrator
 import com.medbox.app.nativeapp.migration.LegacyStagingStore
+import com.medbox.app.nativeapp.platform.power.NativePowerSettings
 import com.medbox.app.nativeapp.platform.reminders.AlarmScheduler
+import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageService
 import com.medbox.app.nativeapp.platform.tts.NativeTtsController
 import java.io.File
 
@@ -41,6 +43,10 @@ class NativeAppContainer(
     val sortDraftStore = SortDraftStore(File(appContext.filesDir, "sort_wizard_draft.json"))
     val ttsController: NativeTtsController by lazy { NativeTtsController(appContext) }
     val pillCounterOrchestrator = PillCounterOrchestrator()
+    val securityAndStorageService = NativeSecurityAndStorageService(appContext, database, photoDir)
+
+    fun isIgnoringBatteryOptimizations(): Boolean =
+        NativePowerSettings.isIgnoringBatteryOptimizations(appContext)
 
     fun createLegacyMigrator(): LegacyIndexedDbMigrator = LegacyIndexedDbMigrator(
         db = database,

@@ -44,6 +44,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
@@ -51,8 +54,17 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class Phase5CoreFlowsUiTest {
 
+    private val composeRule = createComposeRule()
+
+    private val dbCleanupRule = object : TestWatcher() {
+        override fun finished(description: Description) {
+            if (::db.isInitialized) db.close()
+            if (::prefFile.isInitialized) prefFile.delete()
+        }
+    }
+
     @get:Rule
-    val composeRule = createComposeRule()
+    val ruleChain: RuleChain = RuleChain.outerRule(dbCleanupRule).around(composeRule)
 
     private lateinit var context: Context
     private lateinit var db: MedboxDatabase
@@ -96,8 +108,7 @@ class Phase5CoreFlowsUiTest {
 
     @After
     fun tearDown() {
-        db.close()
-        prefFile.delete()
+        // Closed safely by dbCleanupRule after composeRule disposes all ViewModel scopes.
     }
 
     @Test

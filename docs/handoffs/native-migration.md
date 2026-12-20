@@ -153,4 +153,19 @@ Updated: 2026-12-20
   - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 JVM 单测全绿（含数药片 3.0 亮/暗/渐变/单侧投影+柔边反光+黑边干扰、4.0 吸塑板 2×5 与混装聚类、云端 200 空结果自动本地复核、TTS 播报文案与分药草稿日期隔离）。
   - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (24 tests)` in 26.961s**（含阶段 6 新增 4 项真机测试：分药草稿恢复→预扣 30→28→今日打卡不重扣、暗色库存 5 态筛选+补货+流水撤销+离线 PNG 小票校验、历史 ≥48dp 日格与 90 天修正、真实 Android Canvas 阴影场景数药片与坐标叠加图验证）。
   - 注：真实自然光/台面实拍手机药片照片待阶段 10 真机综合验收时现场拍摄/导入进一步目视复核。
-- **下一步**：进入阶段 7（设置首页与分层子页、按需权限管理与省电保活纯 Kotlin 化、个人资料/头像、本地缓存与诊断、清理仅保活 WebView 的前台服务职责并审查 Manifest 权限）。
+
+---
+
+## Phase 7：设置、权限、个人资料与本机工具（DONE）
+
+- **交付文件**：
+  - `android/app/src/main/java/com/medbox/app/nativeapp/platform/power/NativePowerSettings.kt`（纯 Kotlin 替代 `PowerSettingsPlugin`，涵盖电池优化白名单、通知/精确闹钟/锁屏全屏/悬浮窗直达与小米/华为/OPPO/一加/vivo 自启动防杀设置及应用详情兜底）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/platform/security/NativeSecurityAndStorageService.kt`（本机私有头像读写、Room/照片/缓存存储统计、安全清理临时缓存与未引用孤立图片、通知通道分级校验、严禁泄漏任何 Keystore 密钥的脱敏系统诊断报告）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/settings/{SettingsViewModel,SettingsScreen}.kt`（设置首页 + 9 个分层子页：提醒时段与闹钟策略、外观/关怀大字/TTS 语音播报、权限与后台保活 + `ON_RESUME` 自动刷新、AI 权限与 Keystore 硬件加密密钥、数据迁移与存储清理、局域网/云同步偏好、软件更新与关于诊断）
+  - 更新 `NativeAppContainer.kt`、`MedboxApp.kt`（全路由接入并移除旧临时设置桩）
+  - `android/app/src/test/java/com/medbox/app/nativeapp/Phase7PlatformAndSecurityUnitTest.kt`（含静态断言守卫：原生代码零引用 `KeepAliveService`、DataStore 键零包含密钥字段）
+  - `android/app/src/androidTest/java/com/medbox/app/nativeapp/ui/Phase7SettingsAndPermissionsUiTest.kt`（并顺带加固阶段 5/6/7 测试 `RuleChain` 关闭顺序）
+- **验证结果**：
+  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 JVM 单测全绿，`BUILD SUCCESSFUL`。
+  - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (26 tests)` in 31.795s**（实测覆盖昵称/主题/关怀大字持久化、AI Key 仅落盘 `AndroidKeyStore` 绝不进入 DataStore 或脱敏诊断报告、Android 16 真实通道分级 `app_update_channel == IMPORTANCE_LOW` 静默无声无振 vs `medication_alarm` 高优先级、全设置行 ≥ 48dp 热区）。
+- **下一步**：进入阶段 8（云同步 E2EE 加密互通与三路合并、局域网纯 Android 同步管理器、AI 助手全部 31 项工具 + SSE 流式 + 原位打卡卡片、本地加密备份导入导出与 MockWebServer 协议测试）。
