@@ -95,6 +95,7 @@ dependencies {
     implementation "androidx.compose.material:material-icons-extended:$materialIconsVersion"
     implementation "androidx.lifecycle:lifecycle-runtime-compose:$lifecycleVersion"
     implementation "androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycleVersion"
+    implementation "androidx.navigation:navigation-compose:$navigationComposeVersion"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion"
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:$serializationVersion"
     // Room 持久层 + KSP2（导出 schema 至 android/app/schemas/，严禁 destructive fallback）

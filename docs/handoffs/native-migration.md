@@ -113,4 +113,21 @@ Updated: 2026-12-20
 - **验证结果**：
   - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 Android JVM 单测（含全部既有 32 项 + 阶段 1–4 全部新增测试）**50/50 PASS**，`BUILD SUCCESSFUL`。
   - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (15 tests)` in 8.976s**（`MedboxDesignSystemUiTest` 3/3、`MedboxDatabaseMigrationTest` 1/1、`MedboxRepositoriesInstrumentedTest` 5/5、`LegacyMigrationInstrumentedTest` 4/4 含真实 `https://localhost` WebView IndexedDB 150KB 分块迁移与两次幂等、`AlarmAndIntakeFlowInstrumentedTest` 2/2）。
-- **下一步**：进入阶段 5（原生主壳、自适应导航、今日页、药品库与 3 步编辑流程）。
+
+---
+
+## Phase 5：原生主壳、今日页、药品库与 3 步编辑流程（DONE）
+
+- **交付文件**：
+  - `android/app/build.gradle`（新增 `navigation-compose:2.9.6`）
+  - `android/app/src/main/AndroidManifest.xml`（新增非启动 `.nativeapp.MainActivity`，`android:exported="false"`，正式启动入口保持旧 `.MainActivity` 不变）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/{NativeAppContainer,MedboxApp,MainActivity}.kt`（自适应导航：手机底部 `NavigationBar` / 平板宽屏 `NavigationRail`、返回键分层回退、真实 DataStore 驱动主题/动态色/关怀大字、接入旧数据迁移入口）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/navigation/MedboxDestinations.kt`（5 主入口 + 全部二级路由）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/today/{TodayViewModel,TodayScreen}.kt`（真实 Room 5 源 Flow 排程投射、周历、进度卡、时段筛选、「下一顿」高亮、单药/整组打卡、跳过、5 秒撤销、详情底抽屉、零假药空态）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/medications/{MedicationsViewModel,MedicationsScreen,MedEditViewModel,MedEditScreen}.kt`（搜索/分类/排序、响应式双列网格、居中垂直流 + 2dp 主色轻描边批量选择、批量启用/停用/改时段/软删 + 5 秒撤销恢复、3 步向导完整覆盖档案/照片/身份/结构化剂量确认/时段与精确时间/星期/周期用药/库存与有效期）
+  - `android/app/src/test/java/com/medbox/app/nativeapp/Phase5NavigationAndStateTest.kt`
+  - `android/app/src/androidTest/java/com/medbox/app/nativeapp/ui/Phase5CoreFlowsUiTest.kt`
+- **验证结果**：
+  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 JVM 单测全绿，`BUILD SUCCESSFUL`，原生代码 0 编译警告。
+  - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (20 tests)` in 20.151s**（含阶段 5 新增 5 项全真测试：空库零假药、新建→今日打卡→5 秒撤销→编辑→批量删→5 秒撤销恢复真实落库、840dp 平板切换 `NavigationRail`、暗色关怀模式 52dp 热区、320dp 窄屏无崩无截断；顺带修复进入批量模式时旧 Snackbar 遮挡底部批量栏的交互问题）。
+- **下一步**：进入阶段 6（分药向导与草稿持久/TTS/CameraX 扫码/数药片、用药历史本地日历与 90 天修正、完整库存页与小票 PNG 导出分享）。
