@@ -1,46 +1,48 @@
 package com.medbox.app.nativeapp.ui.today
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -49,36 +51,37 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.medbox.app.R
 import com.medbox.app.nativeapp.ui.components.MedboxBottomSheet
 import com.medbox.app.nativeapp.ui.components.MedboxButton
 import com.medbox.app.nativeapp.ui.components.MedboxButtonVariant
-import com.medbox.app.nativeapp.ui.components.MedboxEmptyState
-import com.medbox.app.nativeapp.ui.components.MedboxErrorState
-import com.medbox.app.nativeapp.ui.components.MedboxIconButton
-import com.medbox.app.nativeapp.ui.components.MedboxSlotChip
-import com.medbox.app.nativeapp.ui.components.MedboxSlotKind
 import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
-import com.medbox.app.nativeapp.ui.theme.MedboxElevation
+import com.medbox.app.nativeapp.ui.theme.MedboxMotion
+import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
@@ -87,12 +90,26 @@ import com.medbox.app.nativeapp.ui.theme.medboxEffects
 import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
 import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import com.medbox.app.nativeapp.ui.theme.medboxStateTransitions
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.flow.collectLatest
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalLayoutApi::class)
+private sealed interface TodayRow {
+    val key: String
+
+    data class SlotHeader(val group: TodaySlotGroupUi) : TodayRow {
+        override val key: String = "slot_${group.slot}"
+    }
+
+    data class Dose(val item: TodayDoseItemUi) : TodayRow {
+        override val key: String = "dose_${item.occurrence.id}"
+    }
+}
+
+/**
+ * Today page. The layout follows the web version (greeting, bare week strip, progress card, slot
+ * groups with medicine cards); motion follows the current expressive springs.
+ */
 @Composable
 fun TodayScreen(
     viewModel: TodayViewModel,
@@ -103,22 +120,19 @@ fun TodayScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var detailItem by remember { mutableStateOf<TodayDoseItemUi?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collectLatest { event ->
             when (event) {
                 is TodayEvent.ShowUndoSnackbar -> {
                     val result = snackbarHostState.showSnackbar(
-                        MedboxSnackbarVisuals(
-                            message = event.message,
-                            actionLabel = "撤销"
-                        )
+                        MedboxSnackbarVisuals(message = event.message, actionLabel = "撤销")
                     )
                     if (result == SnackbarResult.ActionPerformed) {
                         viewModel.undoTokens(event.tokens)
                     }
                 }
+
                 is TodayEvent.ShowMessage -> {
                     snackbarHostState.showSnackbar(
                         MedboxSnackbarVisuals(message = event.message, actionLabel = null)
@@ -128,607 +142,879 @@ fun TodayScreen(
         }
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(
-            start = MedboxSpacing.Space4,
-            end = MedboxSpacing.Space4,
-            top = MedboxSpacing.Space3,
-            bottom = MedboxSpacing.Space8
-        ),
-        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+    TodayContent(
+        state = state,
+        onSelectDate = viewModel::selectDate,
+        onShiftWeek = viewModel::shiftWeek,
+        onJumpToToday = viewModel::jumpToToday,
+        onSelectSlotFilter = viewModel::selectSlotFilter,
+        onConfirmSingle = viewModel::confirmSingle,
+        onSkipSingle = viewModel::skipSingle,
+        onConfirmSlotGroup = viewModel::confirmSlotGroup,
+        onOpenAssistant = onOpenAssistant,
+        onAddMedication = onAddMedication,
+        onOpenCalendar = onOpenHistory,
         modifier = modifier
-            .fillMaxSize()
-            .testTag("today_screen")
-    ) {
-        // Topbar with unified right-aligned AI assistant pill
-        item(key = "today_header") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (state.isSelectedToday) "今天" else state.selectedDate,
-                        style = MaterialTheme.typography.headlineLarge,
-                        modifier = Modifier
-                            .testTag("today_heading")
-                            .semantics { heading() }
-                    )
-                    Text(
-                        text = if (state.isSelectedToday) state.todayDate else "历史/计划预览（只读）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                MedboxTopbarPill(
-                    label = "AI 助手",
-                    icon = Icons.Rounded.AutoAwesome,
-                    onClick = onOpenAssistant,
-                    contentDescriptionText = "打开 AI 助手",
-                    modifier = Modifier.testTag("topbar_ai_pill")
-                )
-            }
-        }
-
-        // Week calendar rail
-        item(key = "today_week_rail") {
-            WeekCalendarCard(
-                days = state.weekDays,
-                showJumpToday = !state.isSelectedToday,
-                onSelectDate = viewModel::selectDate,
-                onPrevWeek = { viewModel.shiftWeek(-1) },
-                onNextWeek = { viewModel.shiftWeek(1) },
-                onJumpToday = viewModel::jumpToToday
-            )
-        }
-
-        if (state.errorMessage != null) {
-            item(key = "today_error") {
-                MedboxErrorState(
-                    title = "排程加载失败",
-                    description = state.errorMessage.orEmpty(),
-                    modifier = medboxAnimateItem()
-                )
-            }
-        }
-
-        if (!state.loading && !state.hasAnyMedication) {
-            item(key = "today_empty_db") {
-                MedboxEmptyState(
-                    title = "药箱里还没有药品",
-                    description = "添加药品后，这里会按早中晚安排提醒和打卡。",
-                    icon = Icons.Rounded.Medication,
-                    primaryActionLabel = "添加药品",
-                    onPrimaryAction = onAddMedication,
-                    secondaryActionLabel = "查看用药日历",
-                    onSecondaryAction = onOpenHistory,
-                    modifier = medboxAnimateItem()
-                        .testTag("today_empty_state")
-                )
-            }
-        } else if (!state.loading && state.totalCount == 0) {
-            item(key = "today_no_schedule") {
-                MedboxEmptyState(
-                    title = if (state.isSelectedToday) "今日暂无用药安排" else "该日暂无用药安排",
-                    description = "可以检查提醒时段，或添加新药。",
-                    icon = Icons.Rounded.CalendarMonth,
-                    primaryActionLabel = "添加药品",
-                    onPrimaryAction = onAddMedication,
-                    secondaryActionLabel = "查看用药日历",
-                    onSecondaryAction = onOpenHistory,
-                    modifier = medboxAnimateItem()
-                        .testTag("today_no_schedule_state")
-                )
-            }
-        } else if (!state.loading) {
-            // Progress hero card
-            item(key = "today_progress") {
-                TodayProgressHeroCard(state = state, modifier = medboxAnimateItem())
-            }
-
-            // Slot filter chips
-            if (state.availableSlots.size > 1) {
-                item(key = "today_slot_filters") {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                        modifier = medboxAnimateItem()
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        MedboxSlotChip(
-                            label = "全部",
-                            slotKind = MedboxSlotKind.Custom,
-                            selected = state.selectedSlotFilter == null,
-                            onClick = { viewModel.selectSlotFilter(null) },
-                            modifier = Modifier.testTag("today_filter_all")
-                        )
-                        state.availableSlots.forEach { (slot, label) ->
-                            MedboxSlotChip(
-                                label = label,
-                                slotKind = slot.toSlotKind(),
-                                selected = state.selectedSlotFilter == slot,
-                                onClick = { viewModel.selectSlotFilter(slot) },
-                                modifier = Modifier.testTag("today_filter_$slot")
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Slot groups
-            items(state.slotGroups, key = { "${state.selectedDate}_${it.slot}" }) { group ->
-                TodaySlotGroupCard(
-                    group = group,
-                    isToday = state.isSelectedToday,
-                    busyIds = state.busyOccurrenceIds,
-                    onConfirmAll = { viewModel.confirmSlotGroup(group) },
-                    onConfirmSingle = viewModel::confirmSingle,
-                    onOpenDetail = { detailItem = it },
-                    modifier = medboxAnimateItem()
-                )
-            }
-        }
-    }
-
-    val activeDetail = detailItem
-    if (activeDetail != null) {
-        MedboxBottomSheet(
-            title = activeDetail.medName,
-            onDismissRequest = { detailItem = null }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
-                ) {
-                    MedboxStatusBadge(label = "每次 ${activeDetail.doseLabel}", tone = MedboxStatusTone.Info)
-                    if (activeDetail.mealSummary.isNotBlank()) {
-                        MedboxStatusBadge(label = activeDetail.mealSummary, tone = MedboxStatusTone.Muted)
-                    }
-                    if (!activeDetail.stockSummary.isNullOrBlank()) {
-                        MedboxStatusBadge(
-                            label = activeDetail.stockSummary,
-                            tone = if (activeDetail.isLowStock) MedboxStatusTone.Warn else MedboxStatusTone.Ok
-                        )
-                    }
-                }
-                if (activeDetail.dosageText.isNotBlank()) {
-                    Text(
-                        text = "规格：${activeDetail.dosageText}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (activeDetail.preDeducted) {
-                    Text(
-                        text = "分药时已预扣库存，不会重复扣减。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
-                if (state.isSelectedToday && activeDetail.status != TodayDoseStatus.Expired) {
-                    MedboxButton(
-                        text = if (activeDetail.status == TodayDoseStatus.Taken) "已服用" else "确认已服用",
-                        onClick = {
-                            viewModel.confirmSingle(activeDetail)
-                            detailItem = null
-                        },
-                        enabled = activeDetail.status != TodayDoseStatus.Taken,
-                        leadingIcon = Icons.Rounded.CheckCircle,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("today_sheet_confirm_btn")
-                    )
-                    if (activeDetail.status != TodayDoseStatus.Skipped) {
-                        MedboxButton(
-                            text = "本次跳过",
-                            onClick = {
-                                viewModel.skipSingle(activeDetail)
-                                detailItem = null
-                            },
-                            variant = MedboxButtonVariant.Tonal,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("today_sheet_skip_btn")
-                        )
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
-private fun WeekCalendarCard(
-    days: List<TodayDayPillUi>,
-    showJumpToday: Boolean,
+private fun TodayContent(
+    state: TodayUiState,
     onSelectDate: (String) -> Unit,
-    onPrevWeek: () -> Unit,
-    onNextWeek: () -> Unit,
-    onJumpToday: () -> Unit
+    onShiftWeek: (Long) -> Unit,
+    onJumpToToday: () -> Unit,
+    onSelectSlotFilter: (String?) -> Unit,
+    onConfirmSingle: (TodayDoseItemUi) -> Unit,
+    onSkipSingle: (TodayDoseItemUi) -> Unit,
+    onConfirmSlotGroup: (TodaySlotGroupUi) -> Unit,
+    onOpenAssistant: () -> Unit,
+    onAddMedication: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val minTouch = MedboxThemeTokens.minTouchTarget
-    Surface(
-        shape = MedboxShapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(MedboxSpacing.Space3)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MedboxIconButton(
-                    icon = Icons.Rounded.ChevronLeft,
-                    contentDescriptionText = "上一周",
-                    onClick = onPrevWeek
-                )
-                if (showJumpToday) {
-                    MedboxButton(
-                        text = "回到今天",
-                        onClick = onJumpToday,
-                        variant = MedboxButtonVariant.Text
-                    )
-                } else {
-                    Text(
-                        text = "本周服药节奏",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                MedboxIconButton(
-                    icon = Icons.Rounded.ChevronRight,
-                    contentDescriptionText = "下一周",
-                    onClick = onNextWeek
+    val listState = rememberLazyListState()
+    var activeItem by remember { mutableStateOf<TodayDoseItemUi?>(null) }
+
+    val rows = remember(state.slotGroups) {
+        state.slotGroups.flatMap { group ->
+            listOf<TodayRow>(TodayRow.SlotHeader(group)) + group.items.map { TodayRow.Dose(it) }
+        }
+    }
+
+    if (state.loading) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = modifier.fillMaxSize().testTag("today_screen"),
+            contentPadding = PaddingValues(
+                start = MedboxSpacing.Space4,
+                end = MedboxSpacing.Space4,
+                top = MedboxSpacing.Space2,
+                bottom = MedboxSpacing.Space6
+            ),
+            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)
+        ) {
+            item(key = "header") {
+                TodayHeader(
+                    state = state,
+                    onJumpToToday = onJumpToToday,
+                    onOpenAssistant = onOpenAssistant
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-            ) {
-                days.forEach { day ->
-                    val bg by animateColorAsState(
-                        targetValue = when {
-                            day.isSelected -> MaterialTheme.colorScheme.primary
-                            day.isToday -> MaterialTheme.colorScheme.primaryContainer
-                            else -> MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        animationSpec = medboxEffects(),
-                        label = "day_pill_bg"
+            item(key = "week") {
+                TodayWeekStrip(
+                    state = state,
+                    onSelectDate = onSelectDate,
+                    onShiftWeek = onShiftWeek
+                )
+            }
+            item(key = "progress") {
+                TodayProgressCard(
+                    state = state,
+                    modifier = Modifier.testTag("today_progress_card")
+                )
+            }
+            item(key = "section") {
+                Text(
+                    text = if (state.isSelectedToday) "今日用药安排" else "${formatMonthDay(state.selectedDate)} 用药安排",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = MedboxSpacing.Space1)
+                )
+            }
+            if (state.availableSlots.size > 1) {
+                item(key = "filters") {
+                    TodayFilterRow(state = state, onSelectSlotFilter = onSelectSlotFilter)
+                }
+            }
+            if (state.totalCount == 0) {
+                item(key = "empty") {
+                    TodayEmptyCard(
+                        hasAnyMedication = state.hasAnyMedication,
+                        isToday = state.isSelectedToday,
+                        onAddMedication = onAddMedication,
+                        onOpenCalendar = onOpenCalendar
                     )
-                    val fg by animateColorAsState(
-                        targetValue = when {
-                            day.isSelected -> MaterialTheme.colorScheme.onPrimary
-                            day.isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                        animationSpec = medboxEffects(),
-                        label = "day_pill_fg"
-                    )
-                    Surface(
-                        onClick = { onSelectDate(day.localDate) },
-                        shape = MedboxShapes.medium,
-                        color = bg,
-                        contentColor = fg,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = minTouch, minHeight = minTouch)
-                            .semantics {
-                                role = Role.Tab
-                                selected = day.isSelected
-                                contentDescription = "${day.localDate} 星期${day.weekdayLabel}"
-                            }
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
-                        ) {
-                            Text(text = day.weekdayLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            Text(text = day.dayOfMonth, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        }
+                }
+            } else {
+                items(items = rows, key = { it.key }) { row ->
+                    when (row) {
+                        is TodayRow.SlotHeader -> TodaySlotHeader(
+                            group = row.group,
+                            isToday = state.isSelectedToday,
+                            onConfirmSlotGroup = onConfirmSlotGroup,
+                            modifier = medboxAnimateItem()
+                                .testTag("today_slot_group_${row.group.slot}")
+                        )
+
+                        is TodayRow.Dose -> TodayDoseCard(
+                            item = row.item,
+                            isToday = state.isSelectedToday,
+                            busy = row.item.occurrence.id in state.busyOccurrenceIds,
+                            onOpen = { activeItem = row.item },
+                            onConfirm = { onConfirmSingle(row.item) },
+                            modifier = medboxAnimateItem()
+                                .testTag("today_dose_item_${row.item.occurrence.id}")
+                        )
                     }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun TodayProgressHeroCard(state: TodayUiState, modifier: Modifier = Modifier) {
-    val allDone = state.totalCount > 0 && state.pendingCount == 0
-    val percent by animateIntAsState(
-        targetValue = (state.progressFraction * 100f).toInt(),
-        animationSpec = medboxSpatial(),
-        label = "today_percent"
-    )
-    val containerColor by animateColorAsState(
-        targetValue = if (allDone) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        animationSpec = medboxSpatial(),
-        label = "today_progress_container"
-    )
-    val (riseEnter, riseExit) = medboxRiseTransitions()
-    Surface(
-        shape = MedboxShapes.extraLarge,
-        color = containerColor,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("today_progress_card")
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(MedboxSpacing.Space5)
+    activeItem?.let { item ->
+        val actionable = state.isSelectedToday &&
+            (item.status == TodayDoseStatus.Pending || item.status == TodayDoseStatus.Missed)
+        val busy = item.occurrence.id in state.busyOccurrenceIds
+        MedboxBottomSheet(
+            title = item.medName,
+            onDismissRequest = { activeItem = null }
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(84.dp)) {
-                CircularProgressIndicator(
-                    progress = { state.progressFraction.coerceIn(0f, 1f) },
-                    modifier = Modifier.size(84.dp),
-                    strokeWidth = 8.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
+            Text(
+                text = doseMeta(item),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            item.stockSummary?.let { stock ->
+                Spacer(modifier = Modifier.height(MedboxSpacing.Space2))
                 Text(
-                    text = "$percent%",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
-                modifier = Modifier.weight(1f)
-            ) {
-                AnimatedContent(
-                    targetState = allDone,
-                    transitionSpec = { riseEnter togetherWith riseExit },
-                    label = "today_progress_title"
-                ) { done ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
-                    ) {
-                        Text(
-                            text = if (done) "今日已全部完成" else "已服 ${state.takenCount} / ${state.totalCount}",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (done) {
-                            MedboxStatusBadge(label = "已完成", tone = MedboxStatusTone.Ok)
-                        }
-                    }
-                }
-                Text(
-                    text = "待服 ${state.pendingCount} · 跳过 ${state.skippedCount}",
+                    text = "当前库存 $stock",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space4))
+            MedboxButton(
+                text = if (item.status == TodayDoseStatus.Taken) "已服用" else "确认服用",
+                onClick = {
+                    onConfirmSingle(item)
+                    activeItem = null
+                },
+                modifier = Modifier.fillMaxWidth().testTag("today_sheet_confirm_btn"),
+                enabled = actionable,
+                loading = busy
+            )
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space2))
+            MedboxButton(
+                text = if (item.status == TodayDoseStatus.Skipped) "已跳过" else "跳过本次",
+                onClick = {
+                    onSkipSingle(item)
+                    activeItem = null
+                },
+                modifier = Modifier.fillMaxWidth().testTag("today_sheet_skip_btn"),
+                variant = MedboxButtonVariant.Outlined,
+                enabled = actionable
+            )
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space3))
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+// ─── Header ────────────────────────────────────────────────────────────────────
+
 @Composable
-private fun TodaySlotGroupCard(
-    group: TodaySlotGroupUi,
-    isToday: Boolean,
-    busyIds: Set<String>,
-    onConfirmAll: () -> Unit,
-    onConfirmSingle: (TodayDoseItemUi) -> Unit,
-    onOpenDetail: (TodayDoseItemUi) -> Unit,
+private fun TodayHeader(
+    state: TodayUiState,
+    onJumpToToday: () -> Unit,
+    onOpenAssistant: () -> Unit
+) {
+    val greeting = remember { greetingFor(LocalTime.now().hour) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = greeting,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.testTag("today_heading").semantics { heading() }
+            )
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
+            if (state.isSelectedToday) {
+                Text(
+                    text = formatFullDate(state.todayDate),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "正在查看 ${state.selectedDate} 的安排",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(MedboxSpacing.Space2))
+                    Surface(
+                        onClick = onJumpToToday,
+                        shape = MedboxPillShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        Text(
+                            text = "回到今天",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+        MedboxTopbarPill(
+            label = "AI 助手",
+            onClick = onOpenAssistant,
+            modifier = Modifier.testTag("topbar_ai_pill"),
+            icon = Icons.Rounded.AutoAwesome,
+            contentDescriptionText = "打开 AI 助手"
+        )
+    }
+}
+
+// ─── Week strip ────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TodayWeekStrip(
+    state: TodayUiState,
+    onSelectDate: (String) -> Unit,
+    onShiftWeek: (Long) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().testTag("today_week_rail")) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = formatMonthRange(state.weekDays),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            WeekNavButton(
+                icon = Icons.Rounded.ChevronLeft,
+                description = "上一周",
+                onClick = { onShiftWeek(-1L) }
+            )
+            Spacer(modifier = Modifier.width(MedboxSpacing.Space1))
+            WeekNavButton(
+                icon = Icons.Rounded.ChevronRight,
+                description = "下一周",
+                onClick = { onShiftWeek(1L) }
+            )
+        }
+        Spacer(modifier = Modifier.height(MedboxSpacing.Space2))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            state.weekDays.forEach { day ->
+                TodayDayChip(
+                    day = day,
+                    onClick = { onSelectDate(day.localDate) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekNavButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(MedboxThemeTokens.minTouchTarget)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = description,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayDayChip(
+    day: TodayDayPillUi,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val borderColor by animateColorAsState(
-        targetValue = if (group.isNextFocus) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        },
+    val container by animateColorAsState(
+        targetValue = if (day.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
         animationSpec = medboxEffects(),
-        label = "slot_group_border"
+        label = "dayContainer"
     )
-    val borderWidth by animateDpAsState(
-        targetValue = if (group.isNextFocus) {
-            MedboxElevation.SelectedBorderWidth
-        } else {
-            MedboxElevation.BorderWidth
-        },
+    val content by animateColorAsState(
+        targetValue = if (day.isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         animationSpec = medboxEffects(),
-        label = "slot_group_border_width"
+        label = "dayContent"
     )
-    val border = BorderStroke(borderWidth, borderColor)
-    val fadeSpec = medboxEffects<Float>()
-    val sizeSpec = medboxSpatial<IntSize>()
-    val (stateEnter, stateExit) = medboxStateTransitions()
-    val focusState = when {
-        group.isNextFocus -> 1
-        group.allCompleted -> 2
-        else -> 0
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = container,
+        contentColor = content,
+        modifier = modifier.height(64.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+        ) {
+            Text(
+                text = day.weekdayLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = content.copy(alpha = 0.72f)
+            )
+            Text(
+                text = day.dayOfMonth,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (day.isToday && !day.isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+            )
+        }
     }
+}
+
+// ─── Progress card ─────────────────────────────────────────────────────────────
+
+@Composable
+private fun TodayProgressCard(
+    state: TodayUiState,
+    modifier: Modifier = Modifier
+) {
+    val total = state.totalCount
+    val handled = total > 0 && state.pendingCount == 0
+    val progress by animateFloatAsState(
+        targetValue = state.progressFraction.coerceIn(0f, 1f),
+        animationSpec = medboxSpatial(),
+        label = "todayProgress"
+    )
+    val percent = if (total > 0) (state.progressFraction * 100).toInt() else 0
+    val (riseEnter, riseExit) = medboxRiseTransitions()
 
     Surface(
         shape = MedboxShapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = border,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("today_slot_group_${group.slot}")
+        modifier = modifier.fillMaxWidth()
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(MedboxSpacing.Space4)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(
+                horizontal = MedboxSpacing.Space5,
+                vertical = MedboxSpacing.Space4
+            )
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    MedboxSlotChip(
-                        label = "${group.label} ${group.timeLabel}",
-                        slotKind = group.slot.toSlotKind()
-                    )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
                     AnimatedContent(
-                        targetState = focusState,
-                        transitionSpec = { stateEnter togetherWith stateExit },
-                        label = "slot_group_focus"
-                    ) { state ->
-                        when (state) {
-                            1 -> MedboxStatusBadge(label = "下一顿", tone = MedboxStatusTone.Info)
-                            2 -> MedboxStatusBadge(label = "已完成", tone = MedboxStatusTone.Ok)
-                            else -> Spacer(modifier = Modifier)
-                        }
+                        targetState = state.takenCount,
+                        transitionSpec = { riseEnter togetherWith riseExit },
+                        contentAlignment = Alignment.BottomStart,
+                        label = "takenCount"
+                    ) { value ->
+                        Text(
+                            text = value.toString(),
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
+                    Text(
+                        text = " / $total",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
                 }
-                AnimatedVisibility(
-                    visible = isToday && group.pendingCount > 0,
-                    enter = fadeIn(fadeSpec) + expandHorizontally(animationSpec = sizeSpec),
-                    exit = fadeOut(fadeSpec) + shrinkHorizontally(animationSpec = sizeSpec)
-                ) {
-                    MedboxButton(
-                        text = "全部已服 (${group.pendingCount})",
-                        onClick = onConfirmAll,
-                        variant = if (group.isNextFocus) MedboxButtonVariant.Filled else MedboxButtonVariant.Tonal,
-                        modifier = Modifier.testTag("today_batch_take_${group.slot}")
+                Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
+                Text(
+                    text = progressSummary(state),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (handled) {
+                    Spacer(modifier = Modifier.height(MedboxSpacing.Space2))
+                    MedboxStatusBadge(
+                        label = if (state.skippedCount == 0) "全部服用" else "全部处理",
+                        tone = MedboxStatusTone.Ok,
+                        icon = Icons.Rounded.Check
                     )
                 }
             }
-
-            group.items.forEach { item ->
-                key(item.occurrence.id) {
-                    val isBusy = item.occurrence.id in busyIds
-                    val isDone = item.status == TodayDoseStatus.Taken
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val nameColor by animateColorAsState(
-                        targetValue = if (isDone) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        animationSpec = medboxEffects(),
-                        label = "dose_name_color"
-                    )
-                    Surface(
-                        onClick = { onOpenDetail(item) },
-                        shape = MedboxShapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                        interactionSource = interactionSource,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("today_dose_item_${item.occurrence.id}")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(MedboxSpacing.Space3)
-                        ) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = item.medName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = nameColor,
-                                    textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
-                                ) {
-                                    Text(
-                                        text = buildString {
-                                            append(item.doseLabel)
-                                            if (item.mealSummary.isNotBlank()) append(" · ").append(item.mealSummary)
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (!item.stockSummary.isNullOrBlank()) {
-                                        MedboxStatusBadge(
-                                            label = item.stockSummary,
-                                            tone = if (item.isLowStock) MedboxStatusTone.Warn else MedboxStatusTone.Muted
-                                        )
-                                    }
-                                }
-                            }
-
-                            AnimatedContent(
-                                targetState = item.status,
-                                transitionSpec = { stateEnter togetherWith stateExit },
-                                label = "dose_status"
-                            ) { status ->
-                                when (status) {
-                                    TodayDoseStatus.Taken -> {
-                                        val timeStr = item.actedAtMillis?.let { formatHourMinute(it) }
-                                        MedboxStatusBadge(
-                                            label = if (timeStr != null) "已服 $timeStr" else "已服",
-                                            tone = MedboxStatusTone.Ok,
-                                            icon = Icons.Rounded.Check
-                                        )
-                                    }
-                                    TodayDoseStatus.Skipped -> {
-                                        MedboxStatusBadge(label = "已跳过", tone = MedboxStatusTone.Muted)
-                                    }
-                                    TodayDoseStatus.Expired -> {
-                                        MedboxStatusBadge(label = "已过期", tone = MedboxStatusTone.Danger)
-                                    }
-                                    TodayDoseStatus.Pending, TodayDoseStatus.Missed -> {
-                                        if (isToday) {
-                                            MedboxButton(
-                                                text = "已服",
-                                                onClick = { onConfirmSingle(item) },
-                                                variant = MedboxButtonVariant.Tonal,
-                                                loading = isBusy,
-                                                modifier = Modifier.testTag("today_take_btn_${item.occurrence.id}")
-                                            )
-                                        } else {
-                                            MedboxStatusBadge(
-                                                label = if (status == TodayDoseStatus.Missed) "漏服" else "待服",
-                                                tone = if (status == TodayDoseStatus.Missed) MedboxStatusTone.Danger else MedboxStatusTone.Warn
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(74.dp)) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.size(74.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 7.dp,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp
+                )
+                Text(
+                    text = if (total > 0) "$percent%" else "—",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
 }
 
-private fun String.toSlotKind(): MedboxSlotKind = when (this) {
-    "morning" -> MedboxSlotKind.Morning
-    "noon" -> MedboxSlotKind.Noon
-    "evening" -> MedboxSlotKind.Evening
-    "bedtime" -> MedboxSlotKind.Bedtime
-    else -> MedboxSlotKind.Custom
+// ─── Slot filter ───────────────────────────────────────────────────────────────
+
+@Composable
+private fun TodayFilterRow(
+    state: TodayUiState,
+    onSelectSlotFilter: (String?) -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    ) {
+        TodayFilterPill(
+            label = "全部",
+            count = state.totalCount,
+            selected = state.selectedSlotFilter == null,
+            onClick = { onSelectSlotFilter(null) },
+            modifier = Modifier.testTag("today_filter_all")
+        )
+        state.availableSlots.forEach { (slot, label) ->
+            TodayFilterPill(
+                label = label,
+                count = state.slotCounts[slot] ?: 0,
+                selected = state.selectedSlotFilter == slot,
+                onClick = { onSelectSlotFilter(slot) },
+                modifier = Modifier.testTag("today_filter_$slot")
+            )
+        }
+    }
 }
 
-private fun formatHourMinute(epochMillis: Long): String =
-    Instant.ofEpochMilli(epochMillis)
-        .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("HH:mm"))
+@Composable
+private fun TodayFilterPill(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val container by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        animationSpec = medboxEffects(),
+        label = "filterContainer"
+    )
+    val content by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = medboxEffects(),
+        label = "filterContent"
+    )
+    Surface(
+        onClick = onClick,
+        shape = MedboxPillShape,
+        color = container,
+        contentColor = content,
+        modifier = modifier.heightIn(min = 38.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = content.copy(alpha = 0.7f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+// ─── Slot group ────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TodaySlotHeader(
+    group: TodaySlotGroupUi,
+    isToday: Boolean,
+    onConfirmSlotGroup: (TodaySlotGroupUi) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val action = when {
+        isToday && group.pendingCount > 0 -> "batch"
+        group.items.isNotEmpty() && group.items.all { it.status == TodayDoseStatus.Taken } -> "taken"
+        group.allCompleted -> "handled"
+        !isToday && group.pendingCount > 0 -> "pending"
+        else -> "none"
+    }
+    val (stateEnter, stateExit) = medboxStateTransitions()
+    val sizeTransform = SizeTransform(clip = false) { _, _ -> MedboxMotion.spatial() }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth().padding(top = MedboxSpacing.Space1)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = slotIcon(group.slot),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(MedboxSpacing.Space2))
+            Text(
+                text = "${group.timeLabel} ${group.label}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (group.isNextFocus && group.pendingCount > 0) {
+                Spacer(modifier = Modifier.width(MedboxSpacing.Space2))
+                MedboxStatusBadge(label = "下一顿", tone = MedboxStatusTone.Warn)
+            }
+        }
+        AnimatedContent(
+            targetState = action,
+            transitionSpec = { (stateEnter togetherWith stateExit).using(sizeTransform) },
+            label = "slotAction"
+        ) { value ->
+            when (value) {
+                "batch" -> Surface(
+                    onClick = { onConfirmSlotGroup(group) },
+                    shape = MedboxPillShape,
+                    color = if (group.isNextFocus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = if (group.isNextFocus) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.testTag("today_batch_take_${group.slot}")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "全部已服(${group.pendingCount}种)",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                "taken" -> MedboxStatusBadge(
+                    label = "已全部服用",
+                    tone = MedboxStatusTone.Ok,
+                    icon = Icons.Rounded.Check
+                )
+
+                "handled" -> MedboxStatusBadge(label = "已全部处理", tone = MedboxStatusTone.Ok)
+                "pending" -> MedboxStatusBadge(label = "待服用", tone = MedboxStatusTone.Warn)
+                else -> Spacer(modifier = Modifier.width(0.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayDoseCard(
+    item: TodayDoseItemUi,
+    isToday: Boolean,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val taken = item.status == TodayDoseStatus.Taken
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (taken) 0.62f else 1f,
+        animationSpec = medboxEffects(),
+        label = "doseAlpha"
+    )
+    val meta = doseMeta(item)
+
+    Surface(
+        onClick = onOpen,
+        shape = MedboxShapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .alpha(contentAlpha)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Medication,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f).alpha(contentAlpha)) {
+                Text(
+                    text = item.medName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (meta.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                item.stockSummary?.let { stock ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MedboxStatusBadge(
+                        label = stock,
+                        tone = if (item.isLowStock) MedboxStatusTone.Warn else MedboxStatusTone.Ok
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            TodayDoseAction(item = item, isToday = isToday, busy = busy, onConfirm = onConfirm)
+        }
+    }
+}
+
+@Composable
+private fun TodayDoseAction(
+    item: TodayDoseItemUi,
+    isToday: Boolean,
+    busy: Boolean,
+    onConfirm: () -> Unit
+) {
+    val occurrenceId = item.occurrence.id
+    val status = item.status
+    if (!isToday || status == TodayDoseStatus.Skipped || status == TodayDoseStatus.Expired) {
+        val (label, tone) = when (status) {
+            TodayDoseStatus.Pending -> "待服" to MedboxStatusTone.Muted
+            TodayDoseStatus.Missed -> "漏服" to MedboxStatusTone.Warn
+            TodayDoseStatus.Skipped -> "已跳过" to MedboxStatusTone.Muted
+            TodayDoseStatus.Expired -> "已过期" to MedboxStatusTone.Muted
+            TodayDoseStatus.Taken -> "已服用" to MedboxStatusTone.Ok
+        }
+        MedboxStatusBadge(label = label, tone = tone)
+        return
+    }
+
+    val (stateEnter, stateExit) = medboxStateTransitions()
+    AnimatedContent(
+        targetState = status == TodayDoseStatus.Taken,
+        transitionSpec = { stateEnter togetherWith stateExit },
+        label = "takeAction"
+    ) { taken ->
+        if (taken) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .testTag("today_take_btn_$occurrenceId")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "已服用",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    .clickable(enabled = !busy, role = Role.Button, onClick = onConfirm)
+                    .testTag("today_take_btn_$occurrenceId")
+            )
+        }
+    }
+}
+
+// ─── Empty state ───────────────────────────────────────────────────────────────
+
+@Composable
+private fun TodayEmptyCard(
+    hasAnyMedication: Boolean,
+    isToday: Boolean,
+    onAddMedication: () -> Unit,
+    onOpenCalendar: () -> Unit
+) {
+    val title = when {
+        !hasAnyMedication -> "还没有添加药品"
+        isToday -> "今天没有用药安排"
+        else -> "当天没有用药安排"
+    }
+    val description = if (hasAnyMedication) {
+        "可以检查提醒时段，或添加新的药品。"
+    } else {
+        "添加第一盒药，开始提醒按时服药。"
+    }
+    Surface(
+        shape = MedboxShapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(if (hasAnyMedication) "today_no_schedule_state" else "today_empty_state")
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp)
+        ) {
+            Image(
+                painter = painterResource(R.drawable.mascot_empty),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.height(150.dp)
+            )
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space3))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space4))
+            MedboxButton(
+                text = "添加药品",
+                onClick = onAddMedication,
+                leadingIcon = Icons.Rounded.Add
+            )
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
+            MedboxButton(
+                text = "查看用药日历",
+                onClick = onOpenCalendar,
+                variant = MedboxButtonVariant.Text
+            )
+        }
+    }
+}
+
+// ─── Formatting ────────────────────────────────────────────────────────────────
+
+private val weekdayNames = listOf("一", "二", "三", "四", "五", "六", "日")
+
+private fun parseDate(value: String): LocalDate? = runCatching { LocalDate.parse(value) }.getOrNull()
+
+private fun greetingFor(hour: Int): String = when (hour) {
+    in 5..10 -> "早上好"
+    in 11..13 -> "中午好"
+    in 14..17 -> "下午好"
+    else -> "晚上好"
+}
+
+private fun formatMonthDay(localDate: String): String {
+    val date = parseDate(localDate) ?: return localDate
+    return "${date.monthValue} 月 ${date.dayOfMonth} 日"
+}
+
+private fun formatFullDate(localDate: String): String {
+    val date = parseDate(localDate) ?: return localDate
+    return "${date.monthValue} 月 ${date.dayOfMonth} 日 · 星期${weekdayNames[date.dayOfWeek.value - 1]}"
+}
+
+private fun formatMonthRange(weekDays: List<TodayDayPillUi>): String {
+    val first = weekDays.firstOrNull()?.let { parseDate(it.localDate) } ?: return ""
+    val last = weekDays.lastOrNull()?.let { parseDate(it.localDate) } ?: return "${first.monthValue}月"
+    return if (first.monthValue == last.monthValue) {
+        "${first.monthValue}月"
+    } else {
+        "${first.monthValue}月 - ${last.monthValue}月"
+    }
+}
+
+private fun progressSummary(state: TodayUiState): String = when {
+    state.totalCount == 0 && state.isSelectedToday -> "今天没有用药计划"
+    state.totalCount == 0 -> "当天没有用药计划"
+    state.pendingCount > 0 && state.isSelectedToday -> "还有 ${state.pendingCount} 次待服用"
+    state.pendingCount > 0 -> "当天还有 ${state.pendingCount} 次待服用"
+    state.skippedCount > 0 -> "已全部处理，其中 ${state.skippedCount} 次跳过"
+    else -> "已全部服用"
+}
+
+private fun doseMeta(item: TodayDoseItemUi): String =
+    listOf(item.doseLabel.ifBlank { item.dosageText }, item.mealSummary)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+
+private fun slotIcon(slot: String): ImageVector = when (slot) {
+    "morning" -> Icons.Rounded.WbSunny
+    "noon" -> Icons.Rounded.LightMode
+    "evening" -> Icons.Rounded.WbTwilight
+    "bedtime" -> Icons.Rounded.Bedtime
+    else -> Icons.Rounded.Schedule
+}

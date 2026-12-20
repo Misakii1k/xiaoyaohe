@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -218,7 +219,6 @@ fun SettingsHomeScreen(
                 onClick = { showProfileSheet = true },
                 shape = MedboxShapes.extraLarge,
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
                 interactionSource = interactionSource,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -284,8 +284,6 @@ fun SettingsHomeScreen(
                     icon = Icons.Rounded.NotificationsActive,
                     title = "提醒时段与闹钟策略",
                     subtitle = if (state.prefs.notificationsEnabled) "已开启 · ${state.periods.count { it.enabled }} 个时段" else "定时提醒已暂停",
-                    badgeText = if (state.prefs.notificationsEnabled) "已开启" else "已暂停",
-                    badgeTone = if (state.prefs.notificationsEnabled) MedboxStatusTone.Ok else MedboxStatusTone.Muted,
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_REMINDERS) },
                     testTag = "settings_row_reminders"
                 )
@@ -299,9 +297,8 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.BatteryChargingFull,
                     title = "权限与后台防杀保活",
-                    subtitle = state.system.deviceInfo.oemDisplayName,
-                    badgeText = if (state.system.permissions.allCriticalReady && state.system.ignoringBatteryOpt) "就绪" else "需检查",
-                    badgeTone = if (state.system.permissions.allCriticalReady && state.system.ignoringBatteryOpt) MedboxStatusTone.Ok else MedboxStatusTone.Warn,
+                    subtitle = "${state.system.deviceInfo.oemDisplayName} · " +
+                        if (state.system.permissions.allCriticalReady && state.system.ignoringBatteryOpt) "后台运行正常" else "需要检查",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_KEEP_ALIVE) },
                     testTag = "settings_row_keep_alive"
                 )
@@ -322,8 +319,6 @@ fun SettingsHomeScreen(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "AI 助手与模型密钥",
                     subtitle = if (state.system.hasStoredAiKey) "已加密保存" else "尚未配置自定义模型密钥",
-                    badgeText = if (state.system.hasStoredAiKey) "已配置" else "未配置",
-                    badgeTone = if (state.system.hasStoredAiKey) MedboxStatusTone.Ok else MedboxStatusTone.Muted,
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_AI) },
                     testTag = "settings_row_ai"
                 )
@@ -1557,29 +1552,35 @@ private fun SettingsSubpageScaffold(
             .background(MaterialTheme.colorScheme.background)
             .testTag(testTag)
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = MedboxSpacing.Space4, vertical = MedboxSpacing.Space3)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                onClick = onBack,
+                shape = MedboxPillShape,
+                color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = MedboxSpacing.Space2, vertical = MedboxSpacing.Space2)
+                    .size(44.dp)
+                    .testTag("settings_subpage_back_btn")
             ) {
-                MedboxIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescriptionText = "返回设置",
-                    onClick = onBack,
-                    modifier = Modifier.testTag("settings_subpage_back_btn")
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() }
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回设置",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
+            Spacer(modifier = Modifier.width(MedboxSpacing.Space3))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() }
+            )
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
@@ -1600,23 +1601,24 @@ private fun SettingsNavCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = MedboxShapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
-            modifier = Modifier.padding(MedboxSpacing.Space3)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = MedboxSpacing.Space2, bottom = MedboxSpacing.Space2)
+        )
+        Surface(
+            shape = MedboxShapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = MedboxSpacing.Space2, vertical = MedboxSpacing.Space1)
-            )
-            content()
+            Column(
+                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
+                modifier = Modifier.padding(MedboxSpacing.Space2)
+            ) {
+                content()
+            }
         }
     }
 }
@@ -1627,9 +1629,7 @@ private fun SettingsRowItem(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    testTag: String,
-    badgeText: String? = null,
-    badgeTone: MedboxStatusTone = MedboxStatusTone.Muted
+    testTag: String
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
@@ -1650,7 +1650,20 @@ private fun SettingsRowItem(
                 .fillMaxWidth()
                 .padding(horizontal = MedboxSpacing.Space2, vertical = MedboxSpacing.Space3)
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Surface(
+                shape = MedboxPillShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -1658,9 +1671,6 @@ private fun SettingsRowItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            if (badgeText != null) {
-                MedboxStatusBadge(label = badgeText, tone = badgeTone)
             }
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
@@ -1676,24 +1686,28 @@ private fun SettingsSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = MedboxShapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(MedboxSpacing.Space4)
+                .padding(start = MedboxSpacing.Space2, bottom = MedboxSpacing.Space2)
+                .semantics { heading() }
+        )
+        Surface(
+            shape = MedboxShapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() }
-            )
-            content()
+            Column(
+                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(MedboxSpacing.Space4)
+            ) {
+                content()
+            }
         }
     }
 }
@@ -1736,8 +1750,7 @@ private fun PermissionActionRow(
 ) {
     Surface(
         shape = MedboxShapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)

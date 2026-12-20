@@ -272,28 +272,34 @@ fun MedEditScreen(
                 },
                 label = "med_edit_step"
             ) { step ->
-                when (step) {
-                    1 -> Step1BasicProfile(
-                        state = state,
-                        showIdentityFields = showIdentityFields,
-                        onToggleIdentity = { showIdentityFields = !showIdentityFields },
-                        onPickPhoto = { imagePicker.launch("image/*") },
-                        viewModel = viewModel
-                    )
-                    2 -> Step2DosageAndSchedule(
-                        state = state,
-                        onOpenDoseUnit = { showDoseUnitSheet = true },
-                        onOpenTimePicker = { slot -> timePickerSlot = slot },
-                        onOpenCycleStartPicker = { showCycleStartPicker = true },
-                        viewModel = viewModel
-                    )
-                    else -> Step3InventoryAndExpiry(
-                        state = state,
-                        onOpenStockUnit = { showStockUnitSheet = true },
-                        onOpenPackageUnit = { showPackageUnitSheet = true },
-                        onOpenExpiryPicker = { showExpiryPicker = true },
-                        viewModel = viewModel
-                    )
+                // Each step emits several section cards; without this column they all stack on top of each other.
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    when (step) {
+                        1 -> Step1BasicProfile(
+                            state = state,
+                            showIdentityFields = showIdentityFields,
+                            onToggleIdentity = { showIdentityFields = !showIdentityFields },
+                            onPickPhoto = { imagePicker.launch("image/*") },
+                            viewModel = viewModel
+                        )
+                        2 -> Step2DosageAndSchedule(
+                            state = state,
+                            onOpenDoseUnit = { showDoseUnitSheet = true },
+                            onOpenTimePicker = { slot -> timePickerSlot = slot },
+                            onOpenCycleStartPicker = { showCycleStartPicker = true },
+                            viewModel = viewModel
+                        )
+                        else -> Step3InventoryAndExpiry(
+                            state = state,
+                            onOpenStockUnit = { showStockUnitSheet = true },
+                            onOpenPackageUnit = { showPackageUnitSheet = true },
+                            onOpenExpiryPicker = { showExpiryPicker = true },
+                            viewModel = viewModel
+                        )
+                    }
                 }
             }
 
