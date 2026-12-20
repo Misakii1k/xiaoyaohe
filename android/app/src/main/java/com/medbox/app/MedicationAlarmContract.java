@@ -722,7 +722,7 @@ final class MedicationAlarmContract {
         return false;
     }
 
-    /** 取消所有强提醒与全屏提醒相关通知，同时严格保留常驻保活服务通知 */
+    /** 取消所有强提醒与全屏提醒相关通知 */
     public static void cancelAllAlarmNotifications(Context context) {
         if (context == null) return;
         try {
@@ -734,7 +734,6 @@ final class MedicationAlarmContract {
                     for (StatusBarNotification sbn : sbns) {
                         if (sbn == null) continue;
                         int notifId = sbn.getId();
-                        if (notifId == KeepAliveService.NOTIF_ID) continue;
                         String channelId = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && sbn.getNotification() != null
                             ? sbn.getNotification().getChannelId()
                             : null;

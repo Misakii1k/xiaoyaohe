@@ -113,14 +113,6 @@ import com.google.zxing.Result
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import androidx.compose.ui.input.pointer.pointerInput
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.shapes.Capsule
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -581,7 +573,6 @@ class MedicationAlarmActivity : ComponentActivity() {
 
         // 每秒跳动排序放在内容之前初始化，供 footer 引用
 
-        val backdrop = rememberLayerBackdrop()
         val occurrenceCount = data?.optJSONArray("occurrences")?.length() ?: 0
 
         val openScanner: (Boolean) -> Unit = { emergency ->
@@ -603,9 +594,7 @@ class MedicationAlarmActivity : ComponentActivity() {
                 .background(Background)
         ) {
             DecorLayer(
-                Modifier
-                    .matchParentSize()
-                    .layerBackdrop(backdrop)
+                Modifier.matchParentSize()
             )
 
             // 布局：上方可滚动的「时间 + 药品清单」，下方固定的操作区。
@@ -629,7 +618,6 @@ class MedicationAlarmActivity : ComponentActivity() {
                     if (isGroup && data != null) {
                         GroupBody(
                             data,
-                            backdrop,
                             canAct = !locked && !autoResolved.value && slideUnlockedState.value && occurrenceCount >= 2,
                         )
                     } else {
@@ -671,7 +659,6 @@ class MedicationAlarmActivity : ComponentActivity() {
                         else -> ActionButtons(
                             groupPayload = isGroup,
                             occurrenceCount = occurrenceCount,
-                            backdrop = backdrop,
                         )
                     }
                 }
@@ -834,7 +821,7 @@ class MedicationAlarmActivity : ComponentActivity() {
 
     /** 组载荷：一张卡片列出本时段所有药，行间细线分隔；多种药时每行可单独「已服 / 跳过」。 */
     @Composable
-    private fun GroupBody(data: JSONObject, backdrop: Backdrop, canAct: Boolean) {
+    private fun GroupBody(data: JSONObject, canAct: Boolean) {
         val occurrences = data.optJSONArray("occurrences")
         val count = occurrences?.length() ?: 0
         if (count == 0) return
@@ -843,7 +830,8 @@ class MedicationAlarmActivity : ComponentActivity() {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color.White.copy(alpha = 0.82f))
+                .background(Color.White)
+                .border(1.dp, Ink.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
                 .padding(horizontal = 18.dp, vertical = 6.dp)
         ) {
             var first = true
@@ -853,13 +841,13 @@ class MedicationAlarmActivity : ComponentActivity() {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.copy(alpha = 0.07f)))
                 }
                 first = false
-                MedicationRow(occurrence, backdrop, canAct)
+                MedicationRow(occurrence, canAct)
             }
         }
     }
 
     @Composable
-    private fun MedicationRow(occurrence: JSONObject, backdrop: Backdrop, canAct: Boolean) {
+    private fun MedicationRow(occurrence: JSONObject, canAct: Boolean) {
         val name = occurrence.optString("medName")
         val dose = occurrence.optString("dose")
         val occurrenceId = occurrence.optString("occurrenceId")
@@ -891,11 +879,11 @@ class MedicationAlarmActivity : ComponentActivity() {
             }
             if (canAct && occurrenceId.isNotEmpty()) {
                 Spacer(Modifier.width(10.dp))
-                PillAction(label = "已服", fg = GreenDeep, backdrop = backdrop) {
+                PillAction(label = "已服", fg = GreenDeep) {
                     queueOccurrence(MedicationAlarmContract.ACTION_TAKEN, occurrenceId)
                 }
                 Spacer(Modifier.width(8.dp))
-                PillAction(label = "跳过", fg = Red, backdrop = backdrop) {
+                PillAction(label = "跳过", fg = Red) {
                     queueOccurrence(MedicationAlarmContract.ACTION_SKIP, occurrenceId)
                 }
             }
@@ -1073,30 +1061,28 @@ class MedicationAlarmActivity : ComponentActivity() {
 
     /** 解锁后的操作：一个主按钮 + 并排两个次要按钮，三个动作一屏可见。 */
     @Composable
-    private fun ActionButtons(groupPayload: Boolean, occurrenceCount: Int, backdrop: Backdrop) {
+    private fun ActionButtons(groupPayload: Boolean, occurrenceCount: Int) {
         val multi = groupPayload && occurrenceCount >= 2
         PrimaryGradientButton(label = if (multi) "全部已服用" else "已服用") {
             act(if (groupPayload) MedicationAlarmContract.ACTION_ALL_TAKEN else MedicationAlarmContract.ACTION_TAKEN)
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth()) {
-            GlassButton(
+            SolidAlarmCapsuleButton(
                 label = "10 分钟后提醒",
-                container = Color.White.copy(alpha = 0.30f),
+                container = Color.White,
                 contentColor = GreenDeep,
                 onClick = { act(MedicationAlarmContract.ACTION_SNOOZE) },
-                backdrop = backdrop,
                 modifier = Modifier.weight(1.4f),
             )
             Spacer(Modifier.width(12.dp))
-            GlassButton(
+            SolidAlarmCapsuleButton(
                 label = if (multi) "全部跳过" else "跳过",
-                container = Color.White.copy(alpha = 0.30f),
+                container = Color.White,
                 contentColor = Red,
                 onClick = {
                     act(if (groupPayload) MedicationAlarmContract.ACTION_ALL_SKIPPED else MedicationAlarmContract.ACTION_SKIP)
                 },
-                backdrop = backdrop,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1344,7 +1330,7 @@ class MedicationAlarmActivity : ComponentActivity() {
                     Spacer(Modifier.height(20.dp))
                     Box(
                         Modifier
-                            .clip(Capsule())
+                            .clip(CircleShape)
                             .background(Color.White)
                             .clickable { requestCameraPermissionSafely() }
                             .padding(horizontal = 26.dp, vertical = 14.dp)
@@ -1374,7 +1360,7 @@ class MedicationAlarmActivity : ComponentActivity() {
                 ) {
                     Box(
                         Modifier
-                            .clip(Capsule())
+                            .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.16f))
                             .clickable { onClose() }
                             .padding(horizontal = 24.dp, vertical = 13.dp)
@@ -1388,7 +1374,7 @@ class MedicationAlarmActivity : ComponentActivity() {
                         Spacer(Modifier.width(16.dp))
                         Box(
                             Modifier
-                                .clip(Capsule())
+                                .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.16f))
                                 .clickable { onEmergencyTriggered() }
                                 .padding(horizontal = 20.dp, vertical = 13.dp)
@@ -1798,74 +1784,38 @@ class MedicationAlarmActivity : ComponentActivity() {
                 .fillMaxWidth()
                 .height(if (care) 66.dp else 58.dp)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .clip(Capsule())
-                .background(
-                    Brush.horizontalGradient(listOf(GreenBright, Green))
-                )
+                .clip(CircleShape)
+                .background(GreenDeep)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            // 顶部受光高光条
-            Canvas(Modifier.matchParentSize()) {
-                drawRect(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.42f),
-                            Color.Transparent,
-                        ),
-                        endY = size.height * 0.55f,
-                    )
-                )
-            }
             BasicText(
                 label,
                 style = TextStyle(
                     fontSize = if (care) 22.sp else 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    shadow = Shadow(color = Color(0x33000000), blurRadius = 8f),
                 ),
             )
         }
     }
 
-    /** 玻璃胶囊按钮（vibrancy + blur + lens，官方 LiquidButton 同款效果组合） */
+    /** 实色 M3E 胶囊按钮（下线液态玻璃模糊滤镜，纯实色 + 1dp 物理微边框） */
     @Composable
-    private fun GlassButton(
+    private fun SolidAlarmCapsuleButton(
         label: String,
         container: Color,
         contentColor: Color,
         onClick: () -> Unit,
-        backdrop: Backdrop,
         modifier: Modifier = Modifier,
-        useLens: Boolean = true,
     ) {
         val care = careModeState.value
         Box(
             modifier
                 .height(if (care) 64.dp else 56.dp)
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { Capsule() },
-                    effects = {
-                        vibrancy()
-                        blur(4f.dp.toPx())
-                        if (useLens) lens(12f.dp.toPx(), 24f.dp.toPx())
-                    },
-                    onDrawSurface = {
-                        if (container != Color.Transparent) drawRect(container)
-                        drawRect(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.55f),
-                                    Color.White.copy(alpha = 0.08f),
-                                    Color.Transparent
-                                ),
-                                endY = size.height * 0.5f
-                            )
-                        )
-                    }
-                )
+                .clip(CircleShape)
+                .background(container)
+                .border(1.dp, Ink.copy(alpha = 0.12f), CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
@@ -1873,7 +1823,7 @@ class MedicationAlarmActivity : ComponentActivity() {
         }
     }
 
-    /** 幽灵按钮：透明背景 + 文字色胶囊（危险/次要操作） */
+    /** 幽灵按钮：实色浅底 + 文字色胶囊（危险/次要操作） */
     @Composable
     private fun GhostButton(label: String, contentColor: Color, onClick: () -> Unit) {
         val care = careModeState.value
@@ -1881,8 +1831,9 @@ class MedicationAlarmActivity : ComponentActivity() {
             Modifier
                 .fillMaxWidth()
                 .height(if (care) 60.dp else 52.dp)
-                .clip(Capsule())
-                .background(contentColor.copy(alpha = 0.07f))
+                .clip(CircleShape)
+                .background(contentColor.copy(alpha = 0.08f))
+                .border(1.dp, contentColor.copy(alpha = 0.22f), CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
@@ -1897,32 +1848,22 @@ class MedicationAlarmActivity : ComponentActivity() {
         }
     }
 
-    /** 单药行小操作钮：同款玻璃材质，44dp 高（关怀模式抬高至 50dp）。 */
+    /** 单药行操作钮：纯实色材质，严格满足 ≥ 48dp 热区（关怀模式抬高至 52dp）。 */
     @Composable
     private fun PillAction(
         label: String,
         fg: Color,
-        backdrop: Backdrop,
         onClick: () -> Unit
     ) {
         val care = careModeState.value
         Box(
             Modifier
-                .height(if (care) 50.dp else 44.dp)
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { Capsule() },
-                    effects = {
-                        vibrancy()
-                        blur(3f.dp.toPx())
-                        lens(9f.dp.toPx(), 18f.dp.toPx())
-                    },
-                    onDrawSurface = {
-                        drawRect(Color.White.copy(alpha = 0.42f))
-                    }
-                )
+                .height(if (care) 52.dp else 48.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFF3F6F4))
+                .border(1.dp, fg.copy(alpha = 0.28f), CircleShape)
                 .clickable(onClick = onClick)
-                .padding(horizontal = if (care) 16.dp else 14.dp),
+                .padding(horizontal = if (care) 18.dp else 16.dp),
             contentAlignment = Alignment.Center
         ) {
             GlassText(label, if (care) 17.sp else 14.sp, if (care) FontWeight.Bold else FontWeight.SemiBold, fg)

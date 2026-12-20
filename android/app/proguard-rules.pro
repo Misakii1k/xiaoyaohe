@@ -1,21 +1,20 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard / R8 rules for pure native 小药盒 Android app
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep legacy one-shot exporter JavascriptInterface methods (removable after v1.6.0)
+-keepclassmembers class com.medbox.app.nativeapp.migration.LegacyExportBridge$ExportJsBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep kotlinx.serialization serializers & Room entities
+-keepattributes *Annotation*, InnerClasses, Signature
+-keepclassmembers class com.medbox.app.nativeapp.**$$serializer { *; }
+-keepclassmembers class com.medbox.app.nativeapp.** {
+    *** Companion;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Alarm BroadcastReceivers & Services invoked by Android OS
+-keep class com.medbox.app.MedicationAlarmReceiver { *; }
+-keep class com.medbox.app.MedicationAlarmBootReceiver { *; }
+-keep class com.medbox.app.ReminderTimeChangeReceiver { *; }
+-keep class com.medbox.app.AlarmRingService { *; }
+-keep class com.medbox.app.MedboxAccessibilityService { *; }

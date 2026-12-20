@@ -188,3 +188,24 @@ Updated: 2026-12-20
   - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (30 tests)` in 41.706s**（含阶段 8 新增 4 项真机实测：31 工具三档权限拦截与 `undo_last_assistant_action` 撤销、明文/加密备份零密钥泄漏与非破坏式合并导入、真实本机回环 TCP 加密双库同步收敛、AI 助手用药卡内嵌原位「已服」打卡→取消闹钟通知→扣库存 15→14→5 秒 Undo 恢复 15 与会话抽屉）。
   - 注：两台实体手机跨设备实网云同步与局域网同步留待阶段 10 真机综合验收清单由用户双机复核。
 - **下一步**：进入阶段 9（原生更新器 `NativeAppUpdater`、闹钟页彻底移除 `io.github.kyant0:backdrop` 液态玻璃、门禁核验后切换 `MainActivity` 为原生入口并退场 Capacitor/Cordova/Web 主站）。
+
+---
+
+## Phase 9：原生更新器与旧 WebView / Capacitor 彻底退场（DONE）
+
+- **交付文件**：
+  - `android/app/src/main/java/com/medbox/app/lansync/{ApkIntegrity,ResumableHttpDownloader}.java`（提升为 `public`、新增流式 `sha256File` 与内置 `formatBytes`，彻底解除对 `ApkDistributionPlugin` 的耦合）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/update/NativeAppUpdater.kt`（纯原生 APK 更新器：读取 `/version.json`、强制 HTTPS + 官方域名白名单 `xiaoyaohe.pages.dev`、4 线程 HTTP Range 断点续传、SHA-256 + 包名 + 签名证书 + 防降级四重验签且错包立删、局域网 38473 探针、静默低优先级通知前台免打扰、`canRequestPackageInstalls` + `FileProvider` 系统安装器拉起；**彻底移除 Web Bundle 热更新通道**）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/platform/reminders/PendingAlarmActionReplayer.kt`（将锁屏闹钟页/通知栏挂起的「已服/跳过」动作直连 Room 事务并精确 acknowledge）
+  - `android/app/src/main/java/com/medbox/app/MedicationAlarmActivity.kt`（彻底移除 `io.github.kyant0:backdrop` 与 `shapes` 液态玻璃滤镜，改为纯实色 M3E 胶囊按钮 + 1dp 物理微边框 + ≥48dp/52dp 热区）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/MainActivity.kt`（切换为正式 `MAIN/LAUNCHER` 入口，冷启动零 WebView 实例化，仅当检测到未迁移旧版 `https_localhost_0.indexeddb.leveldb` 或 `WSSecureStorageSharedPreferences.xml` 且 Room 为空时才拉起一次性只读导入器；`onResume` 自动重放锁屏闹钟动作并重排精确闹钟）
+  - 清理旧系统组件与依赖：更新 `AndroidManifest.xml`、`settings.gradle`、`app/build.gradle`、`proguard-rules.pro`、`MedicationAlarmBootReceiver.java`、`MedicationAlarmContract.java`、`ReminderTimeChangeReceiver.java`；**删除** `MainActivity.java`、`KeepAliveService.java`、6 个 `*Plugin.java`、`LanSyncSessionTest.java`、`assets/public/` 与 `capacitor.*.json`（仅保留最小只读一次性 `assets/legacy-migration/exporter.{html,js}`，移除目标版本 `v1.6.0`）
+  - 接线 `NativeAppContainer.kt`、`MedboxApp.kt`、`SettingsViewModel.kt`、`SettingsScreen.kt`（软件更新子页全流程检查/4 线程下载/四重校验/安装）
+  - `android/app/src/test/java/com/medbox/app/nativeapp/Phase9UpdateAndZeroWebTest.kt`
+- **验证结果**：
+  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease`：**BUILD SUCCESSFUL**，JVM 单测 **72/72 PASS**（15 suites，含 4 线程 HTTP Range 下载校验、SHA-256 篡改删包拦截、HTTPS 白名单、全仓零 Capacitor/零 backdrop/零 `assets/public`/核心启动链零 WebView 静态审计）。
+  - 真机 `PHK110`（Android 16 / API 36）纯原生无 Capacitor 包全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (30 tests)` in 38.65s**。
+  - **Release APK 体积、内容与签名比对**：
+    - 旧版 v1.4.3 Release APK：`21,140,651` 字节（`20.16 MB`），签名 SHA-256：`a6b6d925609abff7c65f1688a34b91bd3fdb603921f43a8e9ede880edba75321`
+    - 新版纯原生 Release APK：`21,132,970` 字节（`20.15 MB`，**净减 `7,681` 字节 / `-0.01 MB`**），SHA-256：`35323e777b3672981f524120a70d2b13493b01a11b6b144cc3ba4089b8e64eb9`；签名 SHA-256 与 v1.4.3 **100% 一致**；APK 仅含 `assets/dexopt/baseline.prof{,m}` 与 `assets/legacy-migration/exporter.{html,js}`，禁项扫描 `0`。
+- **下一步**：进入阶段 10（真机 `PHK110` 执行真实 v1.4.3 Release APK → 纯原生 Release APK 覆盖升级验证、断网冷启动、无障碍/UI 检查、同步更新 `design/design.md`、`docs/architecture/native-feature-parity.md`、`docs/releases/GUIDE.md` 并汇总 9 项验收矩阵）。

@@ -24,6 +24,7 @@ import com.medbox.app.nativeapp.platform.tts.NativeTtsController
 import com.medbox.app.nativeapp.sync.backup.LocalBackupService
 import com.medbox.app.nativeapp.sync.cloud.CloudSyncClient
 import com.medbox.app.nativeapp.sync.lan.LanSyncManager
+import com.medbox.app.nativeapp.update.NativeAppUpdater
 import java.io.File
 
 /**
@@ -54,6 +55,7 @@ class NativeAppContainer(
     val localBackupService by lazy { LocalBackupService(database) }
     val llmStreamingClient by lazy { LlmStreamingClient() }
     val assistantToolRegistry by lazy { AssistantToolRegistry(this) }
+    val appUpdater by lazy { NativeAppUpdater(appContext) }
 
     fun isIgnoringBatteryOptimizations(): Boolean =
         NativePowerSettings.isIgnoringBatteryOptimizations(appContext)

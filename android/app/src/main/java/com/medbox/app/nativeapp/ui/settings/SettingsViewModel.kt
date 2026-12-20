@@ -23,6 +23,11 @@ import com.medbox.app.nativeapp.sync.cloud.CloudCrypto
 import com.medbox.app.nativeapp.sync.lan.LanKnownPeer
 import com.medbox.app.nativeapp.sync.lan.LanSyncCrypto
 import com.medbox.app.nativeapp.sync.lan.LanSyncManager
+import com.medbox.app.nativeapp.update.AppReleaseManifest
+import com.medbox.app.nativeapp.update.NativeAppUpdater
+import com.medbox.app.nativeapp.update.UpdateCheckResult
+import com.medbox.app.nativeapp.update.UpdateDownloadProgress
+import com.medbox.app.nativeapp.update.VerifiedApkInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +68,16 @@ data class SettingsSystemSnapshot(
     val diagnosticsText: String = ""
 )
 
+data class UpdateUiState(
+    val checking: Boolean = false,
+    val downloading: Boolean = false,
+    val checkResult: UpdateCheckResult? = null,
+    val progress: UpdateDownloadProgress = UpdateDownloadProgress(),
+    val verifiedApk: VerifiedApkInfo? = null,
+    val statusText: String? = null,
+    val errorText: String? = null
+)
+
 data class SettingsUiState(
     val prefs: NativeUserPreferences = NativeUserPreferences(),
     val periods: List<ReminderPeriodEntity> = emptyList(),
@@ -70,7 +85,8 @@ data class SettingsUiState(
     val system: SettingsSystemSnapshot = SettingsSystemSnapshot(),
     val busy: Boolean = false,
     val cloudStatusText: String? = null,
-    val lanStatusText: String? = null
+    val lanStatusText: String? = null,
+    val update: UpdateUiState = UpdateUiState()
 )
 
 sealed interface SettingsEvent {
@@ -87,6 +103,7 @@ class SettingsViewModel(
     private val systemSnapshotFlow = MutableStateFlow(SettingsSystemSnapshot())
     private val busyFlow = MutableStateFlow(false)
     private val statusPairFlow = MutableStateFlow<Pair<String?, String?>>(null to null)
+    private val updateStateFlow = MutableStateFlow(UpdateUiState())
 
     private val _events = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
@@ -106,8 +123,9 @@ class SettingsViewModel(
         ) { prefs, periods, meds -> Triple(prefs, periods, meds) },
         systemSnapshotFlow,
         busyFlow,
-        statusPairFlow
-    ) { (prefs, periods, meds), sys, busy, statuses ->
+        statusPairFlow,
+        combine(updateStateFlow, container.appUpdater.progress) { u, prog -> u.copy(progress = prog) }
+    ) { (prefs, periods, meds), sys, busy, statuses, update ->
         SettingsUiState(
             prefs = prefs,
             periods = periods.sortedBy { slotOrder(it.slot) },
@@ -115,7 +133,8 @@ class SettingsViewModel(
             system = sys,
             busy = busy,
             cloudStatusText = statuses.first,
-            lanStatusText = statuses.second
+            lanStatusText = statuses.second,
+            update = update
         )
     }.stateIn(
         scope = viewModelScope,
@@ -509,6 +528,59 @@ class SettingsViewModel(
                 _events.emit(SettingsEvent.ShowMessage(err.message ?: "备份导入失败"))
             } finally {
                 busyFlow.value = false
+            }
+        }
+    }
+
+    // ─── Native App Updater (4-thread Range + 4-layer Verification) ───────────────
+
+    fun checkForAppUpdate() {
+        viewModelScope.launch {
+            updateStateFlow.value = updateStateFlow.value.copy(checking = true, errorText = null, statusText = "正在检查新版本...")
+            try {
+                val res = container.appUpdater.checkForUpdates()
+                val status = if (res.hasUpdate && res.latest != null) {
+                    "发现新版本 v${res.latest.version}（code ${res.latest.versionCode}）"
+                } else {
+                    "当前已是最新版本 v${res.currentVersion}"
+                }
+                updateStateFlow.value = updateStateFlow.value.copy(
+                    checking = false,
+                    checkResult = res,
+                    statusText = status,
+                    errorText = null
+                )
+                _events.emit(SettingsEvent.ShowMessage(status))
+            } catch (err: Throwable) {
+                val msg = err.message ?: "检查更新失败，请检查网络连接"
+                updateStateFlow.value = updateStateFlow.value.copy(checking = false, errorText = msg, statusText = null)
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            }
+        }
+    }
+
+    fun downloadAndVerifyUpdate(manifest: AppReleaseManifest) {
+        viewModelScope.launch {
+            updateStateFlow.value = updateStateFlow.value.copy(
+                downloading = true,
+                verifiedApk = null,
+                errorText = null,
+                statusText = "正在 4 线程断点下载并校验..."
+            )
+            try {
+                val verified = container.appUpdater.downloadAndVerifyApk(manifest)
+                val msg = "下载与 SHA-256 + 签名四重校验通过，可立即安装 v${verified.versionName}"
+                updateStateFlow.value = updateStateFlow.value.copy(
+                    downloading = false,
+                    verifiedApk = verified,
+                    statusText = msg,
+                    errorText = null
+                )
+                _events.emit(SettingsEvent.ShowMessage(msg))
+            } catch (err: Throwable) {
+                val msg = err.message ?: "安装包下载或校验失败，再次点击可断点续传"
+                updateStateFlow.value = updateStateFlow.value.copy(downloading = false, errorText = msg, statusText = null)
+                _events.emit(SettingsEvent.ShowMessage(msg))
             }
         }
     }

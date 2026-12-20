@@ -387,7 +387,11 @@ private fun MedboxNavHost(
             val settingsVm: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.factory(container, container.securityAndStorageService, container::isIgnoringBatteryOptimizations)
             )
-            SettingsUpdateSubpage(viewModel = settingsVm, onBack = { navController.popBackStack() })
+            SettingsUpdateSubpage(
+                viewModel = settingsVm,
+                snackbarHostState = snackbarHostState,
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable(SecondaryRoutes.SETTINGS_ABOUT) {

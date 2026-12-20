@@ -87,10 +87,12 @@ import com.medbox.app.nativeapp.data.preferences.AssistantPermissionMode
 import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
 import com.medbox.app.nativeapp.data.preferences.SortTtsRate
 import com.medbox.app.nativeapp.data.preferences.ThemePreference
+import com.medbox.app.lansync.ResumableHttpDownloader
 import com.medbox.app.nativeapp.platform.power.NativePowerSettings
 import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageService
 import com.medbox.app.nativeapp.sync.backup.BackupImportPreview
 import com.medbox.app.nativeapp.sync.lan.LanSyncManager
+import com.medbox.app.nativeapp.update.NativeAppUpdater
 import com.medbox.app.nativeapp.ui.components.MedboxBottomSheet
 import com.medbox.app.nativeapp.ui.components.MedboxButton
 import com.medbox.app.nativeapp.ui.components.MedboxButtonVariant
@@ -1351,21 +1353,125 @@ fun SettingsCloudSubpage(
 @Composable
 fun SettingsUpdateSubpage(
     viewModel: SettingsViewModel,
+    snackbarHostState: SnackbarHostState,
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val u = state.update
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collectLatest { event ->
+            if (event is SettingsEvent.ShowMessage) {
+                snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = event.message))
+            }
+        }
+    }
+
     SettingsSubpageScaffold(title = "软件更新", onBack = onBack, testTag = "subpage_update") {
-        SettingsSectionCard("版本与更新通知规则") {
+        SettingsSectionCard("纯原生安装包更新") {
             StorageStatRow("当前版本", "v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
             StorageStatRow(
                 "更新通知渠道",
                 if (state.system.channels.updateChannelSilentVerified) "静默低优先级（已验证）" else "低优先级静默通道"
             )
+            StorageStatRow(
+                "安装未知应用授权",
+                if (NativeAppUpdater.canRequestPackageInstalls(context)) "已授权" else "安装前按需申请"
+            )
             Text(
-                text = "系统更新提醒仅使用低优先级静默通道（无声音、无振动、前台免打扰），并经 SHA-256 校验后交由系统安装器安装。阶段 9 将接入纯原生断点下载与一键安装。",
+                text = "采用 4 线程 HTTP Range 断点续传，强制执行 SHA-256、包名、签名证书与防降级四重校验；更新通知仅走静默低优先级渠道且前台免打扰。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            MedboxButton(
+                text = "检查新版本",
+                onClick = viewModel::checkForAppUpdate,
+                loading = u.checking,
+                enabled = !u.downloading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("update_check_btn")
+            )
+            if (!u.statusText.isNullOrBlank()) {
+                Text(
+                    text = u.statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (!u.errorText.isNullOrBlank()) {
+                Text(
+                    text = u.errorText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
+        val latest = u.checkResult?.latest
+        if (latest != null && u.checkResult.hasUpdate) {
+            SettingsSectionCard("发现新版本 v${latest.version}") {
+                if (latest.releaseDate.isNotBlank()) {
+                    StorageStatRow("发布日期", latest.releaseDate)
+                }
+                if (latest.fileSize != null) {
+                    StorageStatRow("安装包大小", ResumableHttpDownloader.formatBytes(latest.fileSize))
+                }
+                if (latest.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = latest.releaseNotes,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (u.downloading) {
+                    val speedText = if (u.progress.speedBytesPerSec > 0L) {
+                        "${ResumableHttpDownloader.formatBytes(u.progress.speedBytesPerSec)}/s"
+                    } else "计算中"
+                    StorageStatRow(
+                        "下载进度（${u.progress.activeThreads} 线程）",
+                        "${u.progress.percent}% · $speedText"
+                    )
+                }
+                val verified = u.verifiedApk
+                if (verified != null) {
+                    MedboxButton(
+                        text = "立即调用系统安装器安装 v${verified.versionName}",
+                        onClick = {
+                            runCatching {
+                                val launched = NativeAppUpdater.launchSystemInstaller(context, verified.file, latest.versionCode)
+                                if (!launched) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            MedboxSnackbarVisuals(message = "请先在系统设置中允许小药盒安装应用，返回后再点安装")
+                                        )
+                                    }
+                                }
+                            }.onFailure { err ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        MedboxSnackbarVisuals(message = err.message ?: "安装包安全校验未通过")
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("update_install_btn")
+                    )
+                } else {
+                    MedboxButton(
+                        text = if (u.downloading) "正在断点下载..." else "下载并校验安装包",
+                        onClick = { viewModel.downloadAndVerifyUpdate(latest) },
+                        loading = u.downloading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("update_download_btn")
+                    )
+                }
+            }
         }
     }
 }
