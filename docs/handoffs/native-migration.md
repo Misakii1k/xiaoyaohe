@@ -76,3 +76,24 @@ Updated: 2026-12-20
     - `MedboxRepositoriesInstrumentedTest`：**5/5 PASS**（幂等打卡、防双倍回滚、双模式预扣、过期回滚、软删恢复、200 条裁剪、真实 AndroidKeyStore AES-GCM）
     - `MedboxDesignSystemUiTest`：首轮 2/3 PASS，捕获 `MedboxSnackbarCard` 将 5s 消失耦合在帧动画导致减弱动效下提前关闭的缺陷；已修复（解耦墙钟 `delay(totalMs)` 与进度动画）并重新通过 `assembleDebug` + `assembleDebugAndroidTest`，待下次真机连接复测 9/9。
 - **下一步**：进入阶段 3（v1.4.3 IndexedDB 一次性无损导入：同源只读分块导出桥、临时区校验与 SHA-256 核对、幂等 Room 事务导入、迁移状态 UI 与覆盖升级测试）。
+
+---
+
+## Phase 3：v1.4.3 IndexedDB 一次性无损导入（DONE，待真机重连跑同源 WebView 实测）
+
+- **交付文件**：
+  - `android/app/src/main/assets/legacy-migration/{exporter.html,exporter.js}`（最小无界面只读同源导出器，25 条分批 + 64KB 照片分块 + 原始二进制 SHA-256）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/migration/{LegacyMigrationModels,LegacyStagingStore,LegacyCapacitorSecureStorageReader,LegacyExportBridge,LegacyIndexedDbMigrator}.kt`
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/migration/MigrationStatusScreen.kt`
+  - `android/app/src/test/java/com/medbox/app/nativeapp/migration/LegacyIndexedDbMigratorUnitTest.kt`
+  - `android/app/src/androidTest/java/com/medbox/app/nativeapp/migration/LegacyMigrationInstrumentedTest.kt`
+  - 更新 `docs/architecture/native-feature-parity.md`
+- **关键契约**：
+  - 仅在 `https://localhost/__medbox_legacy_migration__/` 只读运行，屏蔽外网且绝不加载旧版主站；不删除或改写旧库；
+  - 暂存区先验 JSON 语法、各表计数、ID 唯一性及照片长度/SHA-256，单事务幂等落库（兼容 `inflateMed`/`normalizeMedication` 旧字段），回读全库核对摘要一致后才写 `migration_complete`；
+  - 纯 Android 直读旧 `WSSecureStorageSharedPreferences` + `AndroidKeyStore` 密文迁入 `NativeSecretStore`，并内置 JSON 备份导入兜底通道。
+- **验证结果**：
+  - `.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest`：PASS
+  - `.\gradlew.bat :app:testDebugUnitTest --tests "com.medbox.app.nativeapp.*"`：PASS（全部通过）
+  - `LegacyMigrationInstrumentedTest`（真实 `https://localhost` WebView IndexedDB 150KB 分块照片 + 两次幂等迁移 + 空库 + 崩溃重试 + 备份兜底）：已编译打包待真机在线补跑。
+- **下一步**：进入阶段 4（排程引擎 100% 等价移植、原生精确闹钟调度器与重排、通知通道分级与静默更新通道、打卡与撤销用例闭环）。

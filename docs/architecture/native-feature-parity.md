@@ -101,6 +101,12 @@
 > - 每次版本升级必须提供真实 `Migration` 与 `MigrationTestHelper` 仪器化回归测试；
 > - 高频查询字段使用强类型列 + 索引，未识别历史字段保存在受控 `extra_json` 列以实现无损往返。
 
+### 3.1.1 阶段 3 一次性无损迁移协议（已落地于 `nativeapp/migration/`）
+- **同源只读导出桥**（`LegacyExportBridge.kt` + `assets/legacy-migration/exporter.{html,js}`）：无界面一次性 WebView 严格锁定在 `https://localhost/__medbox_legacy_migration__/`，屏蔽外网且绝不加载旧 Web 主站；普通表 25 条分批传暂存区，照片（含 `originalBlob`）按 `64KB` 分块落盘并逐块校验最终字节数与 SHA-256。
+- **暂存区先验后写**（`LegacyStagingStore.kt`）：先在私有暂存区校验 JSON 语法、各表条目数、主键唯一性与照片 SHA-256，校验全过才进入单一 `db.withTransaction` 幂等落库（兼容 `inflateMed` / `normalizeMedication` 旧字段迁移）。
+- **凭据无损直读**（`LegacyCapacitorSecureStorageReader.kt`）：纯 Android 只读解析旧 `WSSecureStorageSharedPreferences` + `AndroidKeyStore` AES-GCM 密文，迁入 `NativeSecretStore`，脱离 Capacitor 插件依赖。
+- **双检审计与回退**：提交后从 Room 逐表回读 ID 与磁盘照片 SHA-256 计算全库摘要，100% 匹配才写 `migration_audits.status = 'migration_complete'`；旧数据始终保留不删改；异常或受限环境支持重试与 JSON 备份导入降级通道（`importFromBackupJson`）。
+
 ### 3.2 `localStorage` / `SecureStorage` → DataStore / Android Keystore 映射
 
 | 存储类型 | 旧键名 / 前缀 | 目标原生存储 | 说明与安全红线 |
