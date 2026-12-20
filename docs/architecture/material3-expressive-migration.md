@@ -20,6 +20,9 @@ The production app remains the current Capacitor and TypeScript application unti
 - The shared tap token and live button/role-button hit areas now use 48px. Picker rows, segmented controls, search clear, form inputs, and stepper controls follow the same baseline. Stepper buttons retain 48px hit areas while the full control remains aligned with adjacent fields.
 - The history calendar now scrolls within its card on narrow phones so its seven day columns remain 48px wide without causing page-level horizontal overflow.
 - The scan banner now uses a solid semantic surface, pill counter actions keep 48px targets at narrow and short viewports, and the medication and sorting wizards use a centered step label with a thin segmented progress track.
+- The inventory overview action is now a keyboard-operable shared button. Restock preset buttons keep 48px targets. Scanner secondary actions and compatibility button/card states use solid semantic surfaces.
+- Removed remaining active decorative gradients from legacy status buttons and the inventory sticky action edge. Profile card base rules now use the same solid surface as their final override.
+- AI source links now extend to the shared 48px target, skipped statistics use an opaque surface token, and the design contract matches the implemented medication action class. Profile rename also uses the shared target size.
 - Assistant search source callouts use compact solid pills, and the progress ring keeps the shared readable label size in its full state.
 - Existing route, database, reminder, sync, media, AI, and update behavior stays on its current implementation.
 
@@ -46,7 +49,7 @@ The production app remains the current Capacitor and TypeScript application unti
 - Capacitor plugins currently provide reminders, LAN sync and APK distribution, speech, image saving, and other native bridges.
 - A product version bump and release artifacts belong to a complete user-facing release, not this design-system foundation work.
 - Medication and inventory browser preview has no user medication records, so card states with real stock values still need verification using a controlled local fixture or user-provided test account.
-- Visual acceptance still needs to cover every settings subpage, populated inventory states, history, and assistant content in both themes. The current browser suite covered representative phone, tablet, and desktop flows, while E2E fixtures supplied sample records only inside isolated test browsers.
+- Visual acceptance still needs to cover every settings subpage, populated inventory states, history, and assistant content in both themes. Current E2E checks use isolated fixtures and do not replace physical Android verification.
 - The native Compose prototype remains on a separate worktree and is not production-ready. Real data access and device verification remain necessary before any Android entry-point change.
 
 ## Latest verified slice
@@ -55,4 +58,7 @@ The production app remains the current Capacitor and TypeScript application unti
 - `npm test`: 122 files and 864 tests passed.
 - Targeted Playwright regression: 112 tests passed across phone, tablet landscape, and desktop projects. Coverage included 320px/390px layouts, pill counter, camera actions, assistant cards, medication form alignment, settings layout, and a 48px visible-button check on Today.
 - The expanded cross-route, light/dark 48px hit-area audit passes at 320px. It covers Today, medications, scan, inventory, history, settings, appearance, reminders, AI, and sync.
+- Latest verification after the inventory and legacy-style fixes: `npm test` passed (122 files / 864 tests), `npm run build` passed, the full viewport suite passed (64 tests), and the new inventory keyboard/preset target check passed in all four Playwright projects.
+- History and AI card audit found the status, surface, and calendar rules already aligned. The source-link target and skipped-state surface identified in that audit are included in the latest changes.
+- A source scan found no blur filters or active decorative gradients in migrated pages. The two gradients remaining in `primitives.css` draw the chevron on the legacy native-select fallback.
 - No Android package was produced and no remote push or release was performed. Product version remains `1.4.3` / versionCode `111`.

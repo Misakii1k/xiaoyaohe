@@ -1,9 +1,4 @@
-/* ============================================================
- * Apple Liquid Glass — medbox 适老化定制
- * iOS 26 设计语言：玻璃材质 + 折射高光 + 浮动控件
- * iOS 系统蓝品牌色 + iOS 系统色 + SF Pro 字体
- * 参考：Apple HIG / developer.apple.com/documentation/TechnologyOverviews/liquid-glass
- * ============================================================ */
+/* Shared compatibility styles. New and migrated UI uses Material semantic tokens. */
 
 :root {
   color-scheme: light;
@@ -23,7 +18,7 @@
   --brand-deep: var(--color-primary-pressed, #175940);
   --brand-soft: var(--color-primary-soft, #e3ede6);
 
-  /* ---- Liquid Glass 材质 token（浅色版：更白、更通透） ---- */
+  /* Compatibility aliases resolve to solid semantic surfaces. */
   --glass-thin: var(--color-surface-solid);
   --glass-regular: var(--color-surface-solid);
   --glass-thick: var(--color-surface-solid);
@@ -38,7 +33,6 @@
   --shadow-lg: 0 16px 40px rgba(20, 30, 50, 0.10);
   --shadow-fab: 0 12px 32px rgba(35, 106, 85, 0.28);
 
-  /* iOS 26 HIG 推荐 blur 半径：iPhone ≤ 40px */
   --glass-blur: 0px;
   --glass-blur-heavy: 0px;
   --glass-saturate: 100%;
@@ -53,7 +47,7 @@
   --separator: rgba(60, 60, 67, 0.10);
   --scrim: rgba(0, 0, 0, 0.32);
 
-  /* ---- 背景渐变（iOS 标准浅灰） ---- */
+  /* ---- 页面背景 ---- */
   --bg-gradient: #f2f2f7;
   --bg-mesh: none;
 
@@ -113,8 +107,8 @@
   --slot-with_meal-fg: #7a1840;
   --slot-with_meal-bg: rgba(255, 45, 85, 0.35);
 
-  /* ---- 图标背景渐变 + 超大阴影 ---- */
-  --icon-bg-gradient: linear-gradient(135deg, rgba(46, 141, 255, 0.28) 0%, rgba(0, 122, 255, 0.16) 100%);
+  /* ---- 图标表面 + 超大阴影 ---- */
+  --icon-bg-gradient: var(--color-primary-soft);
   --shadow-xl: 0 24px 56px rgba(0, 0, 0, 0.32);
 
   /* ---- 间距尺度 ---- */
@@ -127,8 +121,7 @@
   --space-7: 32px;
   --space-8: 40px;
 
-  /* ---- Work Income 渐变 ---- */
-  --income-gradient: linear-gradient(135deg, rgba(0, 122, 255, 0.90) 0%, rgba(0, 59, 130, 0.92) 100%);
+  --income-gradient: var(--color-primary);
 
   --tap: 56px;
 }
@@ -298,12 +291,12 @@ h1[tabindex='-1']:focus,
 /* ============ Card：核心玻璃卡片 ============ */
 .card {
   position: relative;
-  background: var(--glass-regular);
+  background: var(--color-surface-solid);
   border-radius: var(--radius-lg);
-  border: 0.5px solid var(--glass-border);
+  border: 1px solid var(--color-border);
   padding: 20px;
   color: var(--label-primary);
-  box-shadow: var(--shadow-md), var(--glass-highlight);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
   transition: transform 460ms var(--ease-spring),
     box-shadow 380ms var(--ease-out);
@@ -315,35 +308,18 @@ h1[tabindex='-1']:focus,
   }
 }
 
-/* 顶部一缕镜面高光 —— Liquid Glass 标志性细节 */
 .card::before {
-  content: '';
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  top: 0;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.7) 50%,
-    transparent 100%
-  );
-  pointer-events: none;
+  content: none;
 }
 
 .card.elevated {
-  background: var(--glass-thick);
-  box-shadow: var(--shadow-lg), var(--glass-highlight-strong);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-md);
 }
 
 .card.tonal-primary {
-  background: linear-gradient(
-    135deg,
-    rgba(0, 122, 255, 0.18) 0%,
-    rgba(0, 100, 214, 0.10) 100%
-  );
-  color: var(--label-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .card h2,
@@ -374,7 +350,7 @@ h1[tabindex='-1']:focus,
   color: var(--label-primary);
 }
 
-/* ============ Buttons：iOS 玻璃按钮 ============ */
+/* ============ Compatibility buttons ============ */
 .btn {
   position: relative;
   display: inline-flex;
@@ -386,39 +362,23 @@ h1[tabindex='-1']:focus,
   font-size: var(--fs-headline);
   font-weight: 600;
   letter-spacing: 0;
-  border: 0.5px solid rgba(255, 255, 255, 0.28);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: linear-gradient(180deg, #2e8dff 0%, var(--brand) 100%);
-  color: var(--label-on-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   cursor: pointer;
   width: 100%;
   overflow: hidden;
   font-family: inherit;
   text-decoration: none;
-  box-shadow:
-    0 4px 12px rgba(0, 122, 255, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-sm);
   transition: transform 160ms var(--ease-out),
     box-shadow 180ms var(--ease-out),
     opacity 180ms var(--ease-out),
     filter 180ms var(--ease-out);
 }
-/* 主按钮淡淡的"光泽扫过"动效，吸引注意但不嘈杂 */
 .btn:not(.tonal):not(.outlined):not(.text)::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(
-    115deg,
-    transparent 30%,
-    rgba(255, 255, 255, 0.32) 50%,
-    transparent 70%
-  );
-  transform: translateX(-100%);
-  pointer-events: none;
-  opacity: 0;
+  content: none;
 }
 /* 悬停扫光属于网页营销式动效，iOS 没有；保留 keyframes 仅供兼容，不再触发 */
 @keyframes btn-shimmer {
@@ -428,10 +388,7 @@ h1[tabindex='-1']:focus,
 }
 .btn:active:not([disabled]) {
   transform: scale(0.97);
-  box-shadow:
-    0 2px 8px rgba(0, 122, 255, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.10);
+  box-shadow: none;
 }
 .btn[disabled] {
   background: rgba(120, 120, 120, 0.22);
@@ -441,12 +398,11 @@ h1[tabindex='-1']:focus,
   border-color: transparent;
 }
 
-/* Tonal 玻璃按钮（次级动作） */
 .btn.tonal {
-  background: var(--glass-regular);
-  color: var(--brand-deep);
-  border: 0.5px solid var(--glass-border);
-  box-shadow: var(--shadow-sm), var(--glass-highlight);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  border: 1px solid transparent;
+  box-shadow: none;
 }
 .btn.tonal:active:not([disabled]) {
   background: var(--glass-thick);
@@ -455,13 +411,13 @@ h1[tabindex='-1']:focus,
 
 /* Outlined */
 .btn.outlined {
-  background: transparent;
-  color: var(--brand-deep);
+  background: var(--color-surface-solid);
+  color: var(--color-primary);
   border: 1.5px solid var(--brand);
   box-shadow: none;
 }
 .btn.outlined:active:not([disabled]) {
-  background: rgba(0, 122, 255, 0.10);
+  background: var(--color-primary-soft);
   transform: scale(0.97);
 }
 
@@ -477,43 +433,37 @@ h1[tabindex='-1']:focus,
   font-weight: 600;
 }
 .btn.text:active:not([disabled]) {
-  background: rgba(0, 122, 255, 0.10);
+  background: var(--color-primary-soft);
   transform: scale(0.97);
 }
 
 /* Success */
 .btn.success {
-  background: linear-gradient(180deg, #4cd964 0%, var(--ios-green) 100%);
-  box-shadow:
-    0 4px 12px rgba(52, 199, 89, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+  background: var(--tone-ok-fg);
+  color: var(--color-on-primary);
+  box-shadow: var(--shadow-sm);
 }
 .btn.success:active:not([disabled]) {
-  box-shadow:
-    0 2px 8px rgba(52, 199, 89, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  box-shadow: none;
 }
 
 /* Danger */
 .btn.danger {
-  background: linear-gradient(180deg, #ff5e52 0%, var(--ios-red) 100%);
-  box-shadow:
-    0 4px 12px rgba(255, 59, 48, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+  background: var(--md-error);
+  color: var(--md-on-error);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Elevated 玻璃按钮 */
 .btn.elevated {
-  background: var(--glass-thick);
-  color: var(--brand-deep);
-  box-shadow: var(--shadow-md), var(--glass-highlight);
-  border: 0.5px solid var(--glass-border);
+  background: var(--color-surface-solid);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-border);
 }
 
 .btn.small {
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 0 16px;
   font-size: var(--fs-subheadline);
   width: auto;
@@ -544,7 +494,7 @@ h1[tabindex='-1']:focus,
   display: none !important;
 }
 
-/* ============ FAB：浮动玻璃按钮 ============ */
+/* ============ Floating action button ============ */
 .fab {
   position: fixed;
   right: 16px;
@@ -552,18 +502,15 @@ h1[tabindex='-1']:focus,
   width: 60px;
   height: 60px;
   border-radius: var(--radius-full);
-  background: linear-gradient(180deg, #2e8dff 0%, var(--brand) 100%);
-  color: var(--label-on-primary);
-  border: 0.5px solid rgba(255, 255, 255, 0.32);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border: 1px solid transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
   cursor: pointer;
-  box-shadow:
-    var(--shadow-fab),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.10);
+  box-shadow: var(--shadow-md);
   z-index: 30;
   overflow: hidden;
   font-family: inherit;
@@ -839,14 +786,12 @@ textarea {
   gap: 6px;
   padding: 6px 14px;
   border-radius: var(--radius-full);
-  background: linear-gradient(180deg, #4cd964 0%, var(--ios-green) 100%);
-  color: #ffffff;
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
   font-weight: 600;
   font-size: var(--fs-subheadline);
-  border: 0.5px solid rgba(255, 255, 255, 0.32);
-  box-shadow:
-    0 4px 10px rgba(52, 199, 89, 0.30),
-    inset 0 1px 0 rgba(255, 255, 255, 0.40);
+  border: 1px solid var(--tone-ok-border);
+  box-shadow: none;
 }
 .check-pill svg {
   width: 18px;
@@ -1306,51 +1251,31 @@ textarea {
 /* ============ Today 时段聚合卡片 ============ */
 .slot-card {
   position: relative;
-  background: var(--glass-regular);
-  border: 0.5px solid var(--glass-border);
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-shadow: var(--shadow-md), var(--glass-highlight);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
   transition: transform var(--dur-base) var(--ease-out),
     background var(--dur-base) var(--ease-out);
 }
 
 .slot-card::before {
-  content: '';
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  top: 0;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.7) 50%,
-    transparent 100%
-  );
-  pointer-events: none;
+  content: none;
 }
 
 .slot-card.taken {
-  background: linear-gradient(
-    135deg,
-    rgba(52, 199, 89, 0.22) 0%,
-    rgba(76, 217, 100, 0.10) 100%
-  );
-  border-color: rgba(52, 199, 89, 0.34);
+  background: var(--tone-ok-bg);
+  border-color: var(--tone-ok-border);
 }
 
 .slot-card.skipped {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 149, 0, 0.18) 0%,
-    rgba(255, 204, 0, 0.08) 100%
-  );
-  border-color: rgba(255, 149, 0, 0.30);
+  background: var(--tone-warn-bg);
+  border-color: var(--tone-warn-border);
 }
 
 .slot-card .head {
@@ -1907,10 +1832,10 @@ textarea {
     --slot-with_meal-fg: #ff9eb5;
     --slot-with_meal-bg: rgba(255, 45, 85, 0.30);
 
-    --icon-bg-gradient: linear-gradient(135deg, rgba(0, 122, 255, 0.22) 0%, rgba(0, 100, 214, 0.16) 100%);
+    --icon-bg-gradient: var(--color-primary-soft);
     --shadow-xl: 0 24px 56px rgba(0, 0, 0, 0.56);
 
-    --income-gradient: linear-gradient(135deg, rgba(0, 122, 255, 0.88) 0%, rgba(0, 48, 128, 0.94) 100%);
+    --income-gradient: var(--color-primary);
   }
   :root[data-theme='dark'] .work-status-pill {
     background: rgba(52, 199, 89, 0.20);
@@ -2065,8 +1990,8 @@ textarea {
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--glass-thick), var(--glass-regular));
-  border: 0.5px solid var(--glass-border);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-border);
   font-size: var(--fs-subheadline);
   flex-shrink: 0;
 }

@@ -22,7 +22,17 @@
 .inventory-overview-header {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 14px;
+  inline-size: 100%;
+  min-block-size: var(--tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
 .inventory-shield-badge {
@@ -450,7 +460,9 @@
 }
 
 .inventory-preset-pill {
-  padding: 5px 12px;
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
+  padding: 0 12px;
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -561,13 +573,7 @@
 
 /* 按钮条上方留一段淡出，滚动时下面的字段看起来是「滚进去」而不是被硬切。 */
 .inventory-sheet-actions::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 100%;
-  block-size: 14px;
-  background: linear-gradient(to top, var(--color-surface-solid), transparent);
-  pointer-events: none;
+  content: none;
 }
 
 .inventory-sheet-actions > .ui-button {

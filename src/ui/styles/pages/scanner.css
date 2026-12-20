@@ -159,44 +159,44 @@
 /* 次行动卡：浅色中性底 + 绿色文字，与主卡形成明确层级区分，
    避免两张卡同为深绿难以分辨。 */
 .scan-hero-card.green {
-  background: var(--color-surface, #ffffff);
-  color: #0f5132;
-  border: 1.5px solid rgba(35, 106, 85, 0.22);
-  box-shadow: 0 4px 14px -6px rgba(35, 106, 85, 0.22);
+  background: var(--color-surface-solid);
+  color: var(--color-primary);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
 }
 
 .scan-hero-card.green .scan-hero-icon-wrap,
 .scan-hero-card.green .scan-hero-arrow {
-  background: rgba(35, 106, 85, 0.12);
+  background: var(--color-primary-soft);
 }
 
 .scan-hero-card.green .scan-hero-icon-wrap svg,
 .scan-hero-card.green .scan-hero-arrow svg {
-  stroke: #0f5132;
+  stroke: var(--color-primary);
 }
 
 .scan-hero-card.green .scan-hero-sub {
-  color: rgba(15, 81, 50, 0.78);
+  color: var(--color-text-muted);
 }
 
 [data-theme='dark'] .scan-hero-card.green {
-  background: rgba(255, 255, 255, 0.06);
-  color: #6ee7b7;
-  border-color: rgba(110, 231, 183, 0.28);
+  background: var(--color-surface-solid);
+  color: var(--color-primary);
+  border-color: var(--color-border);
 }
 
 [data-theme='dark'] .scan-hero-card.green .scan-hero-icon-wrap,
 [data-theme='dark'] .scan-hero-card.green .scan-hero-arrow {
-  background: rgba(110, 231, 183, 0.16);
+  background: var(--color-primary-soft);
 }
 
 [data-theme='dark'] .scan-hero-card.green .scan-hero-icon-wrap svg,
 [data-theme='dark'] .scan-hero-card.green .scan-hero-arrow svg {
-  stroke: #6ee7b7;
+  stroke: var(--color-primary);
 }
 
 [data-theme='dark'] .scan-hero-card.green .scan-hero-sub {
-  color: rgba(110, 231, 183, 0.8);
+  color: var(--color-text-muted);
 }
 
 .scan-hero-card:active {

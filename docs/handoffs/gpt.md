@@ -348,3 +348,15 @@ Polish the new medication-history experience so the information hierarchy remain
 - Verification: `npm test` passed (122 files / 864 tests), `npm run build` passed, and the focused Playwright batch passed 112/112 across phone, tablet landscape, and desktop. The production build still reports the pre-existing mixed dynamic/static import warning for `reminderPeriodsRepo.ts`.
 - The migration remains in progress. Settings subpages, populated inventory states, history, broader assistant content, and physical Android verification still need review. The separate native prototype worktree was not changed. Version remains 1.4.3 / 111. No push or release was performed.
 - The pre-existing deletions of the two design PNG files remain unstaged.
+
+### Material 3 Expressive follow-up 2026-12-20
+
+- Continued only in `worktrees/medbox-gpt` on `workspace/gpt`. The separate `medbox` worktree on `feature/android-native-m3e` was left untouched.
+- Tightened the settings delete and LAN share target sizes, changed the About badge to Material primary-container roles, and kept the profile hero on solid surfaces in its base and final rules.
+- Made the inventory overview action a shared keyboard-operable button, raised restock presets to 48px, and migrated the scanner secondary action to solid semantic surfaces.
+- Replaced active legacy button, status-card, and sticky inventory edge gradients. Increased AI search source hit areas to 48px, changed the skipped statistics segment to an opaque surface, and aligned the design document selector contract with the implementation.
+- Added an inventory E2E guard for keyboard access and preset hit areas.
+- Verification after changes: `npm test` passed (122 files / 864 tests), `npm run build` passed, `e2e/viewport-overflow.spec.ts` passed (64 tests), and the inventory keyboard/preset E2E passed in all four projects. The build still emits the existing mixed dynamic/static import warning for `reminderPeriodsRepo.ts`.
+- Static scan found no blur filters or active decorative gradients in the migrated styles. The remaining gradients are the tiny chevron shape in the native-select fallback.
+- Broader visual acceptance remains open for settings subpages, populated inventory states, assistant search rendering, and physical Android behavior. No APK or release was made. Product version remains `1.4.3` / versionCode `111`.
+- The two pre-existing design PNG deletions remain unstaged.

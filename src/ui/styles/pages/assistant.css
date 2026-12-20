@@ -1538,7 +1538,7 @@
 .ai-content-card.is-search > .ai-markdown a::after {
   content: '';
   position: absolute;
-  inset-block: -9px;
+  inset-block: -11px;
   inset-inline: 0;
 }
 
@@ -1593,7 +1593,7 @@
 
 .ai-stats-bar-seg.is-taken { background: var(--tone-ok-fg); }
 .ai-stats-bar-seg.is-missed { background: var(--color-danger); }
-.ai-stats-bar-seg.is-skipped { background: color-mix(in srgb, var(--color-text-muted) 50%, transparent); }
+.ai-stats-bar-seg.is-skipped { background: var(--color-surface-muted); }
 .ai-stats-bar-seg.is-empty { background: var(--color-surface-muted); }
 
 .ai-stats-legend {

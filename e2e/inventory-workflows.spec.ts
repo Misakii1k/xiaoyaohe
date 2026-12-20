@@ -2,6 +2,32 @@ import { expect, test } from '@playwright/test';
 import { seedVisualFixtures } from './visual-fixtures';
 
 test.describe('inventory entry workflows', () => {
+  test('inventory overview supports keyboard and preset quantities retain 48px targets', async ({ page }) => {
+    await seedVisualFixtures(page);
+    await page.goto('/#/meds/inventory');
+
+    const overviewAction = page.getByRole('button', { name: '打开库存操作' });
+    await overviewAction.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: '库存操作' })).toBeVisible();
+    await page.getByRole('button', { name: '取消' }).click();
+
+    await page.getByRole('button', { name: '添加库存', exact: true }).click();
+    await page.getByRole('button', { name: /给视觉验收用的长药品名称.*添加库存/ }).click();
+    await expect(page.locator('.inventory-preset-pill').first()).toBeVisible();
+    const undersizedPresets = await page.locator('.inventory-preset-pill').evaluateAll((nodes) => {
+      return nodes.flatMap((node) => {
+        const style = getComputedStyle(node);
+        const rect = node.getBoundingClientRect();
+        if (!node.getClientRects().length || style.display === 'none' || style.visibility === 'hidden') return [];
+        return rect.height < 47.5 || rect.width < 47.5
+          ? [{ label: node.textContent?.trim(), height: rect.height, width: rect.width }]
+          : [];
+      });
+    });
+    expect(undersizedPresets).toEqual([]);
+  });
+
   test('adds stock to the current remaining amount instead of replacing it', async ({ page }) => {
     await seedVisualFixtures(page);
     await page.goto('/#/meds/inventory');

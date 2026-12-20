@@ -810,8 +810,9 @@
 }
 
 .period-time-delete-btn {
-  inline-size: 38px;
-  block-size: 38px;
+  inline-size: var(--tap);
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
   border-radius: var(--radius-md, 8px);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -825,8 +826,9 @@
 
 /* 列表卡片上的自定义时段删除按钮 */
 .period-card-delete-btn {
-  inline-size: 36px;
-  block-size: 36px;
+  inline-size: var(--tap);
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
   border-radius: 999px;
   border: 0;
   background: transparent;
@@ -1260,7 +1262,9 @@ fieldset.lan-sync-extras legend {
   flex-shrink: 0;
 }
 .lan-sync-share-pill {
-  padding: 5px 10px;
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
+  padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--color-border);
   background: var(--color-surface-muted);
@@ -1443,7 +1447,7 @@ fieldset.lan-sync-extras legend {
 
 /* 用户信息卡片 */
 .profile-hero-card {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--color-primary-soft, #e6f4ea) 35%, var(--color-surface)), var(--color-surface));
+  background: var(--color-surface-solid);
   border-radius: var(--radius-xl);
   padding: var(--space-4) var(--space-5);
   display: flex;
@@ -1455,7 +1459,7 @@ fieldset.lan-sync-extras legend {
 }
 
 [data-theme='dark'] .profile-hero-card {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--color-primary) 12%, var(--color-surface)), var(--color-surface));
+  background: var(--color-surface-solid);
   border-color: rgba(72, 168, 140, 0.22);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
@@ -1535,9 +1539,10 @@ fieldset.lan-sync-extras legend {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* 用户名是可点按钮（改名）：用内边距把点击热区撑到 44px，负外边距抵消布局位移 */
-  padding: 9px 0;
-  margin-block: -9px;
+  /* Keep the name-edit action aligned with the shared tap target. */
+  min-block-size: var(--tap);
+  padding-block: 0;
+  margin-block: 0;
 }
 
 .profile-user-sub {
@@ -2162,21 +2167,21 @@ fieldset.lan-sync-extras legend {
 .settings-about-badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 12px;
+  min-block-size: 32px;
+  padding-inline: 12px;
   border-radius: var(--radius-full);
-  background: rgba(37, 99, 235, 0.08);
-  /* #2563eb 在淡蓝底上仅 4.35:1，加深一档满足 AA */
-  color: #1d4ed8;
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.2px;
-  border: 1px solid rgba(37, 99, 235, 0.2);
+  border: 1px solid var(--color-primary);
 }
 
 [data-theme='dark'] .settings-about-badge {
-  background: rgba(37, 99, 235, 0.18);
-  color: #60a5fa;
-  border-color: rgba(96, 165, 250, 0.3);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-color: var(--color-primary);
 }
 
 .settings-about-intro {
