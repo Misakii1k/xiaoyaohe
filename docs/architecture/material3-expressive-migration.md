@@ -52,6 +52,8 @@ The production app remains the current Capacitor and TypeScript application unti
 - Medication and inventory browser preview has no user medication records, so card states with real stock values still need verification using a controlled local fixture or user-provided test account.
 - Visual acceptance still needs to cover every settings subpage, populated inventory states, history, and assistant content in both themes. Current E2E checks use isolated fixtures and do not replace physical Android verification.
 - The native Compose prototype remains on a separate worktree and is not production-ready. Real data access and device verification remain necessary before any Android entry-point change.
+- The user clarified that the product goal is to reduce Web code to nearly zero and use native Android. The current worktree's Material 3 changes are still Web UI changes, so browser acceptance is only a baseline for the existing app and does not fulfill the native goal.
+- Read-only inspection of `feature/android-native-m3e` found an uncommitted Compose prototype. Its `MainActivity.kt` launches Compose, but its app module still includes Capacitor, and `MedboxApp.kt` uses sample medication data and Phase 3 placeholders. No Room/DataStore data layer or complete core medication flows were found in that prototype. It is not ready to replace the current production WebView app.
 
 ## Latest verified slice
 
@@ -65,3 +67,4 @@ The production app remains the current Capacitor and TypeScript application unti
 - AI assistant card regression passed 16/16 across phone-320, phone-390, tablet-landscape, and desktop. The search-source link target assertion is included and passed at the 48px baseline.
 - A source scan found no blur filters or active decorative gradients in migrated pages. The two gradients remaining in `primitives.css` draw the chevron on the legacy native-select fallback.
 - No Android package was produced and no remote push or release was performed. Product version remains `1.4.3` / versionCode `111`.
+- Full Playwright regression: 256/256 passed across phone-320, phone-390, tablet-landscape, and desktop (single worker, about 9.5 minutes).
