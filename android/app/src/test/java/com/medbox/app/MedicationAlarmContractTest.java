@@ -143,7 +143,8 @@ public class MedicationAlarmContractTest {
             .put("reminderMode", "fullscreen-persistent");
         JSONObject snoozed = MedicationAlarmContract.buildSnoozePayload(data, "occurrence:rule-1:2026-07-13", 1783901400000L);
         assertEquals("fullscreen-persistent", snoozed.getString("mode"));
-        assertEquals("⏰ 该吃药了", snoozed.getString("title"));
+        // Aligned with v1.3.12 copy cleanup (emoji removed from alarm titles)
+        assertEquals("该吃药了", snoozed.getString("title"));
         assertTrue(snoozed.getString("body").contains("测试药"));
         assertTrue(snoozed.getString("body").contains("稍后提醒"));
     }

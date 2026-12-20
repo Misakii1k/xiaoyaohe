@@ -97,3 +97,20 @@ Updated: 2026-12-20
   - `.\gradlew.bat :app:testDebugUnitTest --tests "com.medbox.app.nativeapp.*"`：PASS（全部通过）
   - `LegacyMigrationInstrumentedTest`（真实 `https://localhost` WebView IndexedDB 150KB 分块照片 + 两次幂等迁移 + 空库 + 崩溃重试 + 备份兜底）：已编译打包待真机在线补跑。
 - **下一步**：进入阶段 4（排程引擎 100% 等价移植、原生精确闹钟调度器与重排、通知通道分级与静默更新通道、打卡与撤销用例闭环）。
+
+---
+
+## Phase 4：排程、提醒、打卡与库存领域服务（DONE，待真机重连连同阶段 1/3 一并跑仪器化测试）
+
+- **交付文件**：
+  - `android/app/src/main/java/com/medbox/app/nativeapp/domain/schedule/{MedicationScheduleEngine,ReminderPlanBuilder}.kt`（1:1 移植 `medicationSchedule.ts` 与 `medicationReminderPlan.ts`，覆盖周几、周期用药、首日复核、历史不可变修订、legacy log ID、DST/时区、自定义时段与多时间点、4 次重推上限）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/domain/inventory/InventoryDomainService.kt`（1:1 移植剂量建议、日耗推算、低库存阈值与 `calculateRestockPlan` 补货优先级）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/domain/intake/IntakeUseCases.kt`（单药/整组打卡、跳过、5 秒撤销与通知取消/重排闭环）
+  - `android/app/src/main/java/com/medbox/app/AlarmContractBridge.java`、`android/app/src/main/java/com/medbox/app/nativeapp/platform/reminders/{NativeNotificationChannels,AlarmScheduler,NativeAlarmRescheduleHelper}.kt`（纯 Android 调度解耦 Capacitor，严格隔离 `app_update_channel` 低优先级静默通道与前台免打扰门控）
+  - 更新 `MedicationAlarmBootReceiver.java`（保留旧恢复同时联动原生 Room 重排）与修复既有基线 `MedicationAlarmContractTest.java:146` 漂移断言
+  - `android/app/src/test/java/com/medbox/app/nativeapp/domain/ScheduleAndInventoryParityTest.kt`
+  - `android/app/src/androidTest/java/com/medbox/app/nativeapp/domain/AlarmAndIntakeFlowInstrumentedTest.kt`
+- **验证结果**：
+  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 Android JVM 单测（含全部既有 32 项 + 阶段 1–4 全部新增测试）**100% PASS**，`BUILD SUCCESSFUL`。
+  - 真机仪器化测试套件现共 15 项（阶段 1: 3 项、阶段 2: 6 项、阶段 3: 4 项、阶段 4: 2 项），全部编译打包通过，待真机 `PHK110` 再次解锁连线后一次性真机验收。
+- **下一步**：真机跑通阶段 1–4 全部 15 项仪器化测试后，进入阶段 5（原生主壳、自适应导航、今日页、药品库与 3 步编辑流程）。

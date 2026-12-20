@@ -22,6 +22,11 @@ public final class MedicationAlarmBootReceiver extends BroadcastReceiver {
             || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
             MedicationAlarmContract.restoreScheduled(context);
             startKeepAlive(context);
+            if (!Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)) {
+                PendingResult pending = goAsync();
+                com.medbox.app.nativeapp.platform.reminders.NativeAlarmRescheduleHelper
+                    .rescheduleIfNativeActive(context, pending::finish);
+            }
         }
     }
 
