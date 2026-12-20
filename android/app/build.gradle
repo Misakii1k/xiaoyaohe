@@ -113,6 +113,8 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:$cameraxVersion"
     implementation "androidx.camera:camera-view:$cameraxVersion"
     implementation "com.google.zxing:core:3.5.3"
+    // 网络层（云端数药片、云同步、AI 流式与断点更新）
+    implementation "com.squareup.okhttp3:okhttp:$okhttpVersion"
     // backdrop 1.0.6：仅既有 MedicationAlarmActivity 暂留，阶段 4/9 迁移为实色后移除。
     implementation "io.github.kyant0:backdrop:1.0.6"
     testImplementation "junit:junit:$junitVersion"

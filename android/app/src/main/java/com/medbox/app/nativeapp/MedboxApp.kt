@@ -25,9 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +78,10 @@ import com.medbox.app.nativeapp.ui.components.MedboxSegmentedControl
 import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
+import com.medbox.app.nativeapp.ui.history.HistoryScreen
+import com.medbox.app.nativeapp.ui.history.HistoryViewModel
+import com.medbox.app.nativeapp.ui.inventory.InventoryScreen
+import com.medbox.app.nativeapp.ui.inventory.InventoryViewModel
 import com.medbox.app.nativeapp.ui.medications.MedEditScreen
 import com.medbox.app.nativeapp.ui.medications.MedEditViewModel
 import com.medbox.app.nativeapp.ui.medications.MedicationsScreen
@@ -87,6 +89,8 @@ import com.medbox.app.nativeapp.ui.medications.MedicationsViewModel
 import com.medbox.app.nativeapp.ui.migration.MigrationStatusScreen
 import com.medbox.app.nativeapp.ui.navigation.PrimaryDestination
 import com.medbox.app.nativeapp.ui.navigation.SecondaryRoutes
+import com.medbox.app.nativeapp.ui.sorting.SortingScreen
+import com.medbox.app.nativeapp.ui.sorting.SortingViewModel
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
@@ -269,26 +273,23 @@ private fun MedboxNavHost(
         }
 
         composable(PrimaryDestination.Sorting.route) {
-            StagePendingHubScreen(
-                title = "分药向导",
-                subtitle = "实时连接本机药箱数据",
-                icon = Icons.Rounded.ViewModule,
-                container = container,
-                primaryActionLabel = "添加或编辑药品",
-                onPrimaryAction = { navController.navigate(SecondaryRoutes.MED_CREATE) },
-                testTag = "sorting_hub_screen"
+            val sortingVm: SortingViewModel = viewModel(factory = SortingViewModel.factory(container))
+            SortingScreen(
+                viewModel = sortingVm,
+                snackbarHostState = snackbarHostState,
+                onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
+                onEditMedication = { medId -> navController.navigate(SecondaryRoutes.medEdit(medId)) },
+                onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
             )
         }
 
         composable(PrimaryDestination.Inventory.route) {
-            StagePendingHubScreen(
-                title = "库存管理",
-                subtitle = "实时连接本机药箱数据",
-                icon = Icons.Rounded.Inventory2,
-                container = container,
-                primaryActionLabel = "前往药品库查看余量",
-                onPrimaryAction = { navController.navigate(PrimaryDestination.Medications.route) },
-                testTag = "inventory_hub_screen"
+            val inventoryVm: InventoryViewModel = viewModel(factory = InventoryViewModel.factory(container))
+            InventoryScreen(
+                viewModel = inventoryVm,
+                snackbarHostState = snackbarHostState,
+                onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
+                onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
             )
         }
 
@@ -340,10 +341,10 @@ private fun MedboxNavHost(
         }
 
         composable(SecondaryRoutes.HISTORY) {
-            SecondaryBackStubScreen(
-                title = "用药历史",
-                description = "完整本地日期日历、补卡与记录修正将在下一阶段接入本页，现有打卡数据已安全保存在本机 Room 数据库中。",
-                icon = Icons.Rounded.CalendarMonth,
+            val historyVm: HistoryViewModel = viewModel(factory = HistoryViewModel.factory(container))
+            HistoryScreen(
+                viewModel = historyVm,
+                snackbarHostState = snackbarHostState,
                 onBack = { navController.popBackStack() }
             )
         }
@@ -438,55 +439,6 @@ private fun MedboxNavigationRail(
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 modifier = Modifier.testTag("nav_rail_${dest.route}")
-            )
-        }
-    }
-}
-
-@Composable
-private fun StagePendingHubScreen(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    container: NativeAppContainer,
-    primaryActionLabel: String,
-    onPrimaryAction: () -> Unit,
-    testTag: String
-) {
-    val meds by container.medicationRepository.observeActiveMedications()
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-    LazyColumn(
-        contentPadding = PaddingValues(MedboxSpacing.Space4),
-        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag(testTag)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.semantics { heading() }
-                )
-                Text(
-                    text = "$subtitle · 当前在库 ${meds.size} 款真实药品",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        item {
-            MedboxEmptyState(
-                title = if (meds.isEmpty()) "药箱暂无药品" else "已连接 ${meds.size} 款本机药品",
-                description = if (meds.isEmpty()) {
-                    "请先在药品库添加真实药品，系统不会生成样例药品。"
-                } else {
-                    "完整交互面板将在下一阶段（阶段 6）接入，所有药品、库存与分药草稿已就绪。"
-                },
-                icon = icon,
-                primaryActionLabel = primaryActionLabel,
-                onPrimaryAction = onPrimaryAction
             )
         }
     }

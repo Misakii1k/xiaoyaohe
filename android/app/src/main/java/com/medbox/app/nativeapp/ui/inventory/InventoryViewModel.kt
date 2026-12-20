@@ -1,0 +1,408 @@
+package com.medbox.app.nativeapp.ui.inventory
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.medbox.app.nativeapp.NativeAppContainer
+import com.medbox.app.nativeapp.data.entity.InventoryOperationEntity
+import com.medbox.app.nativeapp.data.entity.MedicationEntity
+import com.medbox.app.nativeapp.data.entity.ReminderRuleEntity
+import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
+import com.medbox.app.nativeapp.data.preferences.NativeUserPreferences
+import com.medbox.app.nativeapp.data.repository.IntakeAndInventoryRepository
+import com.medbox.app.nativeapp.data.repository.InventoryUnitRules
+import com.medbox.app.nativeapp.domain.inventory.InventoryDomainService
+import com.medbox.app.nativeapp.domain.inventory.RestockPlan
+import com.medbox.app.nativeapp.domain.inventory.StockHealthStatus
+import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+import kotlin.math.floor
+
+enum class InventoryFilterTab(val label: String) {
+    All("全部"),
+    Low("低库存"),
+    Empty("已耗尽"),
+    Expiring("临期/过期"),
+    Unset("未设库存")
+}
+
+data class InventoryMedCardUi(
+    val medId: String,
+    val medName: String,
+    val dosageText: String,
+    val remaining: Double?,
+    val unit: String,
+    val packageQuantity: Double?,
+    val packageUnit: String,
+    val dailyConsumption: Double,
+    val daysLeft: Int?,
+    val expiryLocalDate: String?,
+    val status: StockHealthStatus,
+    val statusLabel: String,
+    val stockSummaryText: String
+)
+
+data class InventoryOperationRowUi(
+    val id: String,
+    val medId: String,
+    val medName: String,
+    val actionLabel: String,
+    val sourceLabel: String,
+    val deltaText: String,
+    val balanceTransition: String,
+    val note: String?,
+    val timestamp: Long,
+    val canUndo: Boolean
+)
+
+data class InventoryUiState(
+    val loading: Boolean = true,
+    val todayDate: String = "",
+    val totalMedCount: Int = 0,
+    val trackedCount: Int = 0,
+    val lowOrEmptyCount: Int = 0,
+    val expiringOrExpiredCount: Int = 0,
+    val deductionMode: InventoryDeductionMode = InventoryDeductionMode.Sort,
+    val searchQuery: String = "",
+    val filterTab: InventoryFilterTab = InventoryFilterTab.All,
+    val restockTargetDays: Int = 30,
+    val items: List<InventoryMedCardUi> = emptyList(),
+    val recentOperations: List<InventoryOperationRowUi> = emptyList(),
+    val restockPlan: RestockPlan? = null,
+    val busy: Boolean = false
+)
+
+sealed interface InventoryEvent {
+    data class ShowMessage(val message: String) : InventoryEvent
+}
+
+class InventoryViewModel(
+    private val container: NativeAppContainer,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() }
+) : ViewModel() {
+
+    private val searchQueryFlow = MutableStateFlow("")
+    private val filterTabFlow = MutableStateFlow(InventoryFilterTab.All)
+    private val restockDaysFlow = MutableStateFlow(30)
+    private val busyFlow = MutableStateFlow(false)
+
+    private val _events = MutableSharedFlow<InventoryEvent>(extraBufferCapacity = 8)
+    val events = _events.asSharedFlow()
+
+    private val dataFlow = combine(
+        container.medicationRepository.observeActiveMedications(),
+        container.medicationRepository.observeActiveRules(),
+        container.intakeAndInventoryRepository.observeInventoryOperations(),
+        container.preferencesStore.preferencesFlow
+    ) { meds, rules, ops, prefs ->
+        InventoryDataBundle(meds, rules, ops, prefs)
+    }
+
+    private val controlsFlow = combine(
+        searchQueryFlow,
+        filterTabFlow,
+        restockDaysFlow,
+        busyFlow
+    ) { query, tab, days, busy ->
+        InventoryControls(query, tab, days, busy)
+    }
+
+    val uiState: StateFlow<InventoryUiState> = combine(dataFlow, controlsFlow) { bundle, controls ->
+        buildUiState(bundle, controls)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = InventoryUiState(loading = true)
+    )
+
+    fun updateSearch(query: String) {
+        searchQueryFlow.value = query
+    }
+
+    fun selectFilter(tab: InventoryFilterTab) {
+        filterTabFlow.value = tab
+    }
+
+    fun selectRestockTargetDays(days: Int) {
+        restockDaysFlow.value = days.coerceIn(7, 180)
+    }
+
+    fun setDeductionMode(mode: InventoryDeductionMode) {
+        viewModelScope.launch {
+            container.preferencesStore.setInventoryDeductionMode(mode)
+            _events.emit(
+                InventoryEvent.ShowMessage(
+                    if (mode == InventoryDeductionMode.Sort) "已切换为「分药后扣库存」" else "已切换为「确认服药后扣库存」"
+                )
+            )
+        }
+    }
+
+    fun adjustStock(
+        medId: String,
+        action: String,
+        amount: Double,
+        unit: String,
+        note: String?
+    ) {
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val op = container.intakeAndInventoryRepository.adjustInventory(
+                    medId = medId,
+                    action = action,
+                    amount = amount,
+                    unit = unit,
+                    source = "manual",
+                    note = note?.trim()?.ifEmpty { null },
+                    canUndo = true,
+                    nowMillis = clock()
+                )
+                val label = when (action) {
+                    "add" -> "已补货 +${formatNum(amount)}${op.unit}，当前余 ${formatNum(op.newRemaining)}${op.unit}"
+                    "deduct" -> "已扣减 ${formatNum(amount)}${op.unit}，当前余 ${formatNum(op.newRemaining)}${op.unit}"
+                    "mark_empty" -> "已标记为用完（0${op.unit}）"
+                    else -> "已盘点更新为 ${formatNum(op.newRemaining)}${op.unit}"
+                }
+                _events.emit(InventoryEvent.ShowMessage(label))
+            } catch (err: Throwable) {
+                _events.emit(InventoryEvent.ShowMessage(err.message ?: "库存更新失败"))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    fun batchRestock(entries: List<Pair<String, Double>>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val now = clock()
+                var count = 0
+                for ((medId, addQty) in entries) {
+                    if (addQty <= 0.0) continue
+                    val med = container.medicationRepository.getMedication(medId) ?: continue
+                    val inv = IntakeAndInventoryRepository.decodeInventory(med.inventoryJson)
+                    val unit = inv?.unit ?: med.doseUnit ?: "片"
+                    container.intakeAndInventoryRepository.adjustInventory(
+                        medId = medId,
+                        action = "add",
+                        amount = addQty,
+                        unit = unit,
+                        source = "manual",
+                        note = "批量补货入库",
+                        canUndo = true,
+                        nowMillis = now
+                    )
+                    count++
+                }
+                _events.emit(InventoryEvent.ShowMessage("已完成 $count 款药品批量补货"))
+            } catch (err: Throwable) {
+                _events.emit(InventoryEvent.ShowMessage(err.message ?: "批量补货失败"))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    fun undoOperation(operationId: String) {
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val undoOp = container.intakeAndInventoryRepository.undoInventoryOperation(operationId, clock())
+                _events.emit(
+                    InventoryEvent.ShowMessage("已撤销库存变动，恢复为 ${formatNum(undoOp.newRemaining)}${undoOp.unit}")
+                )
+            } catch (err: Throwable) {
+                _events.emit(InventoryEvent.ShowMessage(err.message ?: "无法撤销该库存操作"))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    private fun buildUiState(
+        bundle: InventoryDataBundle,
+        controls: InventoryControls
+    ): InventoryUiState {
+        val today = MedicationScheduleEngine.toLocalDate(clock(), zoneProvider())
+        val medsById = bundle.meds.associateBy { it.id }
+
+        val cards = bundle.meds.map { med ->
+            val inv = IntakeAndInventoryRepository.decodeInventory(med.inventoryJson)
+            val expiry = inv?.expiryLocalDate ?: med.expiryLocalDate
+            val isExpired = InventoryUnitRules.isExpiredOn(expiry, today)
+            val daysToExpiry = expiry?.takeIf { MedicationScheduleEngine.isLocalDate(it) }?.let {
+                MedicationScheduleEngine.calendarDaysBetween(today, it).toInt()
+            }
+            val isExpiring = !isExpired && daysToExpiry != null && daysToExpiry in 0..30
+            val (daily, _) = InventoryDomainService.estimateDailyConsumption(med, bundle.rules, allowEstimatedDose = true)
+            val daysLeft = if (inv != null && daily > 0.0) {
+                floor(inv.remaining.coerceAtLeast(0.0) / daily).toInt()
+            } else {
+                null
+            }
+            val threshold = inv?.let { InventoryDomainService.getLowStockThreshold(it) }
+            val status = when {
+                isExpired -> StockHealthStatus.Expired
+                inv == null -> StockHealthStatus.Unset
+                inv.remaining <= 0.0 -> StockHealthStatus.Empty
+                threshold != null && inv.remaining <= threshold -> StockHealthStatus.Low
+                daysLeft != null && daysLeft <= 7 -> StockHealthStatus.DaysLow
+                isExpiring -> StockHealthStatus.Expiring
+                else -> StockHealthStatus.Ok
+            }
+            val unit = inv?.unit ?: med.doseUnit ?: "片"
+            val summary = when {
+                inv == null -> "未录入余量"
+                inv.remaining <= 0.0 -> "已耗尽（0$unit）"
+                daysLeft != null -> "余 ${formatNum(inv.remaining)}$unit · 约可用 $daysLeft 天"
+                else -> "余 ${formatNum(inv.remaining)}$unit"
+            }
+
+            InventoryMedCardUi(
+                medId = med.id,
+                medName = med.name,
+                dosageText = med.dosageText,
+                remaining = inv?.remaining,
+                unit = unit,
+                packageQuantity = inv?.packageQuantity,
+                packageUnit = inv?.packageUnit?.takeIf { it.isNotBlank() } ?: "盒",
+                dailyConsumption = daily,
+                daysLeft = daysLeft,
+                expiryLocalDate = expiry,
+                status = status,
+                statusLabel = statusLabel(status),
+                stockSummaryText = summary
+            )
+        }.sortedWith(compareBy<InventoryMedCardUi> { it.status.urgencyOrder }.thenBy { it.medName })
+
+        val q = controls.query.trim().lowercase()
+        val filtered = cards.filter { card ->
+            val tabOk = when (controls.tab) {
+                InventoryFilterTab.All -> true
+                InventoryFilterTab.Low -> card.status == StockHealthStatus.Low || card.status == StockHealthStatus.DaysLow
+                InventoryFilterTab.Empty -> card.status == StockHealthStatus.Empty
+                InventoryFilterTab.Expiring -> card.status == StockHealthStatus.Expiring || card.status == StockHealthStatus.Expired
+                InventoryFilterTab.Unset -> card.status == StockHealthStatus.Unset
+            }
+            if (!tabOk) return@filter false
+            q.isEmpty() || card.medName.lowercase().contains(q) || card.dosageText.lowercase().contains(q)
+        }
+
+        val latestByMed = bundle.ops.groupBy { it.medId }
+            .mapValues { (_, list) -> IntakeAndInventoryRepository.findLatestEffectiveOperation(list)?.id }
+
+        val opRows = bundle.ops.take(60).map { op ->
+            val isLatestUndoable = op.canUndo && op.action != "undo" && latestByMed[op.medId] == op.id
+            InventoryOperationRowUi(
+                id = op.id,
+                medId = op.medId,
+                medName = medsById[op.medId]?.name ?: "已移出药品",
+                actionLabel = actionLabel(op.action),
+                sourceLabel = sourceLabel(op.source),
+                deltaText = if (op.delta >= 0) "+${formatNum(op.delta)}${op.unit}" else "${formatNum(op.delta)}${op.unit}",
+                balanceTransition = "${formatNum(op.previousRemaining)} → ${formatNum(op.newRemaining)}${op.unit}",
+                note = op.note,
+                timestamp = op.timestamp,
+                canUndo = isLatestUndoable
+            )
+        }
+
+        val restockPlan = InventoryDomainService.calculateRestockPlan(
+            meds = bundle.meds,
+            rules = bundle.rules,
+            today = today,
+            targetDays = controls.restockDays,
+            includeShortfallForTargetDays = true
+        )
+
+        return InventoryUiState(
+            loading = false,
+            todayDate = today,
+            totalMedCount = cards.size,
+            trackedCount = cards.count { it.remaining != null },
+            lowOrEmptyCount = cards.count {
+                it.status in setOf(StockHealthStatus.Empty, StockHealthStatus.Low, StockHealthStatus.DaysLow)
+            },
+            expiringOrExpiredCount = cards.count {
+                it.status in setOf(StockHealthStatus.Expiring, StockHealthStatus.Expired)
+            },
+            deductionMode = bundle.prefs.inventoryDeductionMode,
+            searchQuery = controls.query,
+            filterTab = controls.tab,
+            restockTargetDays = controls.restockDays,
+            items = filtered,
+            recentOperations = opRows,
+            restockPlan = restockPlan,
+            busy = controls.busy
+        )
+    }
+
+    private fun statusLabel(s: StockHealthStatus): String = when (s) {
+        StockHealthStatus.Expired -> "已过期"
+        StockHealthStatus.Empty -> "已耗尽"
+        StockHealthStatus.Low -> "低库存"
+        StockHealthStatus.DaysLow -> "不足7天"
+        StockHealthStatus.Shortfall -> "需补充"
+        StockHealthStatus.Expiring -> "临期"
+        StockHealthStatus.Ok -> "充足"
+        StockHealthStatus.Unset -> "未设库存"
+    }
+
+    private fun actionLabel(a: String): String = when (a) {
+        "add" -> "补货入库"
+        "deduct" -> "扣减库存"
+        "set" -> "盘点修正"
+        "mark_empty" -> "标记用完"
+        "undo" -> "撤销变动"
+        else -> "库存变动"
+    }
+
+    private fun sourceLabel(s: String): String = when (s) {
+        "intake" -> "服药扣减"
+        "wizard" -> "分药预扣"
+        "pill_counter" -> "拍照数药片"
+        "undo" -> "撤销恢复"
+        "ai" -> "AI 助手"
+        else -> "手动操作"
+    }
+
+    private fun formatNum(v: Double): String =
+        if (v % 1.0 == 0.0) v.toInt().toString()
+        else v.toBigDecimal().stripTrailingZeros().toPlainString()
+
+    private data class InventoryDataBundle(
+        val meds: List<MedicationEntity>,
+        val rules: List<ReminderRuleEntity>,
+        val ops: List<InventoryOperationEntity>,
+        val prefs: NativeUserPreferences
+    )
+
+    private data class InventoryControls(
+        val query: String,
+        val tab: InventoryFilterTab,
+        val restockDays: Int,
+        val busy: Boolean
+    )
+
+    companion object {
+        fun factory(container: NativeAppContainer): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return InventoryViewModel(container) as T
+                }
+            }
+    }
+}

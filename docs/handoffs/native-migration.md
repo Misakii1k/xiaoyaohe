@@ -130,4 +130,27 @@ Updated: 2026-12-20
 - **验证结果**：
   - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 JVM 单测全绿，`BUILD SUCCESSFUL`，原生代码 0 编译警告。
   - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (20 tests)` in 20.151s**（含阶段 5 新增 5 项全真测试：空库零假药、新建→今日打卡→5 秒撤销→编辑→批量删→5 秒撤销恢复真实落库、840dp 平板切换 `NavigationRail`、暗色关怀模式 52dp 热区、320dp 窄屏无崩无截断；顺带修复进入批量模式时旧 Snackbar 遮挡底部批量栏的交互问题）。
-- **下一步**：进入阶段 6（分药向导与草稿持久/TTS/CameraX 扫码/数药片、用药历史本地日历与 90 天修正、完整库存页与小票 PNG 导出分享）。
+
+---
+
+## Phase 6：分药、历史、完整库存与数药片视觉引擎（DONE）
+
+- **交付文件**：
+  - `android/app/build.gradle`（新增 `okhttp:4.12.0`）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/platform/tts/NativeTtsController.kt`（纯 Kotlin 中文 TTS 引擎，替代 `MedboxTtsPlugin`）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/platform/media/NativeImageSaver.kt`（纯 Kotlin MediaStore 存相册与 FileProvider 分享，替代 `MedboxImageSaverPlugin`）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/platform/scanner/NativeBarcodeScanner.kt`（CameraX + ZXing 多码制扫码组件与手动兜底）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/domain/pills/{PillDetectionEngine,PillCounterOrchestrator}.kt`（1:1 移植数药片 3.0/4.0 本地视觉引擎 + 云端 `/api/count-pills` 防 HTTP 200 空结果盲信自动本地复核编排 + 坐标叠加渲染器）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/domain/sorting/SortDraftStore.kt`（按本地日期原子持久化的可恢复分药草稿）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/domain/inventory/RestockReceiptRenderer.kt`（纯离线 Canvas/Bitmap 购药对账小票 PNG 渲染器）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/sorting/{SortingViewModel,SortingScreen}.kt`（扣库存模式明确展示/切换、逐盒分药向导、每格核对、TTS 播报/慢速、CameraX 扫码、交互式点按修正数药片与写回库存）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/history/{HistoryViewModel,HistoryScreen}.kt`（近 7/30/90 天、油墨简洁达成率多段条、横滚 ≥48dp 本地日期日历、打卡+分药记录、90 天补卡/跳过/清除修正）
+  - `android/app/src/main/java/com/medbox/app/nativeapp/ui/inventory/{InventoryViewModel,InventoryScreen}.kt`（健康概览、5 态筛选、单药/批量补货盘点、完整操作流水与防双倍回滚撤销、购药计划与小票 PNG 预览/保存/分享）
+  - 更新 `NativeAppContainer.kt`、`MedboxApp.kt`
+  - `android/app/src/test/java/com/medbox/app/nativeapp/domain/Phase6PillAndSortingParityTest.kt`
+  - `android/app/src/androidTest/java/com/medbox/app/nativeapp/ui/Phase6SortingHistoryInventoryUiTest.kt`
+- **验证结果**：
+  - `.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`：全仓 JVM 单测全绿（含数药片 3.0 亮/暗/渐变/单侧投影+柔边反光+黑边干扰、4.0 吸塑板 2×5 与混装聚类、云端 200 空结果自动本地复核、TTS 播报文案与分药草稿日期隔离）。
+  - 真机 `PHK110`（Android 16 / API 36）全量仪器化测试：`am instrument -w -e package com.medbox.app.nativeapp` → **`OK (24 tests)` in 26.961s**（含阶段 6 新增 4 项真机测试：分药草稿恢复→预扣 30→28→今日打卡不重扣、暗色库存 5 态筛选+补货+流水撤销+离线 PNG 小票校验、历史 ≥48dp 日格与 90 天修正、真实 Android Canvas 阴影场景数药片与坐标叠加图验证）。
+  - 注：真实自然光/台面实拍手机药片照片待阶段 10 真机综合验收时现场拍摄/导入进一步目视复核。
+- **下一步**：进入阶段 7（设置首页与分层子页、按需权限管理与省电保活纯 Kotlin 化、个人资料/头像、本地缓存与诊断、清理仅保活 WebView 的前台服务职责并审查 Manifest 权限）。
