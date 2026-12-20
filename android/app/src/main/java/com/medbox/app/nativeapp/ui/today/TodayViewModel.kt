@@ -173,7 +173,7 @@ class TodayViewModel(
 
     fun confirmSingle(item: TodayDoseItemUi) {
         if (!uiState.value.isSelectedToday) {
-            _events.tryEmit(TodayEvent.ShowMessage("历史或未来日期为只读视图，请前往用药历史修正"))
+            _events.tryEmit(TodayEvent.ShowMessage("只能查看，如需修改请到用药历史"))
             return
         }
         viewModelScope.launch {

@@ -1,8 +1,16 @@
 package com.medbox.app.nativeapp.ui.history
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,10 +70,16 @@ import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
+import com.medbox.app.nativeapp.ui.theme.MedboxMotion
 import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
+import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
+import com.medbox.app.nativeapp.ui.theme.medboxStateTransitions
+import com.medbox.app.nativeapp.ui.theme.medboxTween
 import kotlinx.coroutines.flow.collectLatest
 
 @Composable
@@ -78,6 +92,7 @@ fun HistoryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var editingRow by remember { mutableStateOf<HistoryOccurrenceRowUi?>(null) }
     var showMedFilterSheet by remember { mutableStateOf(false) }
+    val (stateEnter, stateExit) = medboxStateTransitions()
 
     LaunchedEffect(viewModel) {
         viewModel.events.collectLatest { event ->
@@ -186,16 +201,24 @@ fun HistoryScreen(
                         val dangerColor = MedboxThemeTokens.extendedColors.danger.fg
 
                         state.calendarDays.forEach { day ->
-                            val bg = if (day.isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            }
-                            val fg = if (day.isSelected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
+                            val bg by animateColorAsState(
+                                targetValue = if (day.isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                animationSpec = medboxTween(),
+                                label = "history_day_bg"
+                            )
+                            val fg by animateColorAsState(
+                                targetValue = if (day.isSelected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                animationSpec = medboxTween(),
+                                label = "history_day_fg"
+                            )
                             Surface(
                                 onClick = { viewModel.selectDate(day.localDate) },
                                 shape = MedboxShapes.medium,
@@ -266,20 +289,24 @@ fun HistoryScreen(
             item(key = "history_empty_day") {
                 MedboxEmptyState(
                     title = "${state.selectedDate} 暂无符合条件的记录",
-                    description = "可切换上方日期或重置筛选条件查看其他日期。",
+                    description = "换个日期，或重置筛选。",
                     icon = Icons.Rounded.CalendarMonth,
-                    modifier = Modifier.testTag("history_empty_state")
+                    modifier = medboxAnimateItem()
+                        .testTag("history_empty_state")
                 )
             }
         } else {
             items(state.selectedDayItems, key = { it.occurrence.id }) { row ->
+                val interactionSource = remember { MutableInteractionSource() }
                 Surface(
                     onClick = { if (row.editable) editingRow = row },
                     shape = MedboxShapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
+                    interactionSource = interactionSource,
+                    modifier = medboxAnimateItem()
                         .fillMaxWidth()
+                        .medboxPressScale(interactionSource, pressedScale = 0.98f)
                         .testTag("history_item_${row.occurrence.id}")
                 ) {
                     Row(
@@ -300,11 +327,17 @@ fun HistoryScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        when (row.status) {
-                            HistoryItemStatus.Taken -> MedboxStatusBadge("已服", MedboxStatusTone.Ok, icon = Icons.Rounded.Check)
-                            HistoryItemStatus.Skipped -> MedboxStatusBadge("跳过", MedboxStatusTone.Muted)
-                            HistoryItemStatus.Missed -> MedboxStatusBadge("漏服", MedboxStatusTone.Danger)
-                            HistoryItemStatus.Pending -> MedboxStatusBadge("待服", MedboxStatusTone.Warn)
+                        AnimatedContent(
+                            targetState = row.status,
+                            transitionSpec = { stateEnter togetherWith stateExit },
+                            label = "history_item_status"
+                        ) { status ->
+                            when (status) {
+                                HistoryItemStatus.Taken -> MedboxStatusBadge("已服", MedboxStatusTone.Ok, icon = Icons.Rounded.Check)
+                                HistoryItemStatus.Skipped -> MedboxStatusBadge("跳过", MedboxStatusTone.Muted)
+                                HistoryItemStatus.Missed -> MedboxStatusBadge("漏服", MedboxStatusTone.Danger)
+                                HistoryItemStatus.Pending -> MedboxStatusBadge("待服", MedboxStatusTone.Warn)
+                            }
                         }
                     }
                 }
@@ -315,7 +348,8 @@ fun HistoryScreen(
                     Text(
                         text = "当日分药记录",
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() }
+                        modifier = medboxAnimateItem()
+                            .semantics { heading() }
                     )
                 }
                 items(state.selectedDaySortOps, key = { it.operationId }) { sortOp ->
@@ -323,7 +357,8 @@ fun HistoryScreen(
                         shape = MedboxShapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = medboxAnimateItem()
+                            .fillMaxWidth()
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -422,6 +457,13 @@ private fun AdherenceStatsCard(state: HistoryUiState) {
         state.adherencePercent >= 65 -> "良好"
         else -> "需关注"
     }
+    val barSpec = medboxTween<Float>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing)
+    val percent by animateIntAsState(
+        targetValue = state.adherencePercent,
+        animationSpec = medboxTween<Int>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing),
+        label = "adherence_percent"
+    )
+    val (riseEnter, riseExit) = medboxRiseTransitions()
     Surface(
         shape = MedboxShapes.extraLarge,
         color = MaterialTheme.colorScheme.surface,
@@ -439,22 +481,31 @@ private fun AdherenceStatsCard(state: HistoryUiState) {
                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
             ) {
                 Text(
-                    text = "${state.adherencePercent}%",
+                    text = "$percent%",
                     style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Text(
-                    text = tier,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
+                AnimatedContent(
+                    targetState = tier,
+                    transitionSpec = { riseEnter togetherWith riseExit },
+                    label = "adherence_tier"
+                ) { tierText ->
+                    Text(
+                        text = tierText,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
             }
             // Compact horizontal multi-segment color bar (taken / missed / skipped)
             val total = state.rangeTotal.coerceAtLeast(1)
-            val takenFrac = state.rangeTaken.toFloat() / total
-            val skippedFrac = state.rangeSkipped.toFloat() / total
-            val missedFrac = state.rangeMissed.toFloat() / total
+            val takenTarget = state.rangeTaken.toFloat() / total
+            val skippedTarget = state.rangeSkipped.toFloat() / total
+            val missedTarget = state.rangeMissed.toFloat() / total
+            val takenFrac by animateFloatAsState(takenTarget, barSpec, label = "adherence_taken")
+            val missedFrac by animateFloatAsState(missedTarget, barSpec, label = "adherence_missed")
+            val skippedFrac by animateFloatAsState(skippedTarget, barSpec, label = "adherence_skipped")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -462,14 +513,14 @@ private fun AdherenceStatsCard(state: HistoryUiState) {
                     .clip(MedboxPillShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
-                if (takenFrac > 0f) {
-                    Box(modifier = Modifier.weight(takenFrac).fillMaxSize().background(extended.ok.fg))
+                if (takenTarget > 0f) {
+                    Box(modifier = Modifier.weight(takenFrac.coerceAtLeast(0.0001f)).fillMaxSize().background(extended.ok.fg))
                 }
-                if (missedFrac > 0f) {
-                    Box(modifier = Modifier.weight(missedFrac).fillMaxSize().background(extended.danger.fg))
+                if (missedTarget > 0f) {
+                    Box(modifier = Modifier.weight(missedFrac.coerceAtLeast(0.0001f)).fillMaxSize().background(extended.danger.fg))
                 }
-                if (skippedFrac > 0f) {
-                    Box(modifier = Modifier.weight(skippedFrac).fillMaxSize().background(extended.muted.fg))
+                if (skippedTarget > 0f) {
+                    Box(modifier = Modifier.weight(skippedFrac.coerceAtLeast(0.0001f)).fillMaxSize().background(extended.muted.fg))
                 }
             }
             Text(

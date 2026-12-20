@@ -177,7 +177,7 @@ class HistoryViewModel(
 
     fun correctOccurrence(row: HistoryOccurrenceRowUi, action: String) {
         if (!row.editable) {
-            _events.tryEmit(HistoryEvent.ShowMessage("超过 ${HISTORY_EDIT_WINDOW_DAYS} 天的历史记录为只读"))
+            _events.tryEmit(HistoryEvent.ShowMessage("超过 ${HISTORY_EDIT_WINDOW_DAYS} 天的记录不能修改"))
             return
         }
         viewModelScope.launch {
@@ -191,7 +191,7 @@ class HistoryViewModel(
                     }
                     "skipped" -> {
                         container.intakeUseCases.skipOccurrence(row.occurrence, now)
-                        _events.emit(HistoryEvent.ShowMessage("已将「${row.medName}」标记为跳过"))
+                        _events.emit(HistoryEvent.ShowMessage("已标记「${row.medName}」为跳过"))
                     }
                     "clear" -> {
                         val token = IntakeUndoToken(
@@ -204,7 +204,7 @@ class HistoryViewModel(
                             expiresAt = now + IntakeUseCases.UNDO_WINDOW_MS
                         )
                         container.intakeUseCases.undoOccurrence(token, nowMillis = now, enforceWindow = false)
-                        _events.emit(HistoryEvent.ShowMessage("已清除「${row.medName}」的打卡状态"))
+                        _events.emit(HistoryEvent.ShowMessage("已清除「${row.medName}」的状态"))
                     }
                 }
             } catch (err: Throwable) {

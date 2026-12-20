@@ -278,7 +278,7 @@ class SortingViewModel(
                     val modeHint = if (cur.deductionMode == InventoryDeductionMode.Sort) {
                         "已按「分药后扣」更新今日库存"
                     } else {
-                        "当前为「服药后扣」，库存将在确认服药时扣减"
+                        "当前为服药后扣库存，确认服药时才扣减"
                     }
                     _events.emit(SortingEvent.ShowMessage("今日分药完成（$sortedCount 盒），$modeHint"))
                 }

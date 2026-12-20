@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -80,6 +81,8 @@ import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
+import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
+import com.medbox.app.nativeapp.ui.theme.medboxPressScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -158,11 +161,12 @@ fun InventoryScreen(
             item(key = "inv_empty_db") {
                 MedboxEmptyState(
                     title = "还没有药品库存记录",
-                    description = "添加药品并填写当前余量后，系统会自动计算可用天数、预警缺药并生成药房采购清单。",
+                    description = "添加药品并填写余量后，这里会计算可用天数并预警缺药。",
                     icon = Icons.Rounded.Inventory2,
                     primaryActionLabel = "添加药品",
                     onPrimaryAction = onAddMedication,
-                    modifier = Modifier.testTag("inventory_empty_state")
+                    modifier = medboxAnimateItem()
+                        .testTag("inventory_empty_state")
                 )
             }
         } else if (!state.loading) {
@@ -260,7 +264,8 @@ fun InventoryScreen(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = medboxAnimateItem()
+                        .fillMaxWidth()
                 )
             }
 
@@ -268,7 +273,7 @@ fun InventoryScreen(
             item(key = "inv_filters") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    modifier = Modifier
+                    modifier = medboxAnimateItem()
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                 ) {
@@ -294,14 +299,16 @@ fun InventoryScreen(
                         onPrimaryAction = {
                             viewModel.updateSearch("")
                             viewModel.selectFilter(InventoryFilterTab.All)
-                        }
+                        },
+                        modifier = medboxAnimateItem()
                     )
                 }
             } else {
                 items(state.items, key = { it.medId }) { card ->
                     InventoryMedCard(
                         card = card,
-                        onAdjust = { adjustCard = card }
+                        onAdjust = { adjustCard = card },
+                        modifier = medboxAnimateItem()
                     )
                 }
             }
@@ -373,7 +380,8 @@ fun InventoryScreen(
 @Composable
 private fun InventoryMedCard(
     card: InventoryMedCardUi,
-    onAdjust: () -> Unit
+    onAdjust: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tone = when (card.status) {
         StockHealthStatus.Expired, StockHealthStatus.Empty -> MedboxStatusTone.Danger
@@ -381,13 +389,16 @@ private fun InventoryMedCard(
         StockHealthStatus.Ok -> MedboxStatusTone.Ok
         StockHealthStatus.Unset -> MedboxStatusTone.Muted
     }
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onAdjust,
         shape = MedboxShapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
+        interactionSource = interactionSource,
+        modifier = modifier
             .fillMaxWidth()
+            .medboxPressScale(interactionSource, pressedScale = 0.98f)
             .testTag("inventory_card_${card.medId}")
     ) {
         Column(

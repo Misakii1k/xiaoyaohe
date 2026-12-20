@@ -233,7 +233,7 @@ class SettingsViewModel(
             interrupt = true
         )
         if (!ok) {
-            _events.tryEmit(SettingsEvent.ShowMessage("本机暂未就绪中文语音引擎，请检查系统文字转语音设置"))
+            _events.tryEmit(SettingsEvent.ShowMessage("没有可用的中文语音，请检查系统语音设置"))
         }
     }
 
@@ -321,7 +321,7 @@ class SettingsViewModel(
                 container.secretStore.put(SECRET_AI_LLM_CONFIG, MedboxJson.encodeToString(cfg))
             }
             refreshSystemStatus()
-            _events.emit(SettingsEvent.ShowMessage("模型配置已通过 Android Keystore 硬件加密保存"))
+            _events.emit(SettingsEvent.ShowMessage("模型配置已加密保存"))
         }
     }
 
@@ -372,7 +372,7 @@ class SettingsViewModel(
             try {
                 val deviceName = NativePowerSettings.getDeviceInfo().model.ifBlank { "Android 设备" }
                 val session = container.cloudSyncClient.login(username, password, deviceName)
-                statusPairFlow.value = "已登录云端账号 ${session.username}（端到端密钥已受 Keystore 保护）" to statusPairFlow.value.second
+                statusPairFlow.value = "已登录 ${session.username}" to statusPairFlow.value.second
                 refreshSystemStatus()
                 _events.emit(SettingsEvent.ShowMessage("云端登录成功：${session.username}"))
             } catch (err: Throwable) {
@@ -390,7 +390,7 @@ class SettingsViewModel(
             busyFlow.value = true
             try {
                 container.cloudSyncClient.logout()
-                statusPairFlow.value = "已退出云端账号，当前以纯本机离线模式运行" to statusPairFlow.value.second
+                statusPairFlow.value = "已退出登录，仅本机使用" to statusPairFlow.value.second
                 refreshSystemStatus()
                 _events.emit(SettingsEvent.ShowMessage("已退出云端登录"))
             } finally {
@@ -404,11 +404,11 @@ class SettingsViewModel(
             busyFlow.value = true
             try {
                 val res = container.cloudSyncClient.pull(0L)
-                val msg = "云端增量检查完成（游标 #${res.cursor}，共 ${res.entries.size} 项加密分片）"
+                val msg = "云端同步完成（${res.entries.size} 项更新）"
                 statusPairFlow.value = msg to statusPairFlow.value.second
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } catch (err: Throwable) {
-                val msg = err.message ?: "拉取云端数据失败，本机离线数据不受影响"
+                val msg = err.message ?: "同步失败，本机数据不受影响"
                 statusPairFlow.value = msg to statusPairFlow.value.second
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } finally {
@@ -422,7 +422,7 @@ class SettingsViewModel(
     fun addLanPeer(deviceName: String, host: String, port: Int, secretBase64Url: String) {
         val cleanHost = host.trim()
         if (!LanSyncManager.isPrivateIpv4(cleanHost)) {
-            _events.tryEmit(SettingsEvent.ShowMessage("请输入局域网私网 IPv4（如 192.168.x.x）"))
+            _events.tryEmit(SettingsEvent.ShowMessage("请输入对方设备的局域网地址（如 192.168.1.5）"))
             return
         }
         val cleanSecret = secretBase64Url.trim()
@@ -461,7 +461,7 @@ class SettingsViewModel(
             try {
                 val localId = uiState.value.prefs.cloudDeviceId.ifBlank { "android_native" }
                 val ips = container.lanSyncManager.broadcastDiscoveryProbe(localId)
-                val msg = if (ips.isEmpty()) "未发现回应的同网段设备，请确认对方已打开接收" else "发现局域网设备：${ips.joinToString("、")}"
+                val msg = if (ips.isEmpty()) "没有发现设备，请确认对方已打开接收" else "发现局域网设备：${ips.joinToString("、")}"
                 statusPairFlow.value = statusPairFlow.value.first to msg
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } finally {
@@ -486,11 +486,11 @@ class SettingsViewModel(
                     localDeviceName = deviceName
                 )
                 runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
-                val msg = "已与「${summary.peerName}」完成加密合并（药品 ${summary.mergedMedCount} / 打卡 ${summary.mergedLogCount}）"
+                val msg = "已与「${summary.peerName}」同步完成（药品 ${summary.mergedMedCount} / 打卡 ${summary.mergedLogCount}）"
                 statusPairFlow.value = statusPairFlow.value.first to msg
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } catch (err: Throwable) {
-                val msg = err.message ?: "无法连接局域网设备，请确认处于同一 Wi-Fi"
+                val msg = err.message ?: "连接失败，请确认两台设备在同一 Wi-Fi"
                 statusPairFlow.value = statusPairFlow.value.first to msg
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } finally {
@@ -540,7 +540,7 @@ class SettingsViewModel(
             try {
                 val res = container.appUpdater.checkForUpdates()
                 val status = if (res.hasUpdate && res.latest != null) {
-                    "发现新版本 v${res.latest.version}（code ${res.latest.versionCode}）"
+                    "发现新版本 v${res.latest.version}"
                 } else {
                     "当前已是最新版本 v${res.currentVersion}"
                 }
@@ -565,11 +565,11 @@ class SettingsViewModel(
                 downloading = true,
                 verifiedApk = null,
                 errorText = null,
-                statusText = "正在 4 线程断点下载并校验..."
+                statusText = "正在下载..."
             )
             try {
                 val verified = container.appUpdater.downloadAndVerifyApk(manifest)
-                val msg = "下载与 SHA-256 + 签名四重校验通过，可立即安装 v${verified.versionName}"
+                val msg = "下载完成，可以安装 v${verified.versionName}"
                 updateStateFlow.value = updateStateFlow.value.copy(
                     downloading = false,
                     verifiedApk = verified,
@@ -578,7 +578,7 @@ class SettingsViewModel(
                 )
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } catch (err: Throwable) {
-                val msg = err.message ?: "安装包下载或校验失败，再次点击可断点续传"
+                val msg = err.message ?: "下载失败，再次点击可继续下载"
                 updateStateFlow.value = updateStateFlow.value.copy(downloading = false, errorText = msg, statusText = null)
                 _events.emit(SettingsEvent.ShowMessage(msg))
             }

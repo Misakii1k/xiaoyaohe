@@ -1,6 +1,8 @@
 package com.medbox.app.nativeapp.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -30,6 +34,8 @@ import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxTween
 
 enum class MedboxStatusTone {
     Ok,
@@ -121,13 +127,29 @@ fun MedboxSlotChip(
         )
     }
 
-    val containerColor = if (selected) MaterialTheme.colorScheme.primary else accent.bg
-    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else accent.fg
-    val border = if (selected) {
-        BorderStroke(MedboxElevation.SelectedBorderWidth, MaterialTheme.colorScheme.primary)
-    } else {
-        BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant)
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else accent.bg,
+        animationSpec = medboxTween(),
+        label = "slot_chip_container"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else accent.fg,
+        animationSpec = medboxTween(),
+        label = "slot_chip_content"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant
+        },
+        animationSpec = medboxTween(),
+        label = "slot_chip_border"
+    )
+    val border = BorderStroke(
+        if (selected) MedboxElevation.SelectedBorderWidth else MedboxElevation.BorderWidth,
+        borderColor
+    )
 
     val chipContent: @Composable () -> Unit = {
         Row(
@@ -196,11 +218,20 @@ fun MedboxSelectableCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val minTarget = MedboxThemeTokens.minTouchTarget
-    val border = if (selected) {
-        BorderStroke(MedboxElevation.SelectedBorderWidth, MaterialTheme.colorScheme.primary)
-    } else {
-        BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant)
-    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant
+        },
+        animationSpec = medboxTween(),
+        label = "selectable_card_border"
+    )
+    val border = BorderStroke(
+        if (selected) MedboxElevation.SelectedBorderWidth else MedboxElevation.BorderWidth,
+        borderColor
+    )
 
     Surface(
         onClick = onClick,
@@ -210,8 +241,10 @@ fun MedboxSelectableCard(
         border = border,
         tonalElevation = MedboxElevation.None,
         shadowElevation = MedboxElevation.Card,
+        interactionSource = interactionSource,
         modifier = modifier
             .defaultMinSize(minHeight = minTarget)
+            .medboxPressScale(interactionSource, pressedScale = 0.98f)
             .semantics {
                 this.selected = selected
                 if (contentDescriptionText != null) {

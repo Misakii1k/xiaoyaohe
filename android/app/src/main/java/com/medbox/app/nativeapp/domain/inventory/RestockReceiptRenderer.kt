@@ -148,7 +148,7 @@ object RestockReceiptRenderer {
 
         // Footer
         canvas.drawText(
-            "由「小药盒」本机离线生成 · 购药前请核对药盒规格与有效期",
+            "由「小药盒」生成 · 购药前请核对规格与有效期",
             padding,
             height - 38f,
             itemMetaPaint

@@ -100,29 +100,29 @@ class AndroidApkPackageVerifier(private val context: Context) : ApkPackageVerifi
             PackageManager.GET_SIGNATURES
         }
         val archive = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
-            ?: throw SecurityException("安装包已损坏或不是有效的 Android 安装包")
+            ?: throw SecurityException("安装包已损坏，无法安装")
         val installed = try {
             pm.getPackageInfo(context.packageName, flags)
         } catch (_: PackageManager.NameNotFoundException) {
-            throw SecurityException("无法读取本机应用签名，已中止安装")
+            throw SecurityException("无法校验本机应用，已中止安装")
         }
 
         if (archive.packageName != context.packageName) {
-            throw SecurityException("安装包的应用标识与本机不符，可能已被篡改")
+            throw SecurityException("安装包与本机应用不符，可能被篡改")
         }
         val archiveCerts = signingDigests(archive)
         val installedCerts = signingDigests(installed)
         if (archiveCerts.isEmpty() || installedCerts.isEmpty() || archiveCerts != installedCerts) {
-            throw SecurityException("安装包的签名证书与本机应用不一致，已拦截安装")
+            throw SecurityException("安装包签名与本机应用不一致，已拦截安装")
         }
 
         val archiveCode = versionCodeOf(archive)
         val installedCode = versionCodeOf(installed)
         if (archiveCode < installedCode) {
-            throw SecurityException("安装包版本（$archiveCode）低于当前已装版本（$installedCode），已拒绝降级")
+            throw SecurityException("安装包比当前版本旧，已拒绝安装")
         }
         if (expectedVersionCode != null && archiveCode != expectedVersionCode.toLong()) {
-            throw SecurityException("安装包版本（$archiveCode）与更新清单声明（$expectedVersionCode）不符，已拦截安装")
+            throw SecurityException("安装包版本与更新信息不符，已拦截安装")
         }
 
         val digest = ApkIntegrity.sha256File(apkFile)
@@ -190,7 +190,7 @@ class NativeAppUpdater(
             .build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("检查更新失败（HTTP ${resp.code}），请稍后重试")
+                throw IOException("检查更新失败，请稍后重试")
             }
             val body = resp.body?.string().orEmpty()
             val manifest = parseManifestJson(body, baseOrigin)
@@ -254,14 +254,14 @@ class NativeAppUpdater(
         // Strict verification gate #1: file size (if declared)
         if (manifest.fileSize != null && manifest.fileSize > 0L && destFile.length() != manifest.fileSize) {
             cleanupCorruptedApk(destFile)
-            throw SecurityException("安装包大小校验不符（期望 ${manifest.fileSize} 字节，实际 ${destFile.length()} 字节），已清除文件")
+            throw SecurityException("安装包大小与更新信息不符，已重新下载")
         }
 
         // Strict verification gate #2: SHA-256 digest
         val actualSha256 = ApkIntegrity.sha256File(destFile).lowercase(Locale.US)
         if (expectedHash != null && actualSha256 != expectedHash) {
             cleanupCorruptedApk(destFile)
-            throw SecurityException("安装包 SHA-256 校验失败，可能已被篡改或传输损坏，已禁止安装")
+            throw SecurityException("安装包校验失败，可能已损坏，已禁止安装")
         }
 
         // Strict verification gates #3-#5: packageName, signing cert match, versionCode anti-downgrade
@@ -291,10 +291,10 @@ class NativeAppUpdater(
             return
         }
         if (scheme != "https") {
-            throw SecurityException("仅允许通过 HTTPS 加密通道下载安装包")
+            throw SecurityException("下载地址不安全，已禁止下载")
         }
         if (host !in TRUSTED_UPDATE_HOSTS) {
-            throw SecurityException("更新地址域名（$host）不在官方信任白名单中，已拦截下载")
+            throw SecurityException("更新地址不是官方地址，已拦截下载")
         }
     }
 
@@ -404,7 +404,7 @@ class NativeAppUpdater(
             return NativeNotificationChannels.postSilentUpdateNotification(
                 context = context,
                 title = "小药盒有新版本 v${latest.version}",
-                body = "前往「设置 → 软件更新」可一键断点下载并校验安装。",
+                body = "前往「设置 → 软件更新」即可下载安装。",
                 contentIntent = null,
                 isAppInForeground = isAppInForeground
             )

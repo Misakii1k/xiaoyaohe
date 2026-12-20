@@ -1,7 +1,6 @@
 package com.medbox.app.nativeapp.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -43,6 +42,8 @@ import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapeRadii
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxSpring
 
 enum class MedboxButtonVariant {
     Filled,
@@ -71,7 +72,7 @@ fun MedboxButton(
     val targetCorner = if (isPressed && !reducedMotion) MedboxShapeRadii.Small else MedboxShapeRadii.Medium
     val cornerRadius by animateDpAsState(
         targetValue = targetCorner,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+        animationSpec = medboxSpring(),
         label = "medbox_button_corner"
     )
     val shape = RoundedCornerShape(if (reducedMotion) MedboxShapeRadii.Medium else cornerRadius)
@@ -80,6 +81,7 @@ fun MedboxButton(
     val semanticsModifier = modifier
         .defaultMinSize(minWidth = minHeight, minHeight = minHeight)
         .heightIn(min = minHeight)
+        .medboxPressScale(interactionSource)
         .semantics {
             if (contentDescriptionOverride != null) {
                 contentDescription = contentDescriptionOverride

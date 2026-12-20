@@ -231,3 +231,23 @@ Updated: 2026-12-20
 - **发版门禁与待用户真机手工复核项**：
   - 严格遵守发布红线：未获用户明确发布授权前，**未递增版本号/versionCode、未推送远端、未创建 GitHub Release、未向用户桌面复制任何构建产物**，亦未改动 `medbox/` 与 `worktrees/medbox-gpt/`。
   - 需用户线下双机/真实环境复核的物理场景：① 两台实体手机跨设备实网云同步与局域网同步；② 长时间 Doze 深度息屏及手动切换系统时区后的精确响铃；③ 真机 TalkBack 语音朗读与手势导航/横屏操作；④ 自然光台面与单侧投影实拍药片照片清点。
+
+---
+
+## Phase 11：动效体系与界面文案精简（DONE，未推送）
+
+- **范围**：全站动效令牌与转场、控件 / 列表 / 状态切换动效；全界面文案精简（删除自证式表述、冗余解释与技术黑话）。不改动数据层、领域逻辑与测试契约（仅 1 处断言随文案同步）。
+- **动效（用户明确要求：不要淡入淡出式弱渐变，要看得见的强过渡）**：
+  - `ui/theme/Motion.kt`（新建）：`MedboxMotion` 令牌（180 / 260 / 320 / 140ms、五条缓动、按压 0.96、视差 1/4）、`medboxTween` / `medboxSpring`（系统关闭动画时自动 `snap()`）、页面转场 `medboxAxisEnter/Exit`（主标签同向横移 1/3 屏宽）、`medboxPushEnter/Exit`、`medboxPopEnter/Exit`（二级页整屏右滑 + 1/4 视差）、页内状态 `medboxStateTransitions()`（0.6 倍缩放弹出，弹簧阻尼 0.6）、`medboxRiseTransitions()`、`LazyItemScope / LazyGridItemScope.medboxAnimateItem()`、`Modifier.medboxPressScale()`。
+  - `MedboxApp.kt` NavHost 接入方向性标签转场与 push / pop；`MedboxButtons` / `MedboxSegmentedControl` / `MedboxSheetsAndDialogs` / `MedboxChips` 接入按压缩放、滑块指示器、选中色过渡。
+  - 今日、药品库、药品编辑、分药、库存、历史、设置、AI 助手 8 个界面接入列表 / 卡片 / 状态动效；分药「列表 ↔ 向导」改为纵向滑入滑出；设置「发现新版本」卡片与 AI 助手待确认卡片出现 / 消失带过渡；AI 助手用药卡原位「已服」按钮切为已服徽标带缩放过渡。
+- **文案精简（19 个文件）**：8 个界面文件 + `SettingsViewModel` / `AssistantViewModel` / `NativeAppUpdater` / `MigrationStatusScreen` / `NativeSecurityAndStorageService` / `SortingViewModel` / `TodayViewModel` / `HistoryViewModel` / `CloudSyncClient` / `LanSyncManager` / `RestockReceiptRenderer`；原则：删自证式表述、冗余解释与技术黑话（Keystore、AlarmManager、PBKDF2 / AES、HTTP Range、SHA-256、IPv4 网段、线程数等），保留破坏性确认的后果说明与无障碍描述。
+- **验证结果**：
+  - `.\gradlew.bat :app:compileDebugKotlin`：PASS
+  - `.\gradlew.bat :app:testDebugUnitTest`：PASS（`BUILD SUCCESSFUL`；同步将 `Phase9UpdateAndZeroWebTest` 对更新器提示语的断言由 `SHA-256` 改为 `校验失败`）
+  - `.\gradlew.bat :app:assembleDebug`：PASS
+  - 仪器化测试与真机验收：本轮未跑（改动为纯 UI 动效与文案，未触及数据层）
+- **未做 / 待用户拍板**：
+  - 动效强度需真机目视确认（当前主标签为 1/3 屏宽同向滑动 + 淡入淡出，二级页为整屏右滑 + 1/4 视差）。
+  - Debug 包与设备上现有 Release 包签名不同，无法直接覆盖安装；真机验收需另出 Release 包。
+  - 版本号未动、未推送远端、未创建 GitHub Release、未向用户桌面复制任何构建产物。

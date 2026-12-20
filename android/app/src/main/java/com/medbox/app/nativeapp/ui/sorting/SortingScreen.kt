@@ -3,10 +3,15 @@ package com.medbox.app.nativeapp.ui.sorting
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +91,10 @@ import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
+import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
+import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
+import com.medbox.app.nativeapp.ui.theme.medboxTween
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -125,7 +134,13 @@ fun SortingScreen(
         }
     }
 
-    if (state.wizardActive) {
+    val (riseEnter, riseExit) = medboxRiseTransitions()
+    AnimatedContent(
+        targetState = state.wizardActive,
+        transitionSpec = { riseEnter togetherWith riseExit },
+        label = "sorting_mode"
+    ) { wizardActive ->
+    if (wizardActive) {
         SortingWizardFlow(
             state = state,
             viewModel = viewModel,
@@ -159,7 +174,7 @@ fun SortingScreen(
                                 .semantics { heading() }
                         )
                         Text(
-                            text = "${state.todayDate} · 逐盒核对四格药盒",
+                            text = "${state.todayDate} · 逐盒核对",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -207,9 +222,9 @@ fun SortingScreen(
                             }
                             Text(
                                 text = if (state.deductionMode == InventoryDeductionMode.Sort) {
-                                    "完成分药即预扣当日用量，稍后打卡服药不会重复扣减。"
+                                    "分药时预扣当日用量，服药不再重复扣减。"
                                 } else {
-                                    "分药仅做核对不扣库存，将在今日页确认服药时逐笔扣减。"
+                                    "分药只核对、不扣库存，确认服药时再扣。"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -250,21 +265,23 @@ fun SortingScreen(
                 item(key = "sort_empty_db") {
                     MedboxEmptyState(
                         title = "暂无可分装的药品",
-                        description = "先往药箱添加日常定时服用药品，分药向导会自动汇总早中晚睡前每格剂量。",
+                        description = "先在药箱添加日常定时服用的药品。",
                         icon = Icons.Rounded.ViewModule,
                         primaryActionLabel = "添加药品",
                         onPrimaryAction = onAddMedication,
-                        modifier = Modifier.testTag("sorting_empty_state")
+                        modifier = medboxAnimateItem()
+                            .testTag("sorting_empty_state")
                     )
                 }
             } else if (!state.loading && state.cards.isEmpty()) {
                 item(key = "sort_empty_today") {
                     MedboxEmptyState(
                         title = "今日暂无定时分药计划",
-                        description = "当前日期没有启用的定时服药任务。",
+                        description = "今天没有需要分装的药品。",
                         icon = Icons.Rounded.ViewModule,
                         primaryActionLabel = "添加药品",
-                        onPrimaryAction = onAddMedication
+                        onPrimaryAction = onAddMedication,
+                        modifier = medboxAnimateItem()
                     )
                 }
             } else if (!state.loading) {
@@ -285,7 +302,7 @@ fun SortingScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "按盒逐一核对每格药量，支持语音播报防拿错。",
+                                text = "逐盒核对每格药量，语音播报防拿错。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -326,7 +343,7 @@ fun SortingScreen(
                         shape = MedboxShapes.large,
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
+                        modifier = medboxAnimateItem()
                             .fillMaxWidth()
                             .testTag("sorting_preview_card_${card.medId}")
                     ) {
@@ -380,12 +397,12 @@ fun SortingScreen(
                 MedboxSelectOption(
                     InventoryDeductionMode.Sort,
                     "分药后扣库存（推荐）",
-                    "把药放进药盒时就扣除库存，后续确认服药不会重复扣减"
+                    "放进药盒时就扣库存，服药不重复扣减"
                 ),
                 MedboxSelectOption(
                     InventoryDeductionMode.Intake,
                     "确认服药后扣库存",
-                    "仅在今日页点击「已服」时逐笔扣减库存"
+                    "点「已服」时才扣库存"
                 )
             ),
             selectedValue = state.deductionMode,
@@ -408,6 +425,7 @@ fun SortingScreen(
             availableMeds = state.allMedsForSelection,
             viewModel = viewModel
         )
+    }
     }
 }
 
@@ -478,12 +496,13 @@ private fun SortingWizardFlow(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            item {
+            item(key = "wizard_card_${card.medId}") {
                 Surface(
                     shape = MedboxShapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = medboxAnimateItem()
+                        .fillMaxWidth()
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
@@ -514,8 +533,8 @@ private fun SortingWizardFlow(
                             card.isExpired -> "该药已过有效期，请勿放入药盒。"
                             card.isRestDay -> "今日为周期休药日，不需要分装。"
                             state.deductionMode == InventoryDeductionMode.Sort ->
-                                "本步确认后将按「分药后扣」预扣当日计划用量（${card.stockRemainingText ?: "未设库存"}）。"
-                            else -> "当前为「服药后扣」，本步仅核对不扣减库存。"
+                                "确认后预扣当日用量（${card.stockRemainingText ?: "未设库存"}）。"
+                            else -> "当前只核对，不扣库存。"
                         }
                         Text(
                             text = stockLine,
@@ -527,16 +546,34 @@ private fun SortingWizardFlow(
             }
 
             items(card.entries, key = { it.occurrenceId }) { cell ->
+                val interactionSource = remember { MutableInteractionSource() }
+                val borderColor by animateColorAsState(
+                    targetValue = if (cell.checked) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                    animationSpec = medboxTween(),
+                    label = "sorting_cell_border"
+                )
+                val borderWidth by animateDpAsState(
+                    targetValue = if (cell.checked) {
+                        MedboxElevation.SelectedBorderWidth
+                    } else {
+                        MedboxElevation.BorderWidth
+                    },
+                    animationSpec = medboxTween(),
+                    label = "sorting_cell_border_width"
+                )
                 Surface(
                     onClick = { viewModel.toggleSlotChecked(cell.occurrenceId) },
                     shape = MedboxShapes.large,
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        if (cell.checked) MedboxElevation.SelectedBorderWidth else MedboxElevation.BorderWidth,
-                        if (cell.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
+                    border = BorderStroke(borderWidth, borderColor),
+                    interactionSource = interactionSource,
+                    modifier = medboxAnimateItem()
                         .fillMaxWidth()
+                        .medboxPressScale(interactionSource, pressedScale = 0.98f)
                         .testTag("sorting_slot_cell_${cell.occurrenceId}")
                 ) {
                     Row(

@@ -159,7 +159,7 @@ class LanSyncManager(
         localDeviceId: String,
         localDeviceName: String
     ): LanSyncSummary = withContext(Dispatchers.IO) {
-        require(isPrivateIpv4(host) || host == "127.0.0.1") { "仅允许连接同一局域网内的私网设备地址" }
+        require(isPrivateIpv4(host) || host == "127.0.0.1") { "只能连接同一局域网内的设备" }
         val key = LanSyncCrypto.deriveSessionKey(secretBytes, sessionId)
         val localSnap = exportLocalSnapshot(localDeviceId, localDeviceName)
 

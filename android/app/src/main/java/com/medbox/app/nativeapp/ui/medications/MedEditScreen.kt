@@ -4,6 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +64,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.medbox.app.nativeapp.ui.components.MedboxButton
@@ -76,9 +87,12 @@ import com.medbox.app.nativeapp.ui.components.MedboxStepProgressBar
 import com.medbox.app.nativeapp.ui.components.MedboxStepper
 import com.medbox.app.nativeapp.ui.components.MedboxTimePickerSheet
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
+import com.medbox.app.nativeapp.ui.theme.MedboxMotion
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
+import com.medbox.app.nativeapp.ui.theme.medboxTween
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -156,6 +170,18 @@ fun MedEditScreen(
         else -> "库存与有效期"
     }
 
+    val formScrollState = rememberScrollState()
+    val reducedMotion = MedboxThemeTokens.reducedMotion
+    val fadeSpec = medboxTween<Float>()
+    val sizeSpec = medboxTween<IntSize>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing)
+    val pageSpec = medboxTween<IntOffset>(MedboxMotion.PageMillis, MedboxMotion.PageEasing)
+    val (riseEnter, riseExit) = medboxRiseTransitions()
+
+    // Every step starts at the top; otherwise the next step would open at the previous step's scroll offset.
+    LaunchedEffect(state.step) {
+        if (reducedMotion) formScrollState.scrollTo(0) else formScrollState.animateScrollTo(0)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -216,7 +242,7 @@ fun MedEditScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(formScrollState)
                 .padding(MedboxSpacing.Space4)
         ) {
             if (state.errorMessage != null) {
@@ -226,28 +252,43 @@ fun MedEditScreen(
                 )
             }
 
-            when (state.step) {
-                1 -> Step1BasicProfile(
-                    state = state,
-                    showIdentityFields = showIdentityFields,
-                    onToggleIdentity = { showIdentityFields = !showIdentityFields },
-                    onPickPhoto = { imagePicker.launch("image/*") },
-                    viewModel = viewModel
-                )
-                2 -> Step2DosageAndSchedule(
-                    state = state,
-                    onOpenDoseUnit = { showDoseUnitSheet = true },
-                    onOpenTimePicker = { slot -> timePickerSlot = slot },
-                    onOpenCycleStartPicker = { showCycleStartPicker = true },
-                    viewModel = viewModel
-                )
-                else -> Step3InventoryAndExpiry(
-                    state = state,
-                    onOpenStockUnit = { showStockUnitSheet = true },
-                    onOpenPackageUnit = { showPackageUnitSheet = true },
-                    onOpenExpiryPicker = { showExpiryPicker = true },
-                    viewModel = viewModel
-                )
+            AnimatedContent(
+                targetState = state.step,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val enter = slideInHorizontally(animationSpec = pageSpec) { full ->
+                        if (forward) full else -full
+                    } + fadeIn(animationSpec = fadeSpec)
+                    val exit = slideOutHorizontally(animationSpec = pageSpec) { full ->
+                        if (forward) -full else full
+                    } + fadeOut(animationSpec = fadeSpec)
+                    enter togetherWith exit
+                },
+                label = "med_edit_step"
+            ) { step ->
+                when (step) {
+                    1 -> Step1BasicProfile(
+                        state = state,
+                        showIdentityFields = showIdentityFields,
+                        onToggleIdentity = { showIdentityFields = !showIdentityFields },
+                        onPickPhoto = { imagePicker.launch("image/*") },
+                        viewModel = viewModel
+                    )
+                    2 -> Step2DosageAndSchedule(
+                        state = state,
+                        onOpenDoseUnit = { showDoseUnitSheet = true },
+                        onOpenTimePicker = { slot -> timePickerSlot = slot },
+                        onOpenCycleStartPicker = { showCycleStartPicker = true },
+                        viewModel = viewModel
+                    )
+                    else -> Step3InventoryAndExpiry(
+                        state = state,
+                        onOpenStockUnit = { showStockUnitSheet = true },
+                        onOpenPackageUnit = { showPackageUnitSheet = true },
+                        onOpenExpiryPicker = { showExpiryPicker = true },
+                        viewModel = viewModel
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(MedboxSpacing.Space4))
@@ -266,38 +307,50 @@ fun MedEditScreen(
                     .fillMaxWidth()
                     .padding(horizontal = MedboxSpacing.Space4, vertical = MedboxSpacing.Space3)
             ) {
-                if (state.step > 1) {
+                AnimatedVisibility(
+                    visible = state.step > 1,
+                    enter = fadeIn(fadeSpec) + expandHorizontally(animationSpec = sizeSpec),
+                    exit = fadeOut(fadeSpec) + shrinkHorizontally(animationSpec = sizeSpec),
+                    modifier = Modifier.weight(1f)
+                ) {
                     MedboxButton(
                         text = "上一步",
                         onClick = viewModel::prevStep,
                         variant = MedboxButtonVariant.Tonal,
                         enabled = !state.saving,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("med_edit_prev_btn")
                     )
                 }
-                if (state.step < 3) {
-                    MedboxButton(
-                        text = "下一步",
-                        onClick = viewModel::nextStep,
-                        variant = MedboxButtonVariant.Filled,
-                        enabled = !state.saving,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("med_edit_next_btn")
-                    )
-                } else {
-                    MedboxButton(
-                        text = if (state.isEditing) "保存修改" else "完成添加",
-                        onClick = viewModel::save,
-                        variant = MedboxButtonVariant.Filled,
-                        leadingIcon = Icons.Rounded.Check,
-                        loading = state.saving,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("med_edit_save_btn")
-                    )
+                AnimatedContent(
+                    targetState = state.step < 3,
+                    transitionSpec = { riseEnter togetherWith riseExit },
+                    modifier = Modifier.weight(1f),
+                    label = "med_edit_primary_action"
+                ) { isNextStep ->
+                    if (isNextStep) {
+                        MedboxButton(
+                            text = "下一步",
+                            onClick = viewModel::nextStep,
+                            variant = MedboxButtonVariant.Filled,
+                            enabled = !state.saving,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("med_edit_next_btn")
+                        )
+                    } else {
+                        MedboxButton(
+                            text = if (state.isEditing) "保存修改" else "完成添加",
+                            onClick = viewModel::save,
+                            variant = MedboxButtonVariant.Filled,
+                            leadingIcon = Icons.Rounded.Check,
+                            loading = state.saving,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("med_edit_save_btn")
+                        )
+                    }
                 }
             }
         }
@@ -378,7 +431,7 @@ fun MedEditScreen(
     if (showDeleteConfirm) {
         MedboxConfirmDialog(
             title = "移出「${state.name.ifBlank { "该药品" }}」？",
-            message = "移出后将停止后续提醒，历史服药记录仍会保留，可在 5 秒内撤销恢复。",
+            message = "移出后停止提醒，历史记录保留，5 秒内可撤销。",
             confirmText = "确认移出",
             isDanger = true,
             onConfirm = {
@@ -830,7 +883,7 @@ private fun Step2DosageAndSchedule(
     } else {
         FormSectionCard(title = "家庭常备说明") {
             Text(
-                text = "家庭常备药不创建每日定时闹钟，可在药箱和库存中追踪余量与有效期，需要时随时改回日常定时。",
+                text = "常备药不设每日提醒，只记录余量和有效期，随时可以改回定时服用。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

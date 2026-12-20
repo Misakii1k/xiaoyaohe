@@ -371,7 +371,7 @@ class AssistantViewModel(
                         id = "msg_${UUID.randomUUID()}",
                         sessionId = sessionId,
                         role = "assistant",
-                        content = "尚未配置对话模型密钥。您可以先使用下方的本地快捷查询（今日计划 / 库存预警 / 服药统计），或前往「AI 助手设置」填入模型接口与密钥。",
+                        content = "还没有配置模型密钥。可以先用下面的快捷查询，或到「AI 助手设置」填写接口和密钥。",
                         createdAt = now + 1
                     )
                 )
@@ -478,7 +478,7 @@ class AssistantViewModel(
                         id = "msg_${UUID.randomUUID()}",
                         sessionId = sessionId,
                         role = "assistant",
-                        content = err.message ?: "请求失败，请检查网络或模型设置后重试。",
+                        content = err.message ?: "请求失败，请检查网络或模型设置。",
                         createdAt = clock()
                     )
                 )
@@ -497,7 +497,7 @@ class AssistantViewModel(
                         id = "msg_${UUID.randomUUID()}",
                         sessionId = sessionId,
                         role = "assistant",
-                        content = "已取消执行「${pending.displayLabel}」。",
+                        content = "已取消「${pending.displayLabel}」。",
                         createdAt = clock()
                     )
                 )

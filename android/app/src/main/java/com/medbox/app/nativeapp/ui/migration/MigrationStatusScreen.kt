@@ -67,7 +67,7 @@ fun MigrationStatusScreen(
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "旧版本药品、提醒、服药记录、库存与照片会自动无损导入新版本，导入完成前原有数据不会改动。",
+                text = "旧版本的药品、提醒、服药记录、库存和照片会自动导入，完成前不会改动原有数据。",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -86,7 +86,7 @@ fun MigrationStatusScreen(
                         ) {
                             Text(text = "准备就绪", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "整个过程在手机本地离线完成，无需联网。",
+                                text = "全程在手机本地完成，不需要联网。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -138,7 +138,7 @@ fun MigrationStatusScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
                             Text(
-                                text = "请稍候，期间退出也不会丢失旧数据，下次打开可继续。",
+                                text = "期间退出不会丢数据，下次打开可继续。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -221,7 +221,7 @@ private fun MigrationSummaryCard(summary: LegacyMigrationSummary) {
                         tint = ok.fg
                     )
                     Text(
-                        text = if (summary.alreadyCompleted) "数据已完成核对" else "数据已无损导入",
+                        text = if (summary.alreadyCompleted) "数据已完成核对" else "数据已导入",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
@@ -249,7 +249,7 @@ private fun MigrationSummaryCard(summary: LegacyMigrationSummary) {
             if (summary.migratedSecretsCount > 0) {
                 Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
                 Text(
-                    text = "已将 ${summary.migratedSecretsCount} 项账号与模型凭据安全迁入本机加密保险库。",
+                    text = "已迁入 ${summary.migratedSecretsCount} 项账号和模型密钥。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

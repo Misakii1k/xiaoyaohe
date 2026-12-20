@@ -1,6 +1,8 @@
 package com.medbox.app.nativeapp
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,6 +109,13 @@ import com.medbox.app.nativeapp.ui.sorting.SortingViewModel
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
+import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxAxisEnter
+import com.medbox.app.nativeapp.ui.theme.medboxAxisExit
+import com.medbox.app.nativeapp.ui.theme.medboxPopEnter
+import com.medbox.app.nativeapp.ui.theme.medboxPopExit
+import com.medbox.app.nativeapp.ui.theme.medboxPushEnter
+import com.medbox.app.nativeapp.ui.theme.medboxPushExit
 import com.medbox.app.nativeapp.ui.today.TodayScreen
 import com.medbox.app.nativeapp.ui.today.TodayViewModel
 import kotlinx.coroutines.launch
@@ -258,10 +267,34 @@ private fun MedboxNavHost(
     onShowSavedMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = MedboxThemeTokens.reducedMotion
+    val primaryOrder = remember { PrimaryDestination.entries.map { it.route } }
+
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        modifier = modifier
+        modifier = modifier,
+        // Primary tabs travel sideways in bar order; every other push slides in from the right.
+        enterTransition = {
+            val from = primaryOrder.indexOf(initialState.destination.route)
+            val to = primaryOrder.indexOf(targetState.destination.route)
+            when {
+                reducedMotion -> EnterTransition.None
+                from >= 0 && to >= 0 -> medboxAxisEnter(forward = to > from)
+                else -> medboxPushEnter()
+            }
+        },
+        exitTransition = {
+            val from = primaryOrder.indexOf(initialState.destination.route)
+            val to = primaryOrder.indexOf(targetState.destination.route)
+            when {
+                reducedMotion -> ExitTransition.None
+                from >= 0 && to >= 0 -> medboxAxisExit(forward = to > from)
+                else -> medboxPushExit()
+            }
+        },
+        popEnterTransition = { if (reducedMotion) EnterTransition.None else medboxPopEnter() },
+        popExitTransition = { if (reducedMotion) ExitTransition.None else medboxPopExit() }
     ) {
         composable(PrimaryDestination.Today.route) {
             val todayVm: TodayViewModel = viewModel(factory = TodayViewModel.factory(container))

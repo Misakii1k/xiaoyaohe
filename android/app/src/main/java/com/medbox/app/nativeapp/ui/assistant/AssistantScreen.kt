@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +72,8 @@ import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
+import com.medbox.app.nativeapp.ui.theme.medboxStateTransitions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -224,7 +228,8 @@ fun AssistantScreen(
                         onOpenSettings = onOpenAiSettings,
                         onQuickToday = { viewModel.runQuickLocalTool("看看今天该吃什么药", "get_today_plan") },
                         onQuickStock = { viewModel.runQuickLocalTool("查看库存与补货建议", "get_restock_plan") },
-                        onQuickStats = { viewModel.runQuickLocalTool("看看近 7 天服药统计", "get_adherence_report") }
+                        onQuickStats = { viewModel.runQuickLocalTool("看看近 7 天服药统计", "get_adherence_report") },
+                        modifier = medboxAnimateItem()
                     )
                 }
             }
@@ -235,7 +240,8 @@ fun AssistantScreen(
                     takenOccurrenceIds = state.takenOccurrenceIds,
                     busyTakeIds = state.busyTakeIds,
                     onTakeCardItem = viewModel::confirmCardItemInPlace,
-                    onNavigateRoute = onNavigateRoute
+                    onNavigateRoute = onNavigateRoute,
+                    modifier = medboxAnimateItem()
                 )
             }
 
@@ -245,7 +251,7 @@ fun AssistantScreen(
                         shape = MedboxShapes.large,
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = medboxAnimateItem().fillMaxWidth()
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
@@ -284,7 +290,7 @@ fun AssistantScreen(
                         shape = MedboxShapes.large,
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(MedboxElevation.SelectedBorderWidth, MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
+                        modifier = medboxAnimateItem()
                             .fillMaxWidth()
                             .testTag("assistant_pending_confirm_card")
                     ) {
@@ -292,7 +298,7 @@ fun AssistantScreen(
                             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
                             modifier = Modifier.padding(MedboxSpacing.Space4)
                         ) {
-                            Text(text = "需您确认操作：${pending.displayLabel}", style = MaterialTheme.typography.titleMedium)
+                            Text(text = "请确认：${pending.displayLabel}", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = pending.description,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -463,13 +469,14 @@ private fun AssistantWelcomeCard(
     onOpenSettings: () -> Unit,
     onQuickToday: () -> Unit,
     onQuickStock: () -> Unit,
-    onQuickStats: () -> Unit
+    onQuickStats: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = MedboxShapes.extraLarge,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("assistant_welcome_card")
     ) {
@@ -489,7 +496,7 @@ private fun AssistantWelcomeCard(
                 Text(text = "小药盒 AI 助手", style = MaterialTheme.typography.titleLarge)
             }
             Text(
-                text = "当前药箱共 $activeMedCount 款药品。您可以直接点按下方本地快捷指令查计划、原位打卡或看补货建议。",
+                text = "药箱里有 $activeMedCount 款药品，点下面的快捷指令开始。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -537,13 +544,14 @@ private fun AssistantMessageBubble(
     takenOccurrenceIds: Set<String>,
     busyTakeIds: Set<String>,
     onTakeCardItem: (ScheduleCardItem) -> Unit,
-    onNavigateRoute: (String) -> Unit
+    onNavigateRoute: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isUser = message.role == "user"
     Column(
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Surface(
             shape = MedboxShapes.large,
@@ -595,6 +603,7 @@ private fun AssistantStructuredCard(
     onTakeCardItem: (ScheduleCardItem) -> Unit,
     onNavigateRoute: (String) -> Unit
 ) {
+    val (stateEnter, stateExit) = medboxStateTransitions()
     Surface(
         shape = MedboxShapes.large,
         color = MaterialTheme.colorScheme.surface,
@@ -644,24 +653,30 @@ private fun AssistantStructuredCard(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (isTakenLive) {
-                                    MedboxStatusBadge(
-                                        label = "已服",
-                                        tone = MedboxStatusTone.Ok,
-                                        icon = Icons.Rounded.Check,
-                                        modifier = Modifier.testTag("ai_card_taken_badge_${item.occurrenceId}")
-                                    )
-                                } else if (item.status == "skipped") {
-                                    MedboxStatusBadge(label = "已跳过", tone = MedboxStatusTone.Muted)
-                                } else {
-                                    // Mandatory workspace contract: in-place 「已服」 button right inside the card!
-                                    MedboxButton(
-                                        text = "已服",
-                                        onClick = { onTakeCardItem(item) },
-                                        variant = MedboxButtonVariant.Tonal,
-                                        loading = isBusy,
-                                        modifier = Modifier.testTag("ai_card_take_btn_${item.occurrenceId}")
-                                    )
+                                AnimatedContent(
+                                    targetState = isTakenLive,
+                                    transitionSpec = { stateEnter togetherWith stateExit },
+                                    label = "ai_card_take_state"
+                                ) { taken ->
+                                    if (taken) {
+                                        MedboxStatusBadge(
+                                            label = "已服",
+                                            tone = MedboxStatusTone.Ok,
+                                            icon = Icons.Rounded.Check,
+                                            modifier = Modifier.testTag("ai_card_taken_badge_${item.occurrenceId}")
+                                        )
+                                    } else if (item.status == "skipped") {
+                                        MedboxStatusBadge(label = "已跳过", tone = MedboxStatusTone.Muted)
+                                    } else {
+                                        // Mandatory workspace contract: in-place 「已服」 button right inside the card!
+                                        MedboxButton(
+                                            text = "已服",
+                                            onClick = { onTakeCardItem(item) },
+                                            variant = MedboxButtonVariant.Tonal,
+                                            loading = isBusy,
+                                            modifier = Modifier.testTag("ai_card_take_btn_${item.occurrenceId}")
+                                        )
+                                    }
                                 }
                             }
                         }

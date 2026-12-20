@@ -1,6 +1,13 @@
 package com.medbox.app.nativeapp.ui.medications
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
@@ -62,6 +69,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.medbox.app.nativeapp.ui.components.MedboxBottomSheet
@@ -80,9 +88,12 @@ import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
+import com.medbox.app.nativeapp.ui.theme.MedboxMotion
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
+import com.medbox.app.nativeapp.ui.theme.medboxTween
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
@@ -102,6 +113,8 @@ fun MedicationsScreen(
     var showSortSheet by remember { mutableStateOf(false) }
     var showBatchSlotSheet by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    val barFade = medboxTween<Float>()
+    val barSize = medboxTween<IntSize>(MedboxMotion.MediumMillis, MedboxMotion.MediumEasing)
 
     LaunchedEffect(state.batchMode) {
         if (state.batchMode) {
@@ -213,7 +226,8 @@ fun MedicationsScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = medboxAnimateItem()
+                                .fillMaxWidth()
                         ) {
                             OutlinedTextField(
                                 value = state.searchQuery,
@@ -252,7 +266,7 @@ fun MedicationsScreen(
                     item(key = "meds_filters", span = { GridItemSpan(maxLineSpan) }) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                            modifier = Modifier
+                            modifier = medboxAnimateItem()
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
                         ) {
@@ -282,7 +296,8 @@ fun MedicationsScreen(
                             shape = MedboxShapes.medium,
                             color = MaterialTheme.colorScheme.primaryContainer,
                             border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = medboxAnimateItem()
+                                .fillMaxWidth()
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -313,11 +328,12 @@ fun MedicationsScreen(
                     item(key = "meds_empty_db", span = { GridItemSpan(maxLineSpan) }) {
                         MedboxEmptyState(
                             title = "药箱还是空的",
-                            description = "点击下方按钮添加常吃或家用药品，系统不会自动塞入示例药品。",
+                            description = "添加常吃或家用药品。",
                             icon = Icons.Rounded.Medication,
                             primaryActionLabel = "添加第一款药品",
                             onPrimaryAction = onAddMedication,
-                            modifier = Modifier.testTag("meds_empty_state")
+                            modifier = medboxAnimateItem()
+                                .testTag("meds_empty_state")
                         )
                     }
                 } else if (!state.loading && state.items.isEmpty()) {
@@ -331,7 +347,8 @@ fun MedicationsScreen(
                                 viewModel.updateSearchQuery("")
                                 viewModel.selectCategory(MedCategoryFilter.All)
                             },
-                            modifier = Modifier.testTag("meds_empty_filter_state")
+                            modifier = medboxAnimateItem()
+                                .testTag("meds_empty_filter_state")
                         )
                     }
                 } else if (!state.loading) {
@@ -345,14 +362,19 @@ fun MedicationsScreen(
                                 } else {
                                     onEditMedication(card.id)
                                 }
-                            }
+                            },
+                            modifier = medboxAnimateItem()
                         )
                     }
                 }
             }
 
             // Batch action footer (solid surface, >= 48dp buttons)
-            if (state.batchMode) {
+            AnimatedVisibility(
+                visible = state.batchMode,
+                enter = fadeIn(barFade) + expandVertically(animationSpec = barSize),
+                exit = fadeOut(barFade) + shrinkVertically(animationSpec = barSize)
+            ) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
@@ -407,16 +429,20 @@ fun MedicationsScreen(
         }
 
         // Floating Action Button for adding medication (hidden during batch mode)
-        if (!state.batchMode) {
+        AnimatedVisibility(
+            visible = !state.batchMode,
+            enter = fadeIn(barFade) + scaleIn(animationSpec = barFade, initialScale = 0.8f),
+            exit = fadeOut(barFade) + scaleOut(animationSpec = barFade, targetScale = 0.8f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(MedboxSpacing.Space4)
+        ) {
             FloatingActionButton(
                 onClick = onAddMedication,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = MedboxShapes.large,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(MedboxSpacing.Space4)
-                    .testTag("meds_add_fab")
+                modifier = Modifier.testTag("meds_add_fab")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -450,7 +476,7 @@ fun MedicationsScreen(
     if (showBatchDeleteConfirm) {
         MedboxConfirmDialog(
             title = "移出所选药品？",
-            message = "将移出已选的 ${state.selectedIds.size} 款药品，并停止它们的后续提醒。操作后可在 5 秒内撤销，历史服药记录会保留。",
+            message = "移出后停止提醒，历史记录保留，5 秒内可撤销。",
             confirmText = "确认移出",
             isDanger = true,
             onConfirm = {
@@ -467,7 +493,8 @@ fun MedicationsScreen(
 private fun MedicationGridCard(
     card: MedicationCardUi,
     batchMode: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val photoBitmap by produceState<ImageBitmap?>(initialValue = null, card.photoPath) {
         value = card.photoPath?.let { path ->
@@ -487,7 +514,7 @@ private fun MedicationGridCard(
             if (card.stockSummary != null) append("，").append(card.stockSummary)
             if (batchMode) append(if (card.selected) "，已选中" else "，未选中")
         },
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("med_card_${card.id}")
     ) {
@@ -592,11 +619,6 @@ private fun BatchSlotPickerSheet(
 
     MedboxBottomSheet(title = "批量调整服药时段", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4)) {
-            Text(
-                text = "为所选药品统一设定以下定时服药时段：",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                 verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)

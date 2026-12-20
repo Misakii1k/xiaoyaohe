@@ -6,7 +6,11 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,6 +113,8 @@ import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import com.medbox.app.nativeapp.ui.theme.medboxPressScale
+import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -206,13 +212,16 @@ fun SettingsHomeScreen(
 
         // Profile hero card
         item(key = "settings_profile_hero") {
+            val interactionSource = remember { MutableInteractionSource() }
             Surface(
                 onClick = { showProfileSheet = true },
                 shape = MedboxShapes.extraLarge,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+                interactionSource = interactionSource,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .medboxPressScale(interactionSource, pressedScale = 0.98f)
                     .testTag("settings_profile_card")
             ) {
                 Row(
@@ -254,7 +263,7 @@ fun SettingsHomeScreen(
                             modifier = Modifier.testTag("settings_profile_name")
                         )
                         Text(
-                            text = "在库 ${state.activeMedCount} 款药品 · 点按编辑昵称与头像",
+                            text = "在库 ${state.activeMedCount} 款药品",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -274,7 +283,7 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.NotificationsActive,
                     title = "提醒时段与闹钟策略",
-                    subtitle = if (state.prefs.notificationsEnabled) "已开启 · ${state.periods.count { it.enabled }} 个活跃时段" else "定时提醒已暂停",
+                    subtitle = if (state.prefs.notificationsEnabled) "已开启 · ${state.periods.count { it.enabled }} 个时段" else "定时提醒已暂停",
                     badgeText = if (state.prefs.notificationsEnabled) "已开启" else "已暂停",
                     badgeTone = if (state.prefs.notificationsEnabled) MedboxStatusTone.Ok else MedboxStatusTone.Muted,
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_REMINDERS) },
@@ -299,7 +308,7 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.CalendarMonth,
                     title = "查看用药历史",
-                    subtitle = "近 90 天日历、补卡与分药记录",
+                    subtitle = "近 90 天的服药与分药记录",
                     onClick = { onNavigateRoute(SecondaryRoutes.HISTORY) },
                     testTag = "settings_row_history"
                 )
@@ -312,7 +321,7 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "AI 助手与模型密钥",
-                    subtitle = if (state.system.hasStoredAiKey) "已安全加密存储（Android Keystore）" else "尚未配置自定义模型密钥",
+                    subtitle = if (state.system.hasStoredAiKey) "已加密保存" else "尚未配置自定义模型密钥",
                     badgeText = if (state.system.hasStoredAiKey) "已配置" else "未配置",
                     badgeTone = if (state.system.hasStoredAiKey) MedboxStatusTone.Ok else MedboxStatusTone.Muted,
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_AI) },
@@ -321,7 +330,7 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.CloudSync,
                     title = "账号与云同步",
-                    subtitle = if (state.system.hasCloudSession) "已登录云端家庭药箱" else "纯本机离线模式（可随时登录同步）",
+                    subtitle = if (state.system.hasCloudSession) "已登录云端家庭药箱" else "未登录，仅本机使用",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_CLOUD) },
                     testTag = "settings_row_cloud"
                 )
@@ -337,7 +346,7 @@ fun SettingsHomeScreen(
                     title = "数据迁移、备份与缓存",
                     subtitle = state.system.storageUsage?.let {
                         "数据库 ${NativeSecurityAndStorageService.formatBytes(it.dbBytes)} · 照片 ${it.photoCount} 张"
-                    } ?: "管理本机数据与旧版无损导入",
+                    } ?: "管理本机数据与旧版导入",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_STORAGE) },
                     testTag = "settings_row_storage"
                 )
@@ -357,7 +366,7 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.Info,
                     title = "关于与系统诊断",
-                    subtitle = "通知通道等级校验与脱敏诊断报告",
+                    subtitle = "通知状态检查与诊断报告",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_ABOUT) },
                     testTag = "settings_row_about"
                 )
@@ -430,7 +439,7 @@ fun SettingsRemindersSubpage(
         SettingsSectionCard("总开关与扣库存策略") {
             SettingsSwitchRow(
                 title = "启用定时用药提醒",
-                subtitle = "由本机 AlarmManager 精确调度，无需后台驻留网页",
+                subtitle = "到点由系统闹钟提醒",
                 checked = state.prefs.notificationsEnabled,
                 onCheckedChange = viewModel::setNotificationsEnabled,
                 testTag = "reminders_master_switch"
@@ -447,7 +456,7 @@ fun SettingsRemindersSubpage(
             )
         }
 
-        SettingsSectionCard("服药时段（早中晚睡前及自定义）") {
+        SettingsSectionCard("服药时段") {
             state.periods.forEach { period ->
                 Surface(
                     onClick = { editingPeriod = period },
@@ -523,7 +532,7 @@ fun SettingsRemindersSubpage(
             )
             SettingsSwitchRow(
                 title = "扫码核验解除强提醒",
-                subtitle = "需扫描药盒条码或专属二维码方可关闭闹钟",
+                subtitle = "需扫描药盒条码或二维码才能关闭闹钟",
                 checked = state.prefs.alarmScanVerifyEnabled,
                 onCheckedChange = viewModel::setAlarmScanVerify
             )
@@ -606,14 +615,14 @@ fun SettingsAppearanceSubpage(
             )
             SettingsSwitchRow(
                 title = "关怀大字模式",
-                subtitle = "放大字号与按钮热区至 52dp，适合长辈日常使用",
+                subtitle = "放大字号和按钮，适合长辈使用",
                 checked = state.prefs.careModeEnabled,
                 onCheckedChange = viewModel::setCareMode,
                 testTag = "appearance_care_switch"
             )
             SettingsSwitchRow(
                 title = "壁纸动态取色（Android 12+）",
-                subtitle = "保持 4 个服药时段色与状态警示色独立不变",
+                subtitle = "服药时段色和警示色保持不变",
                 checked = state.prefs.dynamicColorEnabled,
                 onCheckedChange = viewModel::setDynamicColor,
                 testTag = "appearance_dynamic_switch"
@@ -666,7 +675,7 @@ fun SettingsKeepAliveSubpage(
         SettingsSectionCard("闹钟与提醒必备权限") {
             PermissionActionRow(
                 title = "通知权限",
-                explanation = "用于发送用药闹钟与系统更新静默提示；拒权时仍可在应用内查看今日计划。",
+                explanation = "用于发送用药闹钟和更新提示。",
                 granted = state.system.permissions.notificationsEnabled,
                 actionLabel = "去授权",
                 onAction = {
@@ -680,7 +689,7 @@ fun SettingsKeepAliveSubpage(
             )
             PermissionActionRow(
                 title = "精确闹钟权限",
-                explanation = "保证手机休眠或锁屏时按分钟准点响铃。",
+                explanation = "休眠或锁屏时也能准点响铃。",
                 granted = state.system.permissions.exactAlarmAllowed,
                 actionLabel = "去开启",
                 onAction = { NativePowerSettings.openExactAlarmSettings(context) },
@@ -688,7 +697,7 @@ fun SettingsKeepAliveSubpage(
             )
             PermissionActionRow(
                 title = "锁屏全屏提醒权限",
-                explanation = "允许强提醒在锁屏状态直接亮屏展示。",
+                explanation = "锁屏时直接亮屏提醒。",
                 granted = state.system.permissions.fullScreenAllowed,
                 actionLabel = "去开启",
                 onAction = { NativePowerSettings.openFullScreenIntentSettings(context) },
@@ -696,7 +705,7 @@ fun SettingsKeepAliveSubpage(
             )
             PermissionActionRow(
                 title = "电池优化白名单",
-                explanation = "避免国产系统省电策略延迟闹钟；原生版已无需常驻保活前台通知。",
+                explanation = "避免省电策略延迟闹钟。",
                 granted = state.system.ignoringBatteryOpt,
                 actionLabel = "加入白名单",
                 onAction = { NativePowerSettings.requestIgnoreBatteryOptimizations(context) },
@@ -710,7 +719,7 @@ fun SettingsKeepAliveSubpage(
                 style = MaterialTheme.typography.titleSmall
             )
             Text(
-                text = "如发现锁屏后提醒延迟，请在系统应用管理中允许自启动与后台关联启动。",
+                text = "锁屏后提醒延迟时，请在系统应用管理里允许自启动和后台关联启动。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -758,16 +767,16 @@ fun SettingsAiSubpage(
             )
             Text(
                 text = when (state.prefs.assistantPermissionMode) {
-                    AssistantPermissionMode.Balanced -> "常规打卡与查询自动执行，删除或批量改动需您确认。"
-                    AssistantPermissionMode.Strict -> "所有会修改药箱或库存的工具都需要您先确认。"
-                    AssistantPermissionMode.Readonly -> "仅允许查询药箱与知识问答，禁止修改任何数据。"
+                    AssistantPermissionMode.Balanced -> "打卡和查询自动执行，删除或批量修改需要确认。"
+                    AssistantPermissionMode.Strict -> "修改药箱或库存的操作都需要先确认。"
+                    AssistantPermissionMode.Readonly -> "只能查询药箱和问答，不能修改数据。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        SettingsSectionCard("模型接口与 Keystore 加密密钥") {
+        SettingsSectionCard("模型接口与加密密钥") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
@@ -781,7 +790,7 @@ fun SettingsAiSubpage(
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
-                label = { Text("接口地址 (Base URL)") },
+                label = { Text("接口地址") },
                 placeholder = { Text("https://api.openai.com/v1") },
                 singleLine = true,
                 shape = MedboxShapes.medium,
@@ -883,7 +892,7 @@ fun SettingsStorageSubpage(
             }.onSuccess {
                 snackbarHostState.showSnackbar(
                     MedboxSnackbarVisuals(
-                        message = if (backupPassword.isNotBlank()) "加密备份已导出（不含任何本机密钥）" else "本机备份已导出（不含任何密钥）"
+                        message = if (backupPassword.isNotBlank()) "加密备份已导出（不含密钥）" else "本机备份已导出（不含密钥）"
                     )
                 )
             }.onFailure { err ->
@@ -922,7 +931,7 @@ fun SettingsStorageSubpage(
             OutlinedTextField(
                 value = backupPassword,
                 onValueChange = { backupPassword = it },
-                label = { Text("备份密码（可选，加密备份或解密导入时填写）") },
+                label = { Text("备份密码（可选）") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 shape = MedboxShapes.medium,
@@ -931,7 +940,7 @@ fun SettingsStorageSubpage(
                     .testTag("storage_backup_password_input")
             )
             Text(
-                text = "导出内容包含药品、规则、打卡与库存流水，严格剔除 AI 密钥、云端令牌等高敏凭据；导入采用非破坏式按时间戳合并，不会清空本机已有数据。",
+                text = "备份包含药品、提醒、打卡和库存记录，不含密钥；导入时合并，不会清空已有数据。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -984,7 +993,7 @@ fun SettingsStorageSubpage(
             )
         }
 
-        SettingsSectionCard("旧版数据无损迁移") {
+        SettingsSectionCard("旧版数据迁移") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1016,7 +1025,7 @@ fun SettingsStorageSubpage(
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)) {
-                StorageStatRow("备份类型", if (preview.encrypted) "AES-256-GCM 加密备份" else "标准 JSON 备份")
+                StorageStatRow("备份类型", if (preview.encrypted) "加密备份" else "标准 JSON 备份")
                 StorageStatRow("预计新增药品", "${preview.addedMeds} 项")
                 StorageStatRow("预计更新药品", "${preview.updatedMeds} 项")
                 StorageStatRow("保留本机较新", "${preview.skippedMeds} 项")
@@ -1061,7 +1070,7 @@ fun SettingsLanSubpage(
 
     SettingsSubpageScaffold(title = "局域网同步设置", onBack = onBack, testTag = "subpage_lan") {
         SettingsSectionCard("本机网络与同网段发现") {
-            StorageStatRow("本机私网 IPv4", state.system.lanLocalIp ?: "未连接局域网 Wi-Fi")
+            StorageStatRow("本机局域网地址", state.system.lanLocalIp ?: "未连接局域网 Wi-Fi")
             StorageStatRow("传输端口 / 发现端口", "TCP ${LanSyncManager.DEFAULT_SYNC_PORT} / UDP ${LanSyncManager.DISCOVERY_UDP_PORT}")
             if (!state.lanStatusText.isNullOrBlank()) {
                 Text(
@@ -1095,10 +1104,10 @@ fun SettingsLanSubpage(
             }
         }
 
-        SettingsSectionCard("已配对设备（Keystore 加密存储）") {
+        SettingsSectionCard("已配对设备") {
             if (state.system.lanKnownPeers.isEmpty()) {
                 Text(
-                    text = "尚未配对局域网设备。仅允许私网 IPv4（10.x / 172.16-31.x / 192.168.x）端到端加密互传。",
+                    text = "还没有配对设备。配对后可在同一局域网内加密互传。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1159,7 +1168,7 @@ fun SettingsLanSubpage(
             )
             SettingsSwitchRow(
                 title = "共用库存同步",
-                subtitle = "同步余量与库存变动（不同步时仅同步药品和打卡）",
+                subtitle = "同步余量和库存变动；关闭后只同步药品和打卡",
                 checked = p.lanSyncExtraInventory,
                 onCheckedChange = {
                     viewModel.updateLanPreferences(
@@ -1201,7 +1210,7 @@ fun SettingsLanSubpage(
                 OutlinedTextField(
                     value = peerHost,
                     onValueChange = { peerHost = it.take(32) },
-                    label = { Text("局域网 IPv4 地址") },
+                    label = { Text("局域网地址") },
                     singleLine = true,
                     shape = MedboxShapes.medium,
                     modifier = Modifier.fillMaxWidth()
@@ -1250,6 +1259,7 @@ fun SettingsCloudSubpage(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val (riseEnter, riseExit) = medboxRiseTransitions()
 
     LaunchedEffect(viewModel) {
         viewModel.events.collectLatest { event ->
@@ -1260,7 +1270,7 @@ fun SettingsCloudSubpage(
     }
 
     SettingsSubpageScaffold(title = "账号与云同步", onBack = onBack, testTag = "subpage_cloud") {
-        SettingsSectionCard("端到端加密云同步状态") {
+        SettingsSectionCard("云同步状态") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1268,74 +1278,79 @@ fun SettingsCloudSubpage(
             ) {
                 Text(text = "账号状态", style = MaterialTheme.typography.titleSmall)
                 MedboxStatusBadge(
-                    label = if (state.system.hasCloudSession) "已登录" else "离线本地",
+                    label = if (state.system.hasCloudSession) "已登录" else "未登录",
                     tone = if (state.system.hasCloudSession) MedboxStatusTone.Ok else MedboxStatusTone.Muted
                 )
             }
-            if (state.system.hasCloudSession) {
-                StorageStatRow("当前账号", state.system.cloudUsername.ifBlank { "已登录账号" })
-                StorageStatRow("加密协议", "PBKDF2 60万次 + AES-256-GCM + ECDH P-256")
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    MedboxButton(
-                        text = "立即检查云端增量",
-                        onClick = viewModel::triggerCloudPull,
-                        loading = state.busy,
+            AnimatedContent(
+                targetState = state.system.hasCloudSession,
+                transitionSpec = { riseEnter togetherWith riseExit },
+                label = "cloud_session"
+            ) { loggedIn ->
+                if (loggedIn) {
+                    StorageStatRow("当前账号", state.system.cloudUsername.ifBlank { "已登录账号" })
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        MedboxButton(
+                            text = "立即同步",
+                            onClick = viewModel::triggerCloudPull,
+                            loading = state.busy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("cloud_pull_btn")
+                        )
+                        MedboxButton(
+                            text = "退出登录",
+                            onClick = viewModel::logoutCloud,
+                            variant = MedboxButtonVariant.Danger,
+                            enabled = !state.busy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("cloud_logout_btn")
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "不登录也能离线使用。登录后数据在本机加密同步，密码不会上传。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it.take(40) },
+                        label = { Text("云端用户名") },
+                        singleLine = true,
+                        shape = MedboxShapes.medium,
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("cloud_pull_btn")
+                            .fillMaxWidth()
+                            .testTag("cloud_username_input")
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("主密码") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        shape = MedboxShapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cloud_password_input")
                     )
                     MedboxButton(
-                        text = "退出登录",
-                        onClick = viewModel::logoutCloud,
-                        variant = MedboxButtonVariant.Danger,
-                        enabled = !state.busy,
+                        text = "登录",
+                        onClick = {
+                            viewModel.loginCloud(username, password)
+                            password = ""
+                        },
+                        loading = state.busy,
+                        enabled = username.trim().isNotEmpty() && password.isNotEmpty(),
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("cloud_logout_btn")
+                            .fillMaxWidth()
+                            .testTag("cloud_login_btn")
                     )
                 }
-            } else {
-                Text(
-                    text = "无需登录即可离线使用全部功能。登录云账号后将在本机完成端到端加解密与三路自动合并，密码绝不以明文上传。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it.take(40) },
-                    label = { Text("云端用户名") },
-                    singleLine = true,
-                    shape = MedboxShapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("cloud_username_input")
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("主密码") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = MedboxShapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("cloud_password_input")
-                )
-                MedboxButton(
-                    text = "安全登录云同步",
-                    onClick = {
-                        viewModel.loginCloud(username, password)
-                        password = ""
-                    },
-                    loading = state.busy,
-                    enabled = username.trim().isNotEmpty() && password.isNotEmpty(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("cloud_login_btn")
-                )
             }
             if (!state.cloudStatusText.isNullOrBlank()) {
                 Text(
@@ -1370,18 +1385,18 @@ fun SettingsUpdateSubpage(
     }
 
     SettingsSubpageScaffold(title = "软件更新", onBack = onBack, testTag = "subpage_update") {
-        SettingsSectionCard("纯原生安装包更新") {
-            StorageStatRow("当前版本", "v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
+        SettingsSectionCard("应用更新") {
+            StorageStatRow("当前版本", "v${BuildConfig.VERSION_NAME}")
             StorageStatRow(
-                "更新通知渠道",
-                if (state.system.channels.updateChannelSilentVerified) "静默低优先级（已验证）" else "低优先级静默通道"
+                "更新提醒",
+                if (state.system.channels.updateChannelSilentVerified) "静默通知（已验证）" else "静默通知"
             )
             StorageStatRow(
                 "安装未知应用授权",
-                if (NativeAppUpdater.canRequestPackageInstalls(context)) "已授权" else "安装前按需申请"
+                if (NativeAppUpdater.canRequestPackageInstalls(context)) "已授权" else "安装前会先申请授权"
             )
             Text(
-                text = "采用 4 线程 HTTP Range 断点续传，强制执行 SHA-256、包名、签名证书与防降级四重校验；更新通知仅走静默低优先级渠道且前台免打扰。",
+                text = "下载中断后可以接着下；更新提醒不响铃、不弹窗。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1410,8 +1425,15 @@ fun SettingsUpdateSubpage(
             }
         }
 
+        val (riseEnter, riseExit) = medboxRiseTransitions()
         val latest = u.checkResult?.latest
-        if (latest != null && u.checkResult.hasUpdate) {
+        val showNewVersion = latest != null && u.checkResult?.hasUpdate == true
+        AnimatedVisibility(
+            visible = showNewVersion,
+            enter = riseEnter,
+            exit = riseExit
+        ) {
+            if (latest != null) {
             SettingsSectionCard("发现新版本 v${latest.version}") {
                 if (latest.releaseDate.isNotBlank()) {
                     StorageStatRow("发布日期", latest.releaseDate)
@@ -1431,21 +1453,21 @@ fun SettingsUpdateSubpage(
                         "${ResumableHttpDownloader.formatBytes(u.progress.speedBytesPerSec)}/s"
                     } else "计算中"
                     StorageStatRow(
-                        "下载进度（${u.progress.activeThreads} 线程）",
+                        "下载进度",
                         "${u.progress.percent}% · $speedText"
                     )
                 }
                 val verified = u.verifiedApk
                 if (verified != null) {
                     MedboxButton(
-                        text = "立即调用系统安装器安装 v${verified.versionName}",
+                        text = "立即安装 v${verified.versionName}",
                         onClick = {
                             runCatching {
                                 val launched = NativeAppUpdater.launchSystemInstaller(context, verified.file, latest.versionCode)
                                 if (!launched) {
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
-                                            MedboxSnackbarVisuals(message = "请先在系统设置中允许小药盒安装应用，返回后再点安装")
+                                            MedboxSnackbarVisuals(message = "请先在系统设置里允许安装应用，返回后再点安装")
                                         )
                                     }
                                 }
@@ -1463,7 +1485,7 @@ fun SettingsUpdateSubpage(
                     )
                 } else {
                     MedboxButton(
-                        text = if (u.downloading) "正在断点下载..." else "下载并校验安装包",
+                        text = if (u.downloading) "正在下载..." else "下载安装包",
                         onClick = { viewModel.downloadAndVerifyUpdate(latest) },
                         loading = u.downloading,
                         modifier = Modifier
@@ -1471,6 +1493,7 @@ fun SettingsUpdateSubpage(
                             .testTag("update_download_btn")
                     )
                 }
+            }
             }
         }
     }
@@ -1489,10 +1512,10 @@ fun SettingsAboutSubpage(
     SettingsSubpageScaffold(title = "关于与诊断", onBack = onBack, testTag = "subpage_about") {
         SettingsSectionCard("关于小药盒") {
             StorageStatRow("应用版本", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-            StorageStatRow("运行引擎", "Kotlin + Jetpack Compose 原生")
-            StorageStatRow("安全存储", "Android Keystore AES-256-GCM")
+            StorageStatRow("应用类型", "原生安卓应用")
+            StorageStatRow("密钥存储", "系统加密存储")
         }
-        SettingsSectionCard("脱敏系统诊断报告") {
+        SettingsSectionCard("系统诊断报告") {
             Text(
                 text = state.system.diagnosticsText.ifBlank { "正在收集本机状态..." },
                 style = MaterialTheme.typography.bodySmall,
@@ -1500,11 +1523,11 @@ fun SettingsAboutSubpage(
                 modifier = Modifier.testTag("about_diagnostics_text")
             )
             MedboxButton(
-                text = "复制脱敏诊断报告",
+                text = "复制诊断报告",
                 onClick = {
                     clipboard.setText(AnnotatedString(state.system.diagnosticsText))
                     scope.launch {
-                        snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = "已复制诊断摘要（不含密钥）"))
+                        snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = "已复制诊断报告（不含密钥）"))
                     }
                 },
                 variant = MedboxButtonVariant.Tonal,
@@ -1602,13 +1625,16 @@ private fun SettingsRowItem(
     badgeText: String? = null,
     badgeTone: MedboxStatusTone = MedboxStatusTone.Muted
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         shape = MedboxShapes.medium,
         color = MaterialTheme.colorScheme.surface,
+        interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = MedboxThemeTokens.minTouchTarget)
+            .medboxPressScale(interactionSource, pressedScale = 0.98f)
             .testTag(testTag)
     ) {
         Row(

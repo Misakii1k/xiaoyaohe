@@ -132,7 +132,7 @@ class Phase9UpdateAndZeroWebTest {
                 updater.downloadAndVerifyApk(manifest)
                 fail("Tampered SHA-256 must throw SecurityException")
             } catch (sec: SecurityException) {
-                assertTrue(sec.message!!.contains("SHA-256"))
+                assertTrue(sec.message!!.contains("校验失败"))
             }
             assertFalse("Package verifier must not be invoked after SHA-256 mismatch", packageVerifierCalled)
             val leftovers = cacheDir.listFiles().orEmpty().filter { it.name.endsWith(".apk") || it.name.endsWith(".part") }

@@ -127,14 +127,14 @@ class NativeSecurityAndStorageService(
         val usage = computeStorageSummary()
         val channels = inspectNotificationChannels()
         return buildString {
-            appendLine("小药盒原生诊断摘要（已脱敏，不含任何密钥或令牌）")
-            appendLine("应用版本：${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
+            appendLine("小药盒诊断摘要（不含密钥或令牌）")
+            appendLine("应用版本：${BuildConfig.VERSION_NAME}")
             appendLine("设备型号：${device.manufacturer} ${device.model} (Android API ${device.sdkInt}, OEM=${device.matchedOem})")
             appendLine("权限状态：通知=${permissions.notificationsEnabled}，精确闹钟=${permissions.exactAlarmAllowed}，全屏提醒=${permissions.fullScreenAllowed}，悬浮窗=${permissions.overlayAllowed}，电池白名单=$batteryWhitelist")
             appendLine("通知通道：用药强提醒等级=${channels.alarmChannelImportance ?: "N/A"}，更新静默通道等级=${channels.updateChannelImportance ?: "N/A"}（静默验证=${channels.updateChannelSilentVerified}）")
             appendLine("数据统计：在库药品=${usage.medCount}，服药记录=${usage.intakeLogCount}，库存流水=${usage.inventoryOpCount}，药盒照片=${usage.photoCount}")
             appendLine("存储占用：数据库=${formatBytes(usage.dbBytes)}，照片=${formatBytes(usage.photosBytes)}，缓存=${formatBytes(usage.cacheBytes)}")
-            appendLine("后台保活：纯原生 AlarmManager 调度，已移除 WebView 常驻保活依赖")
+            appendLine("后台保活：系统闹钟调度")
         }
     }
 

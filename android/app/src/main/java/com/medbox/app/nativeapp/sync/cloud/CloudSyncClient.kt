@@ -185,7 +185,7 @@ class CloudSyncClient(
                     ?: when (resp.code) {
                         401 -> "登录已过期，请重新登录"
                         429 -> "请求过于频繁，请稍后再试"
-                        else -> "云服务暂时不可用（${resp.code}），请稍后重试"
+                        else -> "云服务暂时不可用，请稍后重试"
                     }
                 throw CloudApiException(resp.code, errMsg)
             }
@@ -195,6 +195,6 @@ class CloudSyncClient(
 
     companion object {
         const val DEFAULT_CLOUD_API_BASE = "https://xiaoyaohe.pages.dev/api/cloud"
-        const val OWNER_MISMATCH_MESSAGE = "本机药箱已关联其他账号。请登录原账号，或使用另一台设备。"
+        const val OWNER_MISMATCH_MESSAGE = "这台设备已绑定其他账号，请登录原账号。"
     }
 }
