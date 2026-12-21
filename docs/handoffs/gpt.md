@@ -4,7 +4,13 @@ Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
 Status: v1.5.7 (119) 后本地修复，未推送或发版。
-Latest implementation commit: f159c26
+Latest implementation commit: 2a2bff0
+
+## 2026-12-21 旧版布局、配色和交互
+
+- 2a2bff0 恢复 17 个旧头像和 ID，暂不展示自定义头像，旧文件保留。核对时间统一中文，提醒项增距，更新页读取本版说明。首页进度短暂展开，AI 助手随主题并加环绕光带，药品详情增加药盒缩放和记录时间线。
+- 分药统一 1 到 7 天日期条，保留历史草稿和自定义时段的单日入口。对照 v1.4.3 MedInventory.ts 和 inventory.css 恢复概览、折叠筛选、库存卡、右下添加和操作面板，保留原生五类筛选与横滑。未改发版号，未推送。
+- assembleRelease、testReleaseUnitTest 118 项通过，compileReleaseAndroidTestKotlin 通过。NX888J 覆盖并核验签名和哈希，9,152,050 字节，上轮 8,978,405。真机看到首页、库存和七日四格，验证列表左滑偏低、筛选条右滑全部。未继续操作在分批次，未运行会清库的 UI 套件。不同主题、字号、AI 实际生成和长列表还需全面实机回归。保留原有两处设计图删除。
 
 ## 2026-12-21 原生精简与纯云识别
 
