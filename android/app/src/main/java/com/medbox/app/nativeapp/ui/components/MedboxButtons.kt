@@ -1,10 +1,16 @@
 package com.medbox.app.nativeapp.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import com.medbox.app.nativeapp.ui.theme.MedboxAccents
 import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -68,10 +74,19 @@ fun MedboxButton(
     val radius by animateDpAsState(
         if (pressed) 12.dp else 26.dp, medboxSpatial(), label = "buttonCorner"
     )
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = if (MedboxThemeTokens.reducedMotion) snap() else spring(dampingRatio = 0.55f, stiffness = 600f),
+        label = "buttonPressScale"
+    )
     val shape = RoundedCornerShape(radius)
     val effectiveEnabled = enabled && !loading
 
     val semanticsModifier = modifier
+        .graphicsLayer {
+            scaleX = pressScale
+            scaleY = pressScale
+        }
         .defaultMinSize(minWidth = minHeight, minHeight = minHeight)
         .heightIn(min = minHeight)
         .semantics {
@@ -195,13 +210,27 @@ fun MedboxTopbarPill(
     contentDescriptionText: String = label
 ) {
     val minHeight = MedboxThemeTokens.minTouchTarget
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = if (MedboxThemeTokens.reducedMotion) snap() else spring(dampingRatio = 0.55f, stiffness = 600f),
+        label = "topbarPillScale"
+    )
+    val energyBorder = remember { Brush.horizontalGradient(MedboxAccents.intelligence) }
     Surface(
         onClick = onClick,
         shape = MedboxPillShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.primary,
+        border = BorderStroke(1.5.dp, energyBorder),
+        shadowElevation = 2.dp,
+        interactionSource = interactions,
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .defaultMinSize(minWidth = minHeight, minHeight = minHeight)
             .semantics {
                 role = Role.Button
@@ -218,6 +247,7 @@ fun MedboxTopbarPill(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
+                    tint = MedboxAccents.jade,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(MedboxSpacing.Space1))

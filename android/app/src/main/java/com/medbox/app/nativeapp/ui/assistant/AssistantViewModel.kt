@@ -434,7 +434,12 @@ class AssistantViewModel(
                     val label = spec?.label ?: tc.name
                     val runningStep = AssistantToolStep(tc.name, label, "running")
                     streamingStateFlow.update { it.copy(toolSteps = collectedSteps + runningStep) }
-                    val toolRes = container.assistantToolRegistry.execute(tc.name, tc.argumentsJson, uiState.value.permissionMode)
+                    val toolRes = container.assistantToolRegistry.execute(
+                        toolName = tc.name,
+                        argsJson = tc.argumentsJson,
+                        permissionMode = uiState.value.permissionMode,
+                        attachedImageDataUrls = attachments
+                    )
                     if (toolRes.requiresConfirmation) {
                         streamingStateFlow.update {
                             it.copy(

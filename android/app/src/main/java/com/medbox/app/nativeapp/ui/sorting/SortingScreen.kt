@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -79,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
 import com.medbox.app.nativeapp.data.preferences.SortTtsRate
 import com.medbox.app.nativeapp.domain.pills.PillCountMode
+import com.medbox.app.nativeapp.platform.media.rememberCameraCaptureLauncher
 import com.medbox.app.nativeapp.platform.scanner.NativeBarcodeScannerSheet
 import com.medbox.app.nativeapp.ui.components.MedboxBottomSheet
 import com.medbox.app.nativeapp.ui.components.MedboxButton
@@ -160,7 +162,7 @@ fun SortingScreen(
                 start = MedboxSpacing.Space4,
                 end = MedboxSpacing.Space4,
                 top = MedboxSpacing.Space3,
-                bottom = MedboxSpacing.Space8
+                bottom = 96.dp
             ),
             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
             modifier = modifier
@@ -650,8 +652,7 @@ private fun PillCounterModalSheet(
     val scope = rememberCoroutineScope()
     var showTargetMedSheet by remember { mutableStateOf(false) }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val handlePillPhotoUri: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 runCatching {
@@ -663,6 +664,10 @@ private fun PillCounterModalSheet(
             }
         }
     }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) handlePillPhotoUri(uri)
+    }
+    val cameraCaptureLauncher = rememberCameraCaptureLauncher(onPhotoCaptured = handlePillPhotoUri)
 
     MedboxBottomSheet(
         title = "拍照数药",
@@ -703,15 +708,29 @@ private fun PillCounterModalSheet(
                 }
             }
 
-            MedboxButton(
-                text = if (pillState.sourceBitmap == null) "选择照片" else "更换照片",
-                onClick = { photoPicker.launch("image/*") },
-                variant = MedboxButtonVariant.Tonal,
-                leadingIcon = Icons.Rounded.PhotoLibrary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pill_pick_photo_btn")
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                MedboxButton(
+                    text = if (pillState.sourceBitmap == null) "直接拍照" else "重新拍照",
+                    onClick = cameraCaptureLauncher,
+                    variant = MedboxButtonVariant.Filled,
+                    leadingIcon = Icons.Rounded.PhotoCamera,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pill_camera_btn")
+                )
+                MedboxButton(
+                    text = if (pillState.sourceBitmap == null) "选相册" else "换照片",
+                    onClick = { photoPicker.launch("image/*") },
+                    variant = MedboxButtonVariant.Tonal,
+                    leadingIcon = Icons.Rounded.PhotoLibrary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pill_pick_photo_btn")
+                )
+            }
 
             val bmp = pillState.sourceBitmap
             if (bmp != null) {

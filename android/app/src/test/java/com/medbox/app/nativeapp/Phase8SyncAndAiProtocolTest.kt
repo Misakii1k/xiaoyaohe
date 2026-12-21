@@ -21,7 +21,9 @@ import com.medbox.app.nativeapp.sync.cloud.CloudApiException
 import com.medbox.app.nativeapp.sync.cloud.CloudCrypto
 import com.medbox.app.nativeapp.sync.cloud.CloudMedicineBundle
 import com.medbox.app.nativeapp.sync.cloud.CloudSyncClient
+import com.medbox.app.nativeapp.sync.cloud.CloudSyncCoordinator
 import com.medbox.app.nativeapp.sync.cloud.CloudThreeWayMerger
+import com.medbox.app.nativeapp.data.entity.ReminderPeriodEntity
 import com.medbox.app.nativeapp.sync.lan.LanSyncCrypto
 import com.medbox.app.nativeapp.sync.lan.LanSyncManager
 import com.medbox.app.nativeapp.sync.lan.LanSyncMessageMetadata
@@ -507,6 +509,157 @@ class Phase8SyncAndAiProtocolTest {
         } finally {
             server.close()
         }
+    }
+
+    @Test
+    fun cloudSyncRecordSealingSupportsGzipAndWebRoundTrip() {
+        val accountId = "acc-sync-1"
+        val accountKey = CloudCrypto.randomSecretBase64Url(32)
+        val recordId = CloudCrypto.computeCloudRecordId("medicine", "med-42")
+        assertTrue("Record ID must be 64-char lowercase hex", Regex("^[a-f0-9]{64}$").matches(recordId))
+
+        // Small JSON (uncompressed) + large JSON (>2048 bytes, auto GZIP)
+        val smallJson = """{"kind":"medicine","doc":{"id":"med-42"}}"""
+        val largeJson = """{"kind":"medicine","pad":"${"A".repeat(3200)}"}"""
+        val sealedSmall = CloudCrypto.sealSyncRecord(accountKey, accountId, recordId, smallJson)
+        val sealedLarge = CloudCrypto.sealSyncRecord(accountKey, accountId, recordId, largeJson)
+
+        val workerPattern = Regex("^[a-zA-Z0-9_-]+$")
+        assertTrue("Ciphertext must match Worker base64url allowlist", workerPattern.matches(sealedSmall))
+        assertTrue("GZIP ciphertext must match Worker base64url allowlist", workerPattern.matches(sealedLarge))
+        assertTrue("Large payload should be compressed", sealedLarge.length < largeJson.length)
+        assertEquals(smallJson, CloudCrypto.openSyncRecord(accountKey, accountId, recordId, sealedSmall))
+        assertEquals(largeJson, CloudCrypto.openSyncRecord(accountKey, accountId, recordId, sealedLarge))
+
+        try {
+            CloudCrypto.openSyncRecord(accountKey, accountId, "0".repeat(64), sealedSmall)
+            fail("Mismatched recordId AAD must fail GCM authentication")
+        } catch (_: AEADBadTagException) {
+            // Expected
+        }
+
+        val med = MedicationEntity(
+            id = "med-42",
+            name = "阿托伐他汀",
+            dosageText = "20mg",
+            amountPerDose = "1片",
+            doseQuantity = 1.0,
+            doseUnit = "片",
+            slotsJson = """["bedtime"]""",
+            inventoryJson = MedboxJson.encodeToString(MedicationInventoryData(remaining = 28.0, unit = "片", updatedAt = 5_000L)),
+            createdAt = 1_000L,
+            updatedAt = 5_000L
+        )
+        val bundle = CloudMedicineBundle(listOf(med), emptyList(), emptyList(), emptyList(), emptyList())
+        val encoded = CloudSyncCoordinator.encodeWebMedicineBundle(bundle)
+        val decoded = CloudSyncCoordinator.decodeWebMedicineBundle(encoded)
+        assertEquals(1, decoded.meds.size)
+        assertEquals("阿托伐他汀", decoded.meds[0].name)
+        assertEquals(1.0, decoded.meds[0].doseQuantity ?: 0.0, 1e-6)
+        assertEquals("片", decoded.meds[0].doseUnit)
+
+        val period = ReminderPeriodEntity(slot = "morning", name = "早上", time = "08:30", updatedAt = 9_000L)
+        val decodedPeriod = CloudSyncCoordinator.decodeWebReminderPeriod(CloudSyncCoordinator.encodeWebReminderPeriod(period))
+        assertNotNull(decodedPeriod)
+        assertEquals("08:30", decodedPeriod!!.time)
+        assertEquals(9_000L, decodedPeriod.updatedAt)
+    }
+
+    @Test
+    fun cloudSyncClientSupportsSingleRecordPushAndAuthEndpoints() = runBlocking {
+        val tmpDir = Files.createTempDirectory("medbox_p8_cloud_v2").toFile()
+        val prefs = NativePreferencesStore(InMemoryPreferencesDataStore())
+        val secretStore = NativeSecretStore(File(tmpDir, "secrets"), InMemoryAesGcmCipher())
+        var pushedId = ""
+        var pushedRev = -1L
+
+        val server = TinyLocalHttpServer { req ->
+            when (req.path) {
+                "/auth/policy" -> TinyHttpResponse(200, "application/json", """{"allowRegister":true,"emailVerify":true,"inviteRequired":false}""")
+                "/auth/send-code" -> TinyHttpResponse(200, "application/json", """{"ok":true}""")
+                "/auth/register" -> {
+                    val body = JSONObject(req.body)
+                    TinyHttpResponse(
+                        200,
+                        "application/json",
+                        JSONObject()
+                            .put("id", "acc-new")
+                            .put("username", body.getString("username"))
+                            .put("publicKey", body.getString("publicKey"))
+                            .put("wrapped", body.getString("wrapped"))
+                            .toString()
+                    )
+                }
+                "/auth/devices" -> TinyHttpResponse(200, "application/json", """{"devices":[{"id":"s1","device":"Pixel","seen":12345,"current":true}]}""")
+                "/sync/push" -> {
+                    val body = JSONObject(req.body)
+                    pushedId = body.getString("id")
+                    pushedRev = body.getLong("rev")
+                    TinyHttpResponse(200, "application/json", """{"conflict":false,"rev":7}""")
+                }
+                else -> TinyHttpResponse(404, "application/json", """{"error":"not found"}""")
+            }
+        }
+        try {
+            val client = CloudSyncClient(prefs, secretStore, baseUrl = "http://127.0.0.1:${server.port}")
+            val policy = client.fetchAuthPolicy()
+            assertTrue(policy.allowRegister && policy.emailVerify && !policy.inviteRequired)
+            client.sendEmailCode("user@example.com")
+            val session = client.register("user@example.com", "StrongPass2026!", "Pixel-9", emailCode = "123456")
+            assertEquals("acc-new", session.id)
+            val devices = client.listDevices()
+            assertEquals(1, devices.size)
+            assertEquals("Pixel", devices[0].device)
+
+            val recId = CloudCrypto.computeCloudRecordId("medicine", "m1")
+            val pushRes = client.pushRecord(recId, 0L, "abcDEF1234567890_valid_ciphertext_payload_xyz")
+            assertFalse(pushRes.conflict)
+            assertEquals(7L, pushRes.rev)
+            assertEquals(recId, pushedId)
+            assertEquals(0L, pushedRev)
+        } finally {
+            server.close()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun llmStreamingClientBuildsValidResponsesPayloadWithFlatToolsAndImages() {
+        val client = LlmStreamingClient()
+        val nestedTools = JSONArray().put(
+            JSONObject()
+                .put("type", "function")
+                .put(
+                    "function",
+                    JSONObject()
+                        .put("name", "get_today_plan")
+                        .put("description", "查询今日计划")
+                        .put("parameters", JSONObject("""{"type":"object","properties":{}}"""))
+                )
+        )
+        val messages = listOf(
+            LlmChatMessage(role = "user", content = "帮我数一下", imageDataUrls = listOf("data:image/jpeg;base64,AAAA")),
+            LlmChatMessage(role = "tool", content = """{"ok":true}""", toolCallId = "call_1", toolName = "get_today_plan")
+        )
+        val payload = client.buildResponsesPayload("o4-mini", messages, nestedTools)
+
+        val tools = payload.getJSONArray("tools")
+        assertEquals(1, tools.length())
+        val tool0 = tools.getJSONObject(0)
+        assertEquals("function", tool0.getString("type"))
+        assertEquals("get_today_plan", tool0.getString("name"))
+        assertFalse("Responses API tools must be flattened (no nested function key)", tool0.has("function"))
+
+        val input = payload.getJSONArray("input")
+        assertEquals(2, input.length())
+        val userParts = input.getJSONObject(0).getJSONArray("content")
+        assertEquals("input_text", userParts.getJSONObject(0).getString("type"))
+        assertEquals("input_image", userParts.getJSONObject(1).getString("type"))
+        assertEquals("data:image/jpeg;base64,AAAA", userParts.getJSONObject(1).getString("image_url"))
+
+        val toolOutput = input.getJSONObject(1)
+        assertEquals("function_call_output", toolOutput.getString("type"))
+        assertEquals("call_1", toolOutput.getString("call_id"))
     }
 
     private data class TinyHttpRequest(

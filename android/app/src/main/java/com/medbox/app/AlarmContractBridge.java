@@ -91,9 +91,12 @@ public final class AlarmContractBridge {
     }
 
     public static void setRingtonePreference(Context context, String ringtone) {
+        String normalized = (ringtone == null || ringtone.trim().isEmpty() || "morning_energy".equals(ringtone.trim()))
+            ? "system"
+            : ringtone.trim();
         context.getSharedPreferences("medication_alarm_v1", Context.MODE_PRIVATE)
             .edit()
-            .putString("alarm_ringtone", "system".equals(ringtone) ? "system" : "morning_energy")
+            .putString("alarm_ringtone", normalized)
             .apply();
     }
 

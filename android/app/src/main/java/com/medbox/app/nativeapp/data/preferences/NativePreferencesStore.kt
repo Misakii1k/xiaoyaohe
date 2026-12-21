@@ -75,7 +75,9 @@ data class NativeUserPreferences(
     val careModeEnabled: Boolean = false,
     val inventoryDeductionMode: InventoryDeductionMode = InventoryDeductionMode.Sort,
     val notificationsEnabled: Boolean = true,
-    val alarmRingtone: AlarmRingtonePreference = AlarmRingtonePreference.MorningEnergy,
+    val alarmRingtone: AlarmRingtonePreference = AlarmRingtonePreference.System,
+    val alarmRingtoneUri: String = "",
+    val alarmRingtoneTitle: String = "",
     val alarmSlideUnlockEnabled: Boolean = true,
     val alarmScanVerifyEnabled: Boolean = false,
     val alarmScanVerifyMode: String = "generated",
@@ -125,7 +127,9 @@ class NativePreferencesStore(
             careModeEnabled = prefs[Keys.CARE_MODE] ?: false,
             inventoryDeductionMode = InventoryDeductionMode.fromRaw(prefs[Keys.INVENTORY_DEDUCTION_MODE]),
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
-            alarmRingtone = AlarmRingtonePreference.fromRaw(prefs[Keys.ALARM_RINGTONE]),
+            alarmRingtone = AlarmRingtonePreference.System,
+            alarmRingtoneUri = prefs[Keys.ALARM_RINGTONE_URI] ?: "",
+            alarmRingtoneTitle = prefs[Keys.ALARM_RINGTONE_TITLE] ?: "",
             alarmSlideUnlockEnabled = prefs[Keys.ALARM_SLIDE_UNLOCK] ?: true,
             alarmScanVerifyEnabled = prefs[Keys.ALARM_SCAN_VERIFY_ENABLED] ?: false,
             alarmScanVerifyMode = prefs[Keys.ALARM_SCAN_VERIFY_MODE] ?: "generated",
@@ -182,8 +186,21 @@ class NativePreferencesStore(
     }
 
     suspend fun setAlarmRingtone(ringtone: AlarmRingtonePreference) {
-        dataStore.edit { it[Keys.ALARM_RINGTONE] = ringtone.raw }
-        alarmContext?.let { com.medbox.app.AlarmContractBridge.setRingtonePreference(it, ringtone.raw) }
+        dataStore.edit { it[Keys.ALARM_RINGTONE] = AlarmRingtonePreference.System.raw }
+        alarmContext?.let { com.medbox.app.AlarmContractBridge.setRingtonePreference(it, "system") }
+    }
+
+    suspend fun setSystemAlarmRingtone(uri: String, title: String) {
+        val cleanUri = uri.trim()
+        val cleanTitle = title.trim()
+        dataStore.edit {
+            it[Keys.ALARM_RINGTONE] = AlarmRingtonePreference.System.raw
+            it[Keys.ALARM_RINGTONE_URI] = cleanUri
+            it[Keys.ALARM_RINGTONE_TITLE] = cleanTitle
+        }
+        alarmContext?.let {
+            com.medbox.app.AlarmContractBridge.setRingtonePreference(it, cleanUri.ifEmpty { "system" })
+        }
     }
 
     suspend fun setAlarmSlideUnlockEnabled(enabled: Boolean) {
@@ -318,6 +335,8 @@ class NativePreferencesStore(
         val INVENTORY_DEDUCTION_MODE = stringPreferencesKey("inventory_deduction_mode")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ALARM_RINGTONE = stringPreferencesKey("alarm_ringtone")
+        val ALARM_RINGTONE_URI = stringPreferencesKey("alarm_ringtone_uri")
+        val ALARM_RINGTONE_TITLE = stringPreferencesKey("alarm_ringtone_title")
         val ALARM_SLIDE_UNLOCK = booleanPreferencesKey("alarm_slide_unlock")
         val ALARM_SCAN_VERIFY_ENABLED = booleanPreferencesKey("alarm_scan_verify_enabled")
         val ALARM_SCAN_VERIFY_MODE = stringPreferencesKey("alarm_scan_verify_mode")

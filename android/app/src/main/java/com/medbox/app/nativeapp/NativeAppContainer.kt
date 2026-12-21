@@ -23,6 +23,7 @@ import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageServic
 import com.medbox.app.nativeapp.platform.tts.NativeTtsController
 import com.medbox.app.nativeapp.sync.backup.LocalBackupService
 import com.medbox.app.nativeapp.sync.cloud.CloudSyncClient
+import com.medbox.app.nativeapp.sync.cloud.CloudSyncCoordinator
 import com.medbox.app.nativeapp.sync.lan.LanSyncManager
 import com.medbox.app.nativeapp.update.NativeAppUpdater
 import java.io.File
@@ -51,6 +52,7 @@ class NativeAppContainer(
     val pillCounterOrchestrator = PillCounterOrchestrator()
     val securityAndStorageService = NativeSecurityAndStorageService(appContext, database, photoDir)
     val cloudSyncClient by lazy { CloudSyncClient(preferencesStore, secretStore) }
+    val cloudSyncCoordinator by lazy { CloudSyncCoordinator(database, preferencesStore, cloudSyncClient) }
     val lanSyncManager by lazy { LanSyncManager(database, secretStore) }
     val localBackupService by lazy { LocalBackupService(database) }
     val llmStreamingClient by lazy { LlmStreamingClient() }

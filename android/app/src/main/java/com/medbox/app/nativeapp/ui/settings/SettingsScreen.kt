@@ -48,7 +48,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
@@ -98,7 +100,9 @@ import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
 import com.medbox.app.nativeapp.data.preferences.SortTtsRate
 import com.medbox.app.nativeapp.data.preferences.ThemePreference
 import com.medbox.app.lansync.ResumableHttpDownloader
+import com.medbox.app.nativeapp.platform.media.rememberCameraCaptureLauncher
 import com.medbox.app.nativeapp.platform.power.NativePowerSettings
+import com.medbox.app.nativeapp.platform.scanner.NativeBarcodeScannerSheet
 import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageService
 import com.medbox.app.nativeapp.sync.backup.BackupImportPreview
 import com.medbox.app.nativeapp.sync.lan.LanSyncManager
@@ -178,8 +182,7 @@ fun SettingsHomeScreen(
         }
     }
 
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val handleAvatarUri: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             val bytes = withContext(Dispatchers.IO) {
                 runCatching {
@@ -201,13 +204,17 @@ fun SettingsHomeScreen(
             if (bytes != null) viewModel.saveCustomAvatar(bytes)
         }
     }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) handleAvatarUri(uri)
+    }
+    val avatarCameraLauncher = rememberCameraCaptureLauncher(onPhotoCaptured = handleAvatarUri)
 
     LazyColumn(
         contentPadding = PaddingValues(
             start = MedboxSpacing.Space4,
             end = MedboxSpacing.Space4,
             top = MedboxSpacing.Space3,
-            bottom = MedboxSpacing.Space8
+            bottom = 96.dp
         ),
         verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
         modifier = modifier
@@ -373,14 +380,22 @@ fun SettingsHomeScreen(
                     label = { Text("昵称") },
                     placeholder = { Text("例如：爸爸、妈妈、小王") },
                     singleLine = true,
-                    shape = MedboxShapes.medium,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("profile_name_input")
                 )
                 SettingsActions {
                     MedboxButton(
-                        text = "更换头像",
+                        text = "拍照",
+                        onClick = avatarCameraLauncher,
+                        variant = MedboxButtonVariant.Tonal,
+                        leadingIcon = Icons.Rounded.PhotoCamera,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MedboxButton(
+                        text = "选相册",
                         onClick = { avatarPicker.launch("image/*") },
                         variant = MedboxButtonVariant.Tonal,
                         leadingIcon = Icons.Rounded.PhotoLibrary,
@@ -417,11 +432,32 @@ fun SettingsRemindersSubpage(
     viewModel: SettingsViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var editingPeriod by remember { mutableStateOf<ReminderPeriodEntity?>(null) }
     var showAddPeriodSheet by remember { mutableStateOf(false) }
     var showUnlockQr by remember { mutableStateOf(false) }
-    val context = LocalContext.current
+    var showBindLifeCodeScanner by remember { mutableStateOf(false) }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode != android.app.Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val pickedUri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+        if (pickedUri == null) {
+            viewModel.setSystemAlarmRingtone("silent", "静音")
+        } else {
+            val title = runCatching {
+                android.media.RingtoneManager.getRingtone(context, pickedUri)?.getTitle(context)
+            }.getOrNull().orEmpty().ifBlank { "系统铃声" }
+            viewModel.setSystemAlarmRingtone(pickedUri.toString(), title)
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -490,17 +526,22 @@ fun SettingsRemindersSubpage(
         }
 
         SettingsSectionCard("服药时段") {
-            state.periods.forEach { period ->
-                Surface(
-                    onClick = { editingPeriod = period },
-                    shape = MedboxShapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = MedboxThemeTokens.minTouchTarget)
-                        .testTag("period_row_${period.slot}")
-                ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                state.periods.forEachIndexed { idx, period ->
+                    Surface(
+                        onClick = { editingPeriod = period },
+                        shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(
+                            index = idx,
+                            totalCount = state.periods.size,
+                            outerRadius = 20.dp,
+                            innerRadius = 6.dp
+                        ),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = MedboxThemeTokens.minTouchTarget)
+                            .testTag("period_row_${period.slot}")
+                    ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -536,6 +577,7 @@ fun SettingsRemindersSubpage(
                     }
                 }
             }
+            }
             MedboxButton(
                 text = "添加时段",
                 onClick = { showAddPeriodSheet = true },
@@ -548,15 +590,50 @@ fun SettingsRemindersSubpage(
         }
 
         SettingsSectionCard("用药闹钟") {
-            MedboxSegmentedControl(
-                options = listOf(
-                    MedboxSegmentOption(AlarmRingtonePreference.MorningEnergy, "朝气晨铃"),
-                    MedboxSegmentOption(AlarmRingtonePreference.System, "系统默认")
-                ),
-                selectedValue = state.prefs.alarmRingtone,
-                onSelect = viewModel::setAlarmRingtone,
-                itemTagPrefix = "reminders_ringtone_seg"
+            val currentRingtoneLabel = when {
+                state.prefs.alarmRingtoneUri == "silent" -> "静音"
+                state.prefs.alarmRingtoneTitle.isNotBlank() -> state.prefs.alarmRingtoneTitle
+                else -> "系统默认闹钟铃声"
+            }
+            Text(
+                text = "当前铃声：$currentRingtoneLabel",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
+            SettingsActions {
+                MedboxButton(
+                    text = "选择系统铃声",
+                    onClick = {
+                        val existingUri = when {
+                            state.prefs.alarmRingtoneUri == "silent" -> null
+                            state.prefs.alarmRingtoneUri.isNotBlank() ->
+                                runCatching { android.net.Uri.parse(state.prefs.alarmRingtoneUri) }.getOrNull()
+                            else -> android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                        }
+                        val intent = android.content.Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALL)
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "选择用药闹钟系统铃声")
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                        }
+                        runCatching { ringtonePickerLauncher.launch(intent) }.onFailure {
+                            android.widget.Toast.makeText(context, "系统未提供铃声选择器", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    variant = MedboxButtonVariant.Tonal,
+                    leadingIcon = Icons.Rounded.VolumeUp,
+                    modifier = Modifier.weight(1f).testTag("reminders_pick_system_ringtone")
+                )
+                if (state.prefs.alarmRingtoneUri.isNotBlank()) {
+                    MedboxButton(
+                        text = "恢复默认",
+                        onClick = viewModel::resetSystemAlarmRingtone,
+                        variant = MedboxButtonVariant.Outlined,
+                        modifier = Modifier.weight(1f).testTag("reminders_reset_ringtone")
+                    )
+                }
+            }
             SettingsSwitchRow(
                 title = "滑动关闭",
                 subtitle = "避免误触关闭闹钟",
@@ -565,26 +642,90 @@ fun SettingsRemindersSubpage(
             )
             SettingsSwitchRow(
                 title = "扫码关闭",
-                subtitle = "扫描本次药盒条码或解锁码后，自动记录整组已服",
+                subtitle = "扫已绑定的生活二维码（如支付宝/微信码）、药盒条码或系统码，自动记录整组已服",
                 checked = state.prefs.alarmScanVerifyEnabled,
                 onCheckedChange = viewModel::setAlarmScanVerify
             )
-            if (state.prefs.alarmScanVerifyEnabled && state.prefs.alarmScanVerifyToken.isNotBlank()) {
-                MedboxButton(
-                    text = "查看闹钟解锁码",
-                    onClick = { showUnlockQr = true },
-                    variant = MedboxButtonVariant.Tonal,
-                    modifier = Modifier.fillMaxWidth().testTag("reminders_unlock_qr")
+            if (state.prefs.alarmScanVerifyEnabled) {
+                val isCustomMode = state.prefs.alarmScanVerifyMode == "custom"
+                MedboxSegmentedControl(
+                    options = listOf(
+                        MedboxSegmentOption("generated", "系统解锁码"),
+                        MedboxSegmentOption("custom", "生活现成码")
+                    ),
+                    selectedValue = if (isCustomMode) "custom" else "generated",
+                    onSelect = { selected ->
+                        if (selected == "custom") {
+                            showBindLifeCodeScanner = true
+                        } else {
+                            viewModel.useGeneratedAlarmScanCode(regenerate = false)
+                        }
+                    },
+                    itemTagPrefix = "reminders_scan_mode_seg"
                 )
+                if (isCustomMode && state.prefs.alarmScanVerifyToken.isNotBlank()) {
+                    val boundLabel = state.prefs.alarmScanVerifyCustomLabel.ifBlank { "自定义生活码" }
+                    val tokenPreview = state.prefs.alarmScanVerifyToken.let { t ->
+                        if (t.length > 26) "${t.take(16)}…${t.takeLast(6)}" else t
+                    }
+                    Text(
+                        text = "已绑定：$boundLabel（$tokenPreview）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    MedboxButton(
+                        text = "重新扫描绑定生活码",
+                        onClick = { showBindLifeCodeScanner = true },
+                        variant = MedboxButtonVariant.Tonal,
+                        leadingIcon = Icons.Rounded.QrCodeScanner,
+                        modifier = Modifier.fillMaxWidth().testTag("reminders_bind_custom_qr")
+                    )
+                } else if (isCustomMode) {
+                    MedboxButton(
+                        text = "扫描任意生活二维码 / 条形码绑定",
+                        onClick = { showBindLifeCodeScanner = true },
+                        variant = MedboxButtonVariant.Filled,
+                        leadingIcon = Icons.Rounded.QrCodeScanner,
+                        modifier = Modifier.fillMaxWidth().testTag("reminders_bind_custom_qr")
+                    )
+                } else if (state.prefs.alarmScanVerifyToken.isNotBlank()) {
+                    SettingsActions {
+                        MedboxButton(
+                            text = "查看系统解锁码",
+                            onClick = { showUnlockQr = true },
+                            variant = MedboxButtonVariant.Tonal,
+                            modifier = Modifier.weight(1f).testTag("reminders_unlock_qr")
+                        )
+                        MedboxButton(
+                            text = "改扫生活码",
+                            onClick = { showBindLifeCodeScanner = true },
+                            variant = MedboxButtonVariant.Outlined,
+                            leadingIcon = Icons.Rounded.QrCodeScanner,
+                            modifier = Modifier.weight(1f).testTag("reminders_bind_custom_qr")
+                        )
+                    }
+                }
             }
         }
+    }
+
+    if (showBindLifeCodeScanner) {
+        NativeBarcodeScannerSheet(
+            title = "扫任意生活二维码或条形码",
+            qrOnly = false,
+            onCodeDetected = { code ->
+                showBindLifeCodeScanner = false
+                viewModel.bindCustomAlarmScanCode(code)
+            },
+            onDismiss = { showBindLifeCodeScanner = false }
+        )
     }
 
     if (showUnlockQr && state.prefs.alarmScanVerifyToken.isNotBlank()) {
         MedboxBottomSheet(title = "闹钟解锁码", onDismissRequest = { showUnlockQr = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
                 PairingQr(state.prefs.alarmScanVerifyToken)
-                Text("请提前打印或用另一台设备拍下，放在药盒旁。服药后再扫码。")
+                Text("可打印或拍照保存放在药盒旁；也可以改用生活中任意现成二维码（如支付宝码、物品条码）绑定。")
             }
         }
     }
@@ -617,7 +758,8 @@ fun SettingsRemindersSubpage(
                     label = { Text("时段名称") },
                     placeholder = { Text("例如：下午茶、加餐前") },
                     singleLine = true,
-                    shape = MedboxShapes.medium,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -625,7 +767,8 @@ fun SettingsRemindersSubpage(
                     onValueChange = { time = it.take(5) },
                     label = { Text("默认时间 (HH:mm)") },
                     singleLine = true,
-                    shape = MedboxShapes.medium,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 MedboxButton(
@@ -834,7 +977,8 @@ fun SettingsAiSubpage(
                 label = { Text("接口地址") },
                 placeholder = { Text("https://api.openai.com/v1") },
                 singleLine = true,
-                shape = MedboxShapes.medium,
+                shape = RoundedCornerShape(18.dp),
+                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("ai_base_url_input")
@@ -845,7 +989,8 @@ fun SettingsAiSubpage(
                 label = { Text("模型名称") },
                 placeholder = { Text("如 gpt-4o-mini") },
                 singleLine = true,
-                shape = MedboxShapes.medium,
+                shape = RoundedCornerShape(18.dp),
+                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("ai_model_input")
@@ -856,7 +1001,8 @@ fun SettingsAiSubpage(
                 label = { Text(if (state.system.hasStoredAiKey) "新密钥（留空不改）" else "API Key") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
-                shape = MedboxShapes.medium,
+                shape = RoundedCornerShape(18.dp),
+                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("ai_key_input")
@@ -972,7 +1118,8 @@ fun SettingsStorageSubpage(
                 label = { Text("备份密码（可选）") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
-                shape = MedboxShapes.medium,
+                shape = RoundedCornerShape(18.dp),
+                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("storage_backup_password_input")
@@ -1146,11 +1293,15 @@ fun SettingsLanSubpage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                state.system.lanKnownPeers.forEach { peer ->
+                state.system.lanKnownPeers.forEachIndexed { idx, peer ->
                     Surface(
-                        shape = MedboxShapes.medium,
+                        shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(
+                            index = idx,
+                            totalCount = state.system.lanKnownPeers.size,
+                            outerRadius = 20.dp,
+                            innerRadius = 6.dp
+                        ),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("lan_peer_${peer.deviceId}")
@@ -1238,7 +1389,8 @@ fun SettingsLanSubpage(
                     label = { Text("设备名称") },
                     placeholder = { Text("例如：妈妈的手机") },
                     singleLine = true,
-                    shape = MedboxShapes.medium,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -1246,7 +1398,8 @@ fun SettingsLanSubpage(
                     onValueChange = { peerHost = it.take(32) },
                     label = { Text("局域网地址") },
                     singleLine = true,
-                    shape = MedboxShapes.medium,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -1254,7 +1407,8 @@ fun SettingsLanSubpage(
                     onValueChange = { peerPort = it.filter(Char::isDigit).take(5) },
                     label = { Text("端口") },
                     singleLine = true,
-                    shape = MedboxShapes.medium,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -1263,7 +1417,8 @@ fun SettingsLanSubpage(
                     label = { Text("配对共享密钥") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    shape = MedboxShapes.medium,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 MedboxButton(
@@ -1359,7 +1514,8 @@ fun SettingsCloudSubpage(
                             onValueChange = { username = it.take(40) },
                             label = { Text("云端用户名") },
                             singleLine = true,
-                            shape = MedboxShapes.medium,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("cloud_username_input")
@@ -1370,7 +1526,8 @@ fun SettingsCloudSubpage(
                             label = { Text("主密码") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
-                            shape = MedboxShapes.medium,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("cloud_password_input")
@@ -1594,14 +1751,21 @@ private fun ThemePicker(selected: ThemePreference, onSelect: (ThemePreference) -
 @Composable
 private fun SettingsGlyph(icon: ImageVector) {
     val accent = LocalGroupAccent.current
-    Surface(
-        shape = MedboxPillShape,
-        color = accent?.bg ?: MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(if (MedboxThemeTokens.careMode) 40.dp else 36.dp)
+    val baseBg = accent?.bg ?: MaterialTheme.colorScheme.primaryContainer
+    val baseFg = accent?.fg ?: MaterialTheme.colorScheme.primary
+    val gradientBrush = remember(baseBg, baseFg) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(baseBg, baseFg.copy(alpha = 0.22f))
+        )
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(if (MedboxThemeTokens.careMode) 40.dp else 36.dp)
+            .clip(MedboxPillShape)
+            .background(gradientBrush)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(18.dp), tint = accent?.fg ?: MaterialTheme.colorScheme.primary)
-        }
+        Icon(icon, null, Modifier.size(18.dp), tint = baseFg)
     }
 }
 

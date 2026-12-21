@@ -27,7 +27,7 @@ import androidx.compose.ui.Modifier
  */
 object MedboxMotion {
     /** Distance both pages travel in a shared-axis X transition. */
-    const val SharedAxisOffsetDp = 30
+    const val SharedAxisOffsetDp = 56
 
     /** Incoming content starts at this scale in a fade-through transition. */
     const val EnterScale = 0.92f
@@ -97,14 +97,20 @@ fun <T> medboxEffectsFast(): FiniteAnimationSpec<T> =
  */
 fun medboxSharedAxisXEnter(forward: Boolean, offsetPx: Int): EnterTransition =
     slideInHorizontally(
-        animationSpec = MedboxMotion.spatial(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
         initialOffsetX = { if (forward) offsetPx else -offsetPx }
+    ) + scaleIn(
+        initialScale = 0.93f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 380f)
     ) + fadeIn(animationSpec = MedboxMotion.effects())
 
 fun medboxSharedAxisXExit(forward: Boolean, offsetPx: Int): ExitTransition =
     slideOutHorizontally(
-        animationSpec = MedboxMotion.fastSpatial(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 480f),
         targetOffsetX = { if (forward) -offsetPx else offsetPx }
+    ) + scaleOut(
+        targetScale = 0.94f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 480f)
     ) + fadeOut(animationSpec = MedboxMotion.fastEffects())
 
 /** Fade through: the old page fades out, the new one fades in while growing from 92%. */
@@ -138,17 +144,19 @@ fun medboxStateTransitions(): Pair<EnterTransition, ExitTransition> {
         )
 }
 
-/** Text that replaces other text in the same slot moves vertically: old line up, new line in from below. */
+/** Layered vertical rise with spring depth scale (used for sorting wizard entry and lively swaps). */
 @Composable
 @ReadOnlyComposable
 fun medboxRiseTransitions(): Pair<EnterTransition, ExitTransition> {
     if (MedboxThemeTokens.reducedMotion) return EnterTransition.None to ExitTransition.None
     return (
-        fadeIn(animationSpec = MedboxMotion.fastEffects()) +
-            slideInVertically(animationSpec = MedboxMotion.spatial(), initialOffsetY = { it / 2 })
+        fadeIn(animationSpec = MedboxMotion.effects()) +
+            scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.74f, stiffness = 380f)) +
+            slideInVertically(animationSpec = spring(dampingRatio = 0.76f, stiffness = 380f), initialOffsetY = { it / 6 })
         ) to (
         fadeOut(animationSpec = MedboxMotion.fastEffects()) +
-            slideOutVertically(animationSpec = MedboxMotion.fastSpatial(), targetOffsetY = { -it / 2 })
+            scaleOut(targetScale = 0.94f, animationSpec = spring(dampingRatio = 0.86f, stiffness = 480f)) +
+            slideOutVertically(animationSpec = spring(dampingRatio = 0.86f, stiffness = 480f), targetOffsetY = { -it / 10 })
         )
 }
 

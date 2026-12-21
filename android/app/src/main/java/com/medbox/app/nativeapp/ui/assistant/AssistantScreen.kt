@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.medbox.app.nativeapp.ai.AssistantCardBlock
 import com.medbox.app.nativeapp.ai.ScheduleCardItem
+import com.medbox.app.nativeapp.platform.media.rememberCameraCaptureLauncher
 import com.medbox.app.nativeapp.ui.components.MedboxBottomSheet
 import com.medbox.app.nativeapp.ui.components.MedboxButton
 import com.medbox.app.nativeapp.ui.components.MedboxButtonVariant
@@ -126,8 +128,7 @@ fun AssistantScreen(
         BorderStroke(1.5.dp, Brush.horizontalGradient(MedboxAccents.intelligence))
     }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val handleAssistantImageUri: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             val dataUrl = withContext(Dispatchers.IO) {
                 runCatching {
@@ -149,6 +150,10 @@ fun AssistantScreen(
             if (dataUrl != null) viewModel.addImageAttachment(dataUrl)
         }
     }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) handleAssistantImageUri(uri)
+    }
+    val cameraCaptureLauncher = rememberCameraCaptureLauncher(onPhotoCaptured = handleAssistantImageUri)
 
     // Follow new turns, but never pull the reader down on each streamed token.
     val reducedMotion = MedboxThemeTokens.reducedMotion
@@ -185,6 +190,7 @@ fun AssistantScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .testTag("assistant_screen")
     ) {
         // Solid Topbar
@@ -349,13 +355,13 @@ fun AssistantScreen(
             }
         }
 
-        // Solid bottom composer
+        // Solid bottom composer (IME inset is already applied by MedboxScaffold's innerPadding)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             border = if (state.streaming) activeBorder else null,
             shape = MedboxShapes.extraLarge,
             shadowElevation = MedboxElevation.Card,
-            modifier = Modifier.imePadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
@@ -389,8 +395,14 @@ fun AssistantScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     MedboxIconButton(
+                        icon = Icons.Rounded.PhotoCamera,
+                        contentDescriptionText = "拍照添加图片",
+                        onClick = cameraCaptureLauncher,
+                        enabled = state.attachedImageDataUrls.size < AssistantViewModel.MAX_ATTACHMENTS
+                    )
+                    MedboxIconButton(
                         icon = Icons.Rounded.PhotoLibrary,
-                        contentDescriptionText = "添加图片（最多9张）",
+                        contentDescriptionText = "从相册选择图片（最多9张）",
                         onClick = { imagePicker.launch("image/*") },
                         enabled = state.attachedImageDataUrls.size < AssistantViewModel.MAX_ATTACHMENTS
                     )
@@ -633,9 +645,8 @@ private fun AssistantStructuredCard(
 ) {
     val (stateEnter, stateExit) = medboxStateTransitions()
     Surface(
-        shape = MedboxShapes.large,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("assistant_card_${block.type}")
@@ -657,15 +668,23 @@ private fun AssistantStructuredCard(
 
             when (block.type) {
                 "schedule" -> {
-                    block.scheduleItems.forEach { item ->
-                        val isTakenLive = item.status == "taken" || item.occurrenceId in takenOccurrenceIds || item.legacyLogId in takenOccurrenceIds
-                        val isBusy = item.occurrenceId in busyTakeIds
-                        Surface(
-                            shape = MedboxShapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        block.scheduleItems.forEachIndexed { idx, item ->
+                            val isTakenLive = item.status == "taken" || item.occurrenceId in takenOccurrenceIds || item.legacyLogId in takenOccurrenceIds
+                            val isBusy = item.occurrenceId in busyTakeIds
+                            Surface(
+                                shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(
+                                    index = idx,
+                                    totalCount = block.scheduleItems.size,
+                                    outerRadius = 20.dp,
+                                    innerRadius = 6.dp
+                                ),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
@@ -707,6 +726,7 @@ private fun AssistantStructuredCard(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

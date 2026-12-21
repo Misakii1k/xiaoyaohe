@@ -116,6 +116,7 @@ fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
         modifier = modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .testTag("history_screen")
     ) {
         item(key = "history_header") {
@@ -166,9 +167,8 @@ fun HistoryScreen(
         // Horizontally scrollable >= 48dp day calendar card (safe on narrow & landscape screens)
         item(key = "history_calendar_strip") {
             Surface(
-                shape = MedboxShapes.large,
+                shape = MedboxShapes.extraLarge,
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -210,15 +210,16 @@ fun HistoryScreen(
                                 animationSpec = medboxEffects(),
                                 label = "history_day_fg"
                             )
+                            val dayCorner by androidx.compose.animation.core.animateDpAsState(
+                                targetValue = if (day.isSelected) 22.dp else 14.dp,
+                                animationSpec = medboxSpatial(),
+                                label = "history_day_corner"
+                            )
                             Surface(
                                 onClick = { viewModel.selectDate(day.localDate) },
-                                shape = MedboxShapes.medium,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(dayCorner),
                                 color = bg,
                                 contentColor = fg,
-                                border = BorderStroke(
-                                    MedboxElevation.BorderWidth,
-                                    if (day.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                ),
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = minTouch, minHeight = minTouch)
                                     .testTag("history_day_${day.localDate}")
@@ -255,24 +256,16 @@ fun HistoryScreen(
             }
         }
 
-        // Status filter chips
+        // Status filter segmented morphing control
         item(key = "history_status_filters") {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-            ) {
-                HistoryStatusFilter.entries.forEach { f ->
-                    MedboxSlotChip(
-                        label = f.label,
-                        slotKind = MedboxSlotKind.Custom,
-                        selected = state.statusFilter == f,
-                        onClick = { viewModel.selectStatusFilter(f) },
-                        modifier = Modifier.testTag("history_status_${f.name}")
-                    )
-                }
-            }
+            MedboxSegmentedControl(
+                options = HistoryStatusFilter.entries.map { f ->
+                    MedboxSegmentOption(value = f, label = f.label)
+                },
+                selectedValue = state.statusFilter,
+                onSelect = viewModel::selectStatusFilter,
+                itemTagProvider = { _, opt -> "history_status_${opt.value.name}" }
+            )
         }
 
         // Selected day's intake occurrences
@@ -287,13 +280,13 @@ fun HistoryScreen(
                 )
             }
         } else {
-            items(state.selectedDayItems, key = { it.occurrence.id }) { row ->
+            items(state.selectedDayItems.size, key = { state.selectedDayItems[it].occurrence.id }) { idx ->
+                val row = state.selectedDayItems[idx]
                 val interactionSource = remember { MutableInteractionSource() }
                 Surface(
                     onClick = { if (row.editable) editingRow = row },
-                    shape = MedboxShapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+                    shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(idx, state.selectedDayItems.size),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     interactionSource = interactionSource,
                     modifier = medboxAnimateItem()
                         .fillMaxWidth()
@@ -342,11 +335,11 @@ fun HistoryScreen(
                             .semantics { heading() }
                     )
                 }
-                items(state.selectedDaySortOps, key = { it.operationId }) { sortOp ->
+                items(state.selectedDaySortOps.size, key = { state.selectedDaySortOps[it].operationId }) { idx ->
+                    val sortOp = state.selectedDaySortOps[idx]
                     Surface(
-                        shape = MedboxShapes.medium,
+                        shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(idx, state.selectedDaySortOps.size),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
                         modifier = medboxAnimateItem()
                             .fillMaxWidth()
                     ) {
@@ -457,7 +450,6 @@ private fun AdherenceStatsCard(state: HistoryUiState) {
     Surface(
         shape = MedboxShapes.extraLarge,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("history_adherence_card")

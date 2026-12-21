@@ -1,5 +1,7 @@
 package com.medbox.app.nativeapp.sync.cloud
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
@@ -13,6 +15,8 @@ import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
@@ -227,11 +231,80 @@ object CloudCrypto {
         return String(decryptAesGcmWithAad(aesKey, iv, sealed, aad), Charsets.UTF_8)
     }
 
-    private fun buildFamilyAad(sender: String, recipient: String, kind: String): ByteArray {
-        val escaped = listOf(sender, recipient, kind).joinToString(",") { s ->
+    /**
+     * Wire-compatible record ID matching `src/cloud/syncEngine.ts`:
+     * `sha256Hex(JSON.stringify([kind, docId]))` -> 64-char lowercase hex.
+     */
+    fun computeCloudRecordId(kind: String, docId: String): String {
+        val canonical = buildJsonStringArray(listOf(kind, docId))
+        val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Wire-compatible E2EE sync record encryption matching `src/cloud/syncEngine.ts`:
+     * - AAD: `JSON.stringify(["medbox.sync.v1", accountId, recordId])`
+     * - GZIP compresses UTF-8 payloads > 2048 bytes
+     * - Returns unpadded base64url(12-byte IV || AES-256-GCM ciphertext+tag)
+     */
+    fun sealSyncRecord(
+        accountKeyBase64Url: String,
+        accountId: String,
+        recordId: String,
+        plaintextJson: String
+    ): String {
+        val rawKey = base64UrlDecode(accountKeyBase64Url)
+        val rawUtf8 = plaintextJson.toByteArray(Charsets.UTF_8)
+        val payloadBytes = if (rawUtf8.size > 2048) {
+            ByteArrayOutputStream().use { bos ->
+                GZIPOutputStream(bos).use { gzip -> gzip.write(rawUtf8) }
+                bos.toByteArray()
+            }
+        } else {
+            rawUtf8
+        }
+        val aad = buildJsonStringArray(listOf("medbox.sync.v1", accountId, recordId)).toByteArray(Charsets.UTF_8)
+        val (iv, sealed) = encryptAesGcmWithAad(rawKey, payloadBytes, aad)
+        val packed = ByteArray(iv.size + sealed.size)
+        System.arraycopy(iv, 0, packed, 0, iv.size)
+        System.arraycopy(sealed, 0, packed, iv.size, sealed.size)
+        require(packed.size <= 14_900_000) { "单次上传超过 20 MB，请先减少照片或对话数量" }
+        return base64UrlEncode(packed)
+    }
+
+    /**
+     * Wire-compatible E2EE sync record decryption matching `src/cloud/syncEngine.ts`.
+     * Automatically gunzips payloads starting with the GZIP magic bytes `0x1f 0x8b`.
+     */
+    fun openSyncRecord(
+        accountKeyBase64Url: String,
+        accountId: String,
+        recordId: String,
+        packedBase64Url: String
+    ): String {
+        val packed = base64UrlDecode(packedBase64Url)
+        require(packed.size > IV_BYTES + 16) { "同步密文格式无效" }
+        val iv = packed.copyOfRange(0, IV_BYTES)
+        val sealed = packed.copyOfRange(IV_BYTES, packed.size)
+        val rawKey = base64UrlDecode(accountKeyBase64Url)
+        val aad = buildJsonStringArray(listOf("medbox.sync.v1", accountId, recordId)).toByteArray(Charsets.UTF_8)
+        val plain = decryptAesGcmWithAad(rawKey, iv, sealed, aad)
+        val uncompressed = if (plain.size >= 2 && plain[0] == 0x1f.toByte() && plain[1] == 0x8b.toByte()) {
+            GZIPInputStream(ByteArrayInputStream(plain)).use { it.readBytes() }
+        } else {
+            plain
+        }
+        return String(uncompressed, Charsets.UTF_8)
+    }
+
+    private fun buildFamilyAad(sender: String, recipient: String, kind: String): ByteArray =
+        buildJsonStringArray(listOf(sender, recipient, kind)).toByteArray(Charsets.UTF_8)
+
+    private fun buildJsonStringArray(items: List<String>): String {
+        val escaped = items.joinToString(",") { s ->
             "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\""
         }
-        return "[$escaped]".toByteArray(Charsets.UTF_8)
+        return "[$escaped]"
     }
 
     private fun encodeUncompressedP256PublicKey(pub: ECPublicKey): ByteArray {

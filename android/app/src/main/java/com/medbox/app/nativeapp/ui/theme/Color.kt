@@ -38,13 +38,22 @@ data class MedboxExtendedColors(
 
 // Brand teal-green seed aligned with design/design.md 2.0.0 (solid surfaces only, zero liquid glass)
 val BrandPrimaryLight = Color(0xFF236A55)
-// Decorative accents only. Text, controls and alerts keep their semantic colour roles.
+// Decorative accents aligned with Google AI Era Visual Identity:
+// - Unified "energy" gradient for active intelligence, progress & focus highlights
+// - Single-hue refined gradients per core module for instant scannability
 object MedboxAccents {
     val jade = Color(0xFF18A77B)
     val mint = Color(0xFF55DFB3)
-    val cyan = Color(0xFF55DDE0)
-    val blue = Color(0xFF65A9F8)
+    val cyan = Color(0xFF3CCFD4)
+    val blue = Color(0xFF4F9CF5)
     val intelligence = listOf(jade, cyan, blue)
+
+    // Module-specific refined single-hue gradients
+    val todayGradient = listOf(Color(0xFF189970), Color(0xFF2DC5A8))
+    val medsGradient = listOf(Color(0xFF1B7E96), Color(0xFF3FB3CC))
+    val sortingGradient = listOf(Color(0xFFD97724), Color(0xFFF3A742))
+    val inventoryGradient = listOf(Color(0xFF3B66C2), Color(0xFF6397F2))
+    val settingsGradient = listOf(Color(0xFF5D57C2), Color(0xFF8780EA))
 }
 val BrandPrimaryPressedLight = Color(0xFF175940)
 val BrandOnPrimaryLight = Color(0xFFFFFFFF)

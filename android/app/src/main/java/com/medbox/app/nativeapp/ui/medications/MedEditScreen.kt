@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.medbox.app.nativeapp.platform.media.rememberCameraCaptureLauncher
 import com.medbox.app.nativeapp.ui.components.MedboxButton
 import com.medbox.app.nativeapp.ui.components.MedboxButtonVariant
 import com.medbox.app.nativeapp.ui.components.MedboxConfirmDialog
@@ -123,8 +125,7 @@ fun MedEditScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showIdentityFields by remember { mutableStateOf(false) }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val handleMedPhotoUri: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             val compressed = withContext(Dispatchers.IO) {
                 runCatching {
@@ -155,6 +156,10 @@ fun MedEditScreen(
             }
         }
     }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) handleMedPhotoUri(uri)
+    }
+    val cameraCaptureLauncher = rememberCameraCaptureLauncher(onPhotoCaptured = handleMedPhotoUri)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collectLatest { event ->
@@ -277,6 +282,7 @@ fun MedEditScreen(
                             state = state,
                             showIdentityFields = showIdentityFields,
                             onToggleIdentity = { showIdentityFields = !showIdentityFields },
+                            onTakePhoto = cameraCaptureLauncher,
                             onPickPhoto = { imagePicker.launch("image/*") },
                             viewModel = viewModel
                         )
@@ -303,8 +309,8 @@ fun MedEditScreen(
 
         // Bottom wizard action bar (all >= 48dp buttons)
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shadowElevation = MedboxElevation.Raised,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -454,6 +460,7 @@ private fun Step1BasicProfile(
     state: MedEditFormState,
     showIdentityFields: Boolean,
     onToggleIdentity: () -> Unit,
+    onTakePhoto: () -> Unit,
     onPickPhoto: () -> Unit,
     viewModel: MedEditViewModel
 ) {
@@ -541,9 +548,8 @@ private fun Step1BasicProfile(
                 )
             } else {
                 Surface(
-                    shape = MedboxShapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.size(72.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -559,13 +565,25 @@ private fun Step1BasicProfile(
                 verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                 modifier = Modifier.weight(1f)
             ) {
-                MedboxButton(
-                    text = if (previewBitmap != null) "更换" else "选照片",
-                    onClick = onPickPhoto,
-                    variant = MedboxButtonVariant.Tonal,
-                    leadingIcon = Icons.Rounded.PhotoLibrary,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                     modifier = Modifier.fillMaxWidth()
-                )
+                ) {
+                    MedboxButton(
+                        text = "拍照",
+                        onClick = onTakePhoto,
+                        variant = MedboxButtonVariant.Tonal,
+                        leadingIcon = Icons.Rounded.PhotoCamera,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MedboxButton(
+                        text = if (previewBitmap != null) "换图" else "相册",
+                        onClick = onPickPhoto,
+                        variant = MedboxButtonVariant.Outlined,
+                        leadingIcon = Icons.Rounded.PhotoLibrary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 if (previewBitmap != null) {
                     MedboxButton(
                         text = "移除",
@@ -1013,7 +1031,4 @@ private fun FormSectionCard(
 }
 
 @Composable
-private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surface,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surface
-)
+private fun fieldColors() = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors()

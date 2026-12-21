@@ -1,14 +1,36 @@
 package com.medbox.app.nativeapp
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.medbox.app.nativeapp.ui.theme.MedboxAccents
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -222,49 +244,65 @@ fun MedboxApp(
             }
         } else {
             MedboxScaffold(
-                snackbarHostState = snackbarHostState,
-                bottomBar = {
-                    if (isPrimaryRoute) {
+                snackbarHostState = snackbarHostState
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    MedboxNavHost(
+                        container = container,
+                        navController = navController,
+                        snackbarHostState = snackbarHostState,
+                        startDestination = startDestination,
+                        onShowUndoDelete = { medId, medName ->
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    MedboxSnackbarVisuals(
+                                        message = "已移出 $medName",
+                                        actionLabel = "撤销"
+                                    )
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    val now = System.currentTimeMillis()
+                                    val today = MedicationScheduleEngine.toLocalDate(now, ZoneId.systemDefault())
+                                    container.medicationRepository.restoreMedication(medId, today, now)
+                                    runCatching { container.alarmScheduler.reconcileFromDatabase(now) }
+                                    snackbarHostState.showSnackbar(
+                                        MedboxSnackbarVisuals(message = "已恢复 $medName")
+                                    )
+                                }
+                            }
+                        },
+                        onShowSavedMessage = { msg ->
+                            scope.launch {
+                                snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = msg))
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    AnimatedVisibility(
+                        visible = isPrimaryRoute,
+                        enter = slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                            initialOffsetY = { it }
+                        ) + fadeIn(),
+                        exit = slideOutVertically(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+                            targetOffsetY = { it }
+                        ) + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
                         MedboxBottomNavigationBar(
                             currentRoute = currentRoute ?: PrimaryDestination.Today.route,
                             onSelect = ::navigatePrimary
                         )
                     }
                 }
-            ) { innerPadding ->
-                MedboxNavHost(
-                    container = container,
-                    navController = navController,
-                    snackbarHostState = snackbarHostState,
-                    startDestination = startDestination,
-                    onShowUndoDelete = { medId, medName ->
-                        scope.launch {
-                            val res = snackbarHostState.showSnackbar(
-                                MedboxSnackbarVisuals(
-                                    message = "已移出 $medName",
-                                    actionLabel = "撤销"
-                                )
-                            )
-                            if (res == SnackbarResult.ActionPerformed) {
-                                val now = System.currentTimeMillis()
-                                val today = MedicationScheduleEngine.toLocalDate(now, ZoneId.systemDefault())
-                                container.medicationRepository.restoreMedication(medId, today, now)
-                                runCatching { container.alarmScheduler.reconcileFromDatabase(now) }
-                                snackbarHostState.showSnackbar(
-                                    MedboxSnackbarVisuals(message = "已恢复 $medName")
-                                )
-                            }
-                        }
-                    },
-                    onShowSavedMessage = { msg ->
-                        scope.launch {
-                            snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = msg))
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                )
             }
         }
     }
@@ -284,25 +322,65 @@ private fun MedboxNavHost(
     val primaryOrder = remember { PrimaryDestination.entries.map { it.route } }
     val axisOffsetPx = with(LocalDensity.current) { MedboxMotion.SharedAxisOffsetDp.dp.roundToPx() }
     val containerRoutes = remember { setOf(SecondaryRoutes.MED_EDIT_PATTERN) }
-    val pageSlide = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
-    fun isSettingsPage(route: String?) = route?.startsWith("settings/") == true || route == SecondaryRoutes.HISTORY
+    // Physics-driven spring curves for layered depth (elevated foreground over receding background)
+    val pageSlideSpring = spring<androidx.compose.ui.unit.IntOffset>(
+        dampingRatio = 0.88f,
+        stiffness = 400f
+    )
+    val sheetSlideSpring = spring<androidx.compose.ui.unit.IntOffset>(
+        dampingRatio = 0.86f,
+        stiffness = 380f
+    )
+    val depthScaleSpring = spring<Float>(
+        dampingRatio = 0.90f,
+        stiffness = 380f
+    )
+    val depthAlphaSpring = spring<Float>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 500f
+    )
+    fun isBottomSheetPage(route: String?) = route == SecondaryRoutes.ASSISTANT
+    fun isPushSecondaryPage(route: String?) =
+        route?.startsWith("settings/") == true ||
+            route == SecondaryRoutes.HISTORY ||
+            route == SecondaryRoutes.MED_CREATE ||
+            route == SecondaryRoutes.MIGRATION
+    val opaquePageModifier = Modifier
+        .fillMaxSize()
+        .background(MaterialTheme.colorScheme.background)
+    val elevatedSecondaryModifier = Modifier
+        .fillMaxSize()
+        .shadow(elevation = 16.dp)
+        .background(MaterialTheme.colorScheme.background)
+    val elevatedSheetModifier = Modifier
+        .fillMaxSize()
+        .shadow(elevation = 24.dp, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+        .background(MaterialTheme.colorScheme.background)
+
     SharedTransitionLayout(modifier = modifier) {
         val sharedScope = this
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            // Settings pages slide over a slower moving parent. Pop mirrors the same distance.
+            // Layered depth transitions with physics springs & opaque elevated cards:
+            // - AI Assistant springs up from the bottom as a full-screen elevated sheet while the parent recedes.
+            // - Push pages slide in on an elevated plane while the parent scales down slightly and shifts back.
+            // - Predictive back smoothly tracks the pop gesture with zero transparent ghosting.
             enterTransition = {
                 val from = primaryOrder.indexOf(initialState.destination.route)
                 val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> EnterTransition.None
-                    isSettingsPage(targetState.destination.route) -> slideIntoContainer(
-                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Left, pageSlide
+                    isBottomSheetPage(targetState.destination.route) -> slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Up, sheetSlideSpring
+                    )
+                    isPushSecondaryPage(targetState.destination.route) -> slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Left, pageSlideSpring
                     )
                     from >= 0 && to >= 0 -> medboxSharedAxisXEnter(to > from, axisOffsetPx)
                     targetState.destination.route in containerRoutes -> medboxContainerEnter()
-                    else -> medboxFadeThroughEnter()
+                    else -> slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Left, pageSlideSpring)
                 }
             },
             exitTransition = {
@@ -310,32 +388,53 @@ private fun MedboxNavHost(
                 val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> ExitTransition.None
-                    isSettingsPage(targetState.destination.route) -> slideOutOfContainer(
-                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Left, pageSlide
-                    ) { it / 4 }
+                    isBottomSheetPage(targetState.destination.route) -> scaleOut(
+                        targetScale = 0.91f, animationSpec = depthScaleSpring
+                    ) + fadeOut(targetAlpha = 0.82f, animationSpec = depthAlphaSpring)
+                    isPushSecondaryPage(targetState.destination.route) -> slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Left, pageSlideSpring
+                    ) { it / 6 } + scaleOut(
+                        targetScale = 0.93f, animationSpec = depthScaleSpring
+                    ) + fadeOut(targetAlpha = 0.86f, animationSpec = depthAlphaSpring)
                     from >= 0 && to >= 0 -> medboxSharedAxisXExit(to > from, axisOffsetPx)
                     targetState.destination.route in containerRoutes -> medboxContainerExit()
-                    else -> medboxFadeThroughExit()
+                    else -> scaleOut(targetScale = 0.93f, animationSpec = depthScaleSpring) +
+                        fadeOut(targetAlpha = 0.86f, animationSpec = depthAlphaSpring)
                 }
             },
             popEnterTransition = {
+                val from = primaryOrder.indexOf(initialState.destination.route)
+                val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> EnterTransition.None
-                    isSettingsPage(initialState.destination.route) -> slideIntoContainer(
-                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Right, pageSlide
-                    ) { it / 4 }
+                    from >= 0 && to >= 0 -> medboxSharedAxisXEnter(to > from, axisOffsetPx)
+                    isBottomSheetPage(initialState.destination.route) -> scaleIn(
+                        initialScale = 0.91f, animationSpec = depthScaleSpring
+                    ) + fadeIn(initialAlpha = 0.82f, animationSpec = depthAlphaSpring)
+                    isPushSecondaryPage(initialState.destination.route) -> slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Right, pageSlideSpring
+                    ) { it / 6 } + scaleIn(
+                        initialScale = 0.93f, animationSpec = depthScaleSpring
+                    ) + fadeIn(initialAlpha = 0.86f, animationSpec = depthAlphaSpring)
                     initialState.destination.route in containerRoutes -> medboxContainerEnter()
-                    else -> medboxFadeThroughEnter()
+                    else -> scaleIn(initialScale = 0.93f, animationSpec = depthScaleSpring) +
+                        fadeIn(initialAlpha = 0.86f, animationSpec = depthAlphaSpring)
                 }
             },
             popExitTransition = {
+                val from = primaryOrder.indexOf(initialState.destination.route)
+                val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> ExitTransition.None
-                    isSettingsPage(initialState.destination.route) -> slideOutOfContainer(
-                        androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Right, pageSlide
+                    from >= 0 && to >= 0 -> medboxSharedAxisXExit(to > from, axisOffsetPx)
+                    isBottomSheetPage(initialState.destination.route) -> slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Down, sheetSlideSpring
                     )
+                    isPushSecondaryPage(initialState.destination.route) -> slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Right, pageSlideSpring
+                    ) + scaleOut(targetScale = 0.96f, animationSpec = depthScaleSpring)
                     initialState.destination.route in containerRoutes -> medboxContainerExit()
-                    else -> medboxFadeThroughExit()
+                    else -> slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Right, pageSlideSpring)
                 }
             }
         ) {
@@ -346,7 +445,8 @@ private fun MedboxNavHost(
                         snackbarHostState = snackbarHostState,
                         onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
                         onOpenHistory = { navController.navigate(SecondaryRoutes.HISTORY) },
-                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) },
+                        modifier = opaquePageModifier
                     )
                 }
 
@@ -358,7 +458,8 @@ private fun MedboxNavHost(
                             snackbarHostState = snackbarHostState,
                             onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
                             onEditMedication = { medId -> navController.navigate(SecondaryRoutes.medEdit(medId)) },
-                            onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                            onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) },
+                            modifier = opaquePageModifier
                         )
                     }
                 }
@@ -370,7 +471,8 @@ private fun MedboxNavHost(
                         snackbarHostState = snackbarHostState,
                         onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
                         onEditMedication = { medId -> navController.navigate(SecondaryRoutes.medEdit(medId)) },
-                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) },
+                        modifier = opaquePageModifier
                     )
                 }
 
@@ -380,7 +482,8 @@ private fun MedboxNavHost(
                         viewModel = inventoryVm,
                         snackbarHostState = snackbarHostState,
                         onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
-                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) }
+                        onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) },
+                        modifier = opaquePageModifier
                     )
                 }
 
@@ -396,7 +499,8 @@ private fun MedboxNavHost(
                         SettingsHomeScreen(
                             viewModel = settingsVm,
                             snackbarHostState = snackbarHostState,
-                            onNavigateRoute = { route -> navController.navigate(route) }
+                            onNavigateRoute = { route -> navController.navigate(route) },
+                            modifier = opaquePageModifier
                         )
                     }
                 }
@@ -550,7 +654,8 @@ private fun MedboxNavHost(
                     HistoryScreen(
                         viewModel = historyVm,
                         snackbarHostState = snackbarHostState,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        modifier = elevatedSecondaryModifier
                     )
                 }
 
@@ -561,7 +666,8 @@ private fun MedboxNavHost(
                         snackbarHostState = snackbarHostState,
                         onBack = { navController.popBackStack() },
                         onOpenAiSettings = { navController.navigate(SecondaryRoutes.SETTINGS_AI) },
-                        onNavigateRoute = { route -> navController.navigate(route) }
+                        onNavigateRoute = { route -> navController.navigate(route) },
+                        modifier = elevatedSheetModifier
                     )
                 }
 
@@ -576,7 +682,8 @@ private fun MedboxNavHost(
                                 runCatching { migrator.migrateIfNeeded(forceReRun = true) }
                             }
                         },
-                        onContinue = { navController.popBackStack() }
+                        onContinue = { navController.popBackStack() },
+                        modifier = elevatedSecondaryModifier
                     )
                 }
             }
@@ -598,28 +705,96 @@ private fun MedboxBottomNavigationBar(
     currentRoute: String,
     onSelect: (PrimaryDestination) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = MedboxElevation.None,
-            modifier = Modifier.testTag("medbox_bottom_nav")
+    val reducedMotion = MedboxThemeTokens.reducedMotion
+    val dockHeight = if (MedboxThemeTokens.careMode) 64.dp else 60.dp
+
+    // Pure 5-tab Material 3 Expressive Floating Pill Dock (no border, tonal elevation, full 5 tabs visible)
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(dockHeight)
+            .testTag("medbox_bottom_nav")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             PrimaryDestination.entries.forEach { dest ->
                 val selected = currentRoute == dest.route
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onSelect(dest) },
-                    icon = { DestinationIcon(dest, selected) },
-                    label = { Text(dest.label, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.testTag("nav_tab_${dest.route}")
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                val pressScale by animateFloatAsState(
+                    targetValue = if (pressed) 0.92f else 1f,
+                    animationSpec = if (reducedMotion) androidx.compose.animation.core.snap()
+                    else spring(dampingRatio = 0.52f, stiffness = 560f),
+                    label = "dockItemPress"
                 )
+                val itemWeight by animateFloatAsState(
+                    targetValue = if (selected) 1.55f else 1f,
+                    animationSpec = if (reducedMotion) androidx.compose.animation.core.snap()
+                    else spring(dampingRatio = 0.62f, stiffness = 440f),
+                    label = "dockItemWeight"
+                )
+                val bgColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    label = "dockItemBg"
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    label = "dockItemFg"
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(itemWeight)
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelect(dest) }
+                        )
+                        .padding(horizontal = 6.dp)
+                        .testTag("nav_tab_${dest.route}")
+                ) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.material3.LocalContentColor provides contentColor
+                    ) {
+                        DestinationIcon(dest, selected)
+                        AnimatedVisibility(
+                            visible = selected,
+                            enter = if (reducedMotion) fadeIn(androidx.compose.animation.core.snap()) else expandHorizontally(
+                                animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f)
+                            ) + fadeIn(),
+                            exit = if (reducedMotion) fadeOut(androidx.compose.animation.core.snap()) else shrinkHorizontally(
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f)
+                            ) + fadeOut()
+                        ) {
+                            Text(
+                                text = dest.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(start = 5.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -662,7 +837,13 @@ private fun MedboxNavigationRail(
 @Composable
 private fun DestinationIcon(dest: PrimaryDestination, selected: Boolean) {
     val scale by animateFloatAsState(
-        if (selected) 1.04f else 0.94f, medboxSpatial(), label = "navigationIcon"
+        targetValue = if (selected) 1.14f else 0.94f,
+        animationSpec = if (MedboxThemeTokens.reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            spring(dampingRatio = 0.52f, stiffness = 480f)
+        },
+        label = "navigationIcon"
     )
     Icon(dest.icon, contentDescription = dest.contentDescription, modifier = Modifier.size(if (MedboxThemeTokens.careMode) 24.dp else 21.dp).graphicsLayer {
         scaleX = scale

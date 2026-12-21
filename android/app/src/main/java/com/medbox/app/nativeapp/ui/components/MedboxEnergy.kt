@@ -3,23 +3,46 @@ package com.medbox.app.nativeapp.ui.components
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.medbox.app.nativeapp.ui.theme.MedboxAccents
+import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 // A periodic signal only while work is in flight. Read in the draw phase to avoid
@@ -76,5 +99,209 @@ internal fun PhotoScanLine(modifier: Modifier) {
     Canvas(modifier.semantics { contentDescription = "正在识别药片" }) {
         val y = size.height * (0.5f + 0.46f * sin((phase?.value ?: 0f) * 6.283185f))
         drawLine(brush, Offset(0f, y), Offset(size.width, y), 3.dp.toPx())
+    }
+}
+
+/**
+ * Slim luminous accent bar placed at the top of hero cards to communicate module identity
+ * and active energy without heavy blur or visual clutter.
+ */
+@Composable
+fun MedboxEnergyAccentBar(
+    colors: List<Color> = MedboxAccents.intelligence,
+    modifier: Modifier = Modifier,
+    height: Dp = 4.dp
+) {
+    val brush = remember(colors) { Brush.horizontalGradient(colors) }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(brush)
+    )
+}
+
+/**
+ * Physics-spring gradient progress bar replacing flat default LinearProgressIndicator across
+ * Today, Inventory, and History screens.
+ */
+@Composable
+fun MedboxGradientProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    colors: List<Color> = MedboxAccents.intelligence,
+    trackColor: Color = MaterialTheme.colorScheme.surface,
+    height: Dp = 10.dp
+) {
+    val reducedMotion = MedboxThemeTokens.reducedMotion
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.76f, stiffness = 340f),
+        label = "energyProgress"
+    )
+    val brush = remember(colors) { Brush.horizontalGradient(colors) }
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(MedboxPillShape)
+    ) {
+        val r = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(color = trackColor, cornerRadius = r)
+        val fillW = (size.width * animatedProgress).coerceAtLeast(if (animatedProgress > 0f) size.height else 0f)
+        if (fillW > 0f) {
+            drawRoundRect(
+                brush = brush,
+                size = Size(fillW.coerceAtMost(size.width), size.height),
+                cornerRadius = r
+            )
+        }
+    }
+}
+
+/**
+ * Single-hue refined gradient icon badge inspired by Google AI Era modern iconography.
+ */
+@Composable
+fun MedboxGradientIconBadge(
+    icon: ImageVector,
+    colors: List<Color>,
+    modifier: Modifier = Modifier,
+    size: Dp = 38.dp,
+    iconSize: Dp = 20.dp
+) {
+    val brush = remember(colors) { Brush.linearGradient(colors) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(brush)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/**
+ * Material 3 Expressive wavy linear progress indicator with spring progression & gradient energy.
+ */
+@Composable
+fun MedboxWavyLinearProgress(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    colors: List<Color> = MedboxAccents.intelligence,
+    trackColor: Color = MaterialTheme.colorScheme.surface,
+    strokeWidth: Dp = 5.dp
+) {
+    val reducedMotion = MedboxThemeTokens.reducedMotion
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.74f, stiffness = 320f),
+        label = "wavyLinearProgress"
+    )
+    val phase = if (animatedProgress > 0.01f) workPhase(1800) else null
+    val brush = remember(colors) { Brush.horizontalGradient(colors) }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(14.dp)
+    ) {
+        val strokePx = strokeWidth.toPx()
+        val cy = size.height / 2f
+        val startX = strokePx / 2f
+        val maxEndX = size.width - strokePx / 2f
+        drawLine(
+            color = trackColor,
+            start = Offset(startX, cy),
+            end = Offset(maxEndX, cy),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Round
+        )
+        val endX = startX + (maxEndX - startX) * animatedProgress
+        if (endX > startX + 2f) {
+            val amplitude = (size.height - strokePx) * 0.30f
+            val wavelength = 24.dp.toPx()
+            val phaseRad = (phase?.value ?: 0f) * (2.0 * PI).toFloat()
+            val path = Path()
+            var x = startX
+            var first = true
+            while (x <= endX) {
+                val y = cy + amplitude * sin((x / wavelength) * 2.0 * PI - phaseRad).toFloat()
+                if (first) {
+                    path.moveTo(x, y)
+                    first = false
+                } else {
+                    path.lineTo(x, y)
+                }
+                x += 3f
+            }
+            drawPath(
+                path = path,
+                brush = brush,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
+    }
+}
+
+/**
+ * Material 3 Expressive wavy circular progress ring (for Today hero adherence ring).
+ */
+@Composable
+fun MedboxWavyCircularProgress(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    colors: List<Color> = MedboxAccents.intelligence,
+    trackColor: Color = MaterialTheme.colorScheme.surface,
+    strokeWidth: Dp = 6.5.dp
+) {
+    val reducedMotion = MedboxThemeTokens.reducedMotion
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.76f, stiffness = 300f),
+        label = "wavyCircularProgress"
+    )
+    val phase = if (animatedProgress > 0.01f) workPhase(2600) else null
+    val brush = remember(colors) { Brush.linearGradient(colors) }
+
+    Canvas(modifier = modifier) {
+        val strokePx = strokeWidth.toPx()
+        val amplitude = 2.2.dp.toPx()
+        val baseRadius = (size.minDimension / 2f) - strokePx / 2f - amplitude
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        drawCircle(
+            color = trackColor,
+            radius = baseRadius,
+            center = Offset(cx, cy),
+            style = Stroke(width = strokePx)
+        )
+        if (animatedProgress > 0.005f) {
+            val totalAngle = 2.0 * PI * animatedProgress
+            val startAngle = -PI / 2.0
+            val waves = 8.0
+            val phaseRad = (phase?.value ?: 0f) * (2.0 * PI).toFloat()
+            val steps = (120 * animatedProgress).toInt().coerceAtLeast(16)
+            val path = Path()
+            for (i in 0..steps) {
+                val frac = i.toDouble() / steps.toDouble()
+                val angle = startAngle + totalAngle * frac
+                val r = baseRadius + amplitude * sin(waves * (angle - startAngle) - phaseRad).toFloat()
+                val x = cx + (r * cos(angle)).toFloat()
+                val y = cy + (r * sin(angle)).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path = path,
+                brush = brush,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
     }
 }

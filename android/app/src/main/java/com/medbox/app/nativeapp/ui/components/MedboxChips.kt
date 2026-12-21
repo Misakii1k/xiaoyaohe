@@ -74,7 +74,6 @@ fun MedboxStatusBadge(
         shape = MedboxPillShape,
         color = colors.bg,
         contentColor = colors.fg,
-        border = BorderStroke(MedboxElevation.BorderWidth, colors.border),
         modifier = modifier
     ) {
         Row(
@@ -134,19 +133,9 @@ fun MedboxSlotChip(
         animationSpec = medboxEffects(),
         label = "slot_chip_content"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        },
-        animationSpec = medboxEffects(),
-        label = "slot_chip_border"
-    )
-    val border = BorderStroke(
-        if (selected) MedboxElevation.SelectedBorderWidth else MedboxElevation.BorderWidth,
-        borderColor
-    )
+    val border = if (selected) {
+        BorderStroke(MedboxElevation.SelectedBorderWidth, MaterialTheme.colorScheme.primary)
+    } else null
 
     val chipContent: @Composable () -> Unit = {
         Row(
@@ -214,28 +203,18 @@ fun MedboxSelectableCard(
 ) {
     val minTarget = MedboxThemeTokens.minTouchTarget
     val interactionSource = remember { MutableInteractionSource() }
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        },
-        animationSpec = medboxEffects(),
-        label = "selectable_card_border"
-    )
-    val border = BorderStroke(
-        if (selected) MedboxElevation.SelectedBorderWidth else MedboxElevation.BorderWidth,
-        borderColor
-    )
+    val border = if (selected) {
+        BorderStroke(MedboxElevation.SelectedBorderWidth, MaterialTheme.colorScheme.primary)
+    } else null
 
     Surface(
         onClick = onClick,
-        shape = MedboxShapes.large,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = border,
         tonalElevation = MedboxElevation.None,
-        shadowElevation = MedboxElevation.Card,
+        shadowElevation = MedboxElevation.None,
         interactionSource = interactionSource,
         modifier = modifier
             .defaultMinSize(minHeight = minTarget)

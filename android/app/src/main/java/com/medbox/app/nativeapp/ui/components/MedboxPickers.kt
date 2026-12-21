@@ -70,12 +70,9 @@ fun MedboxPickerField(
         )
         Surface(
             onClick = onClick,
-            shape = MedboxShapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                MedboxElevation.BorderWidth,
-                if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
-            ),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (isError) BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.error) else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = minHeight)
@@ -257,26 +254,27 @@ fun <T> MedboxSelectSheet(
     val minHeight = MedboxThemeTokens.minTouchTarget
     MedboxBottomSheet(title = title, onDismissRequest = onDismiss) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            options.forEach { option ->
+            options.forEachIndexed { idx, option ->
                 val isSelected = option.value == selectedValue
                 Surface(
                     onClick = {
                         onSelect(option.value)
                         onDismiss()
                     },
-                    shape = MedboxShapes.medium,
+                    shape = medboxExpressiveItemShape(
+                        index = idx,
+                        totalCount = options.size,
+                        outerRadius = 20.dp,
+                        innerRadius = 6.dp
+                    ),
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerLow
                     },
-                    border = BorderStroke(
-                        if (isSelected) MedboxElevation.SelectedBorderWidth else MedboxElevation.BorderWidth,
-                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = minHeight)

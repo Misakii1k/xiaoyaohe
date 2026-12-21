@@ -123,6 +123,9 @@ async function checkDownload(manifest) {
 
 async function checkDownloadHead(manifest) {
   if (!manifest?.version) return;
+  if (manifest.updateScope === 'native' && !manifest.bundleUrl) {
+    return record('HEAD /api/download (bundle)', true, '纯原生版本已停用 Web 增量包，跳过校验');
+  }
   const tag = `v${manifest.version}`;
   try {
     const res = await get(`/api/download?tag=${encodeURIComponent(tag)}&asset=bundle`, {

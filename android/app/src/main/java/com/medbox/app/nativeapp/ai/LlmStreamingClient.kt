@@ -170,6 +170,17 @@ class LlmStreamingClient(
                         b?.args?.append(json.optString("delta"))
                         continue
                     }
+                    "response.completed" -> {
+                        break
+                    }
+                    "response.failed" -> {
+                        val errMsg = json.optJSONObject("response")
+                            ?.optJSONObject("error")
+                            ?.optString("message")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "模型生成失败，请稍后重试"
+                        throw LlmClientException(null, errMsg)
+                    }
                 }
 
                 // 2) OpenAI Chat Completions SSE format
@@ -288,17 +299,63 @@ class LlmStreamingClient(
         }
     }
 
-    private fun buildResponsesPayload(model: String, messages: List<LlmChatMessage>, tools: JSONArray): JSONObject {
+    internal fun buildResponsesPayload(model: String, messages: List<LlmChatMessage>, tools: JSONArray): JSONObject {
         val inputArr = JSONArray()
         for (m in messages) {
-            inputArr.put(JSONObject().put("role", m.role).put("content", m.content))
+            if (m.role == "tool" && !m.toolCallId.isNullOrBlank()) {
+                inputArr.put(
+                    JSONObject().apply {
+                        put("type", "function_call_output")
+                        put("call_id", m.toolCallId)
+                        put("output", m.content)
+                    }
+                )
+                continue
+            }
+            val obj = JSONObject().put("role", m.role)
+            if (m.imageDataUrls.isNotEmpty()) {
+                val parts = JSONArray()
+                if (m.content.isNotEmpty()) {
+                    parts.put(JSONObject().put("type", "input_text").put("text", m.content))
+                }
+                m.imageDataUrls.take(9).forEach { url ->
+                    parts.put(JSONObject().put("type", "input_image").put("image_url", url))
+                }
+                obj.put("content", parts)
+            } else {
+                obj.put("content", m.content)
+            }
+            inputArr.put(obj)
         }
+        val flatTools = flattenToolsForResponses(tools)
         return JSONObject().apply {
             put("model", model)
             put("stream", true)
             put("input", inputArr)
-            if (tools.length() > 0) put("tools", tools)
+            if (flatTools.length() > 0) put("tools", flatTools)
         }
+    }
+
+    private fun flattenToolsForResponses(tools: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until tools.length()) {
+            val item = tools.optJSONObject(i) ?: continue
+            val fn = item.optJSONObject("function")
+            if (fn != null) {
+                out.put(
+                    JSONObject().apply {
+                        put("type", item.optString("type", "function"))
+                        put("name", fn.optString("name"))
+                        val desc = fn.optString("description")
+                        if (desc.isNotEmpty()) put("description", desc)
+                        fn.optJSONObject("parameters")?.let { put("parameters", it) }
+                    }
+                )
+            } else {
+                out.put(item)
+            }
+        }
+        return out
     }
 
     private class ToolCallBuilder(var id: String, var name: String) {

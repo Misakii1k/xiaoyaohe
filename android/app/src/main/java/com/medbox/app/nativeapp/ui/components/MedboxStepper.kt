@@ -79,15 +79,16 @@ fun MedboxStepper(
             )
         }
         Surface(
-            shape = MedboxShapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+            shape = com.medbox.app.nativeapp.ui.theme.MedboxPillShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp)
             ) {
                 Surface(
                     onClick = {
@@ -95,8 +96,8 @@ fun MedboxStepper(
                         onValueChange(roundStepper(next))
                     },
                     enabled = canDecrease,
-                    shape = MedboxShapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
                     contentColor = if (canDecrease) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
@@ -173,8 +174,8 @@ fun MedboxStepper(
                         onValueChange(roundStepper(next))
                     },
                     enabled = canIncrease,
-                    shape = MedboxShapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
                     contentColor = if (canIncrease) {
                         MaterialTheme.colorScheme.onSurface
                     } else {

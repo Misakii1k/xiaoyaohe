@@ -163,7 +163,7 @@ fun MedicationsScreen(
                     start = MedboxSpacing.Space4,
                     end = MedboxSpacing.Space4,
                     top = MedboxSpacing.Space3,
-                    bottom = MedboxSpacing.Space6
+                    bottom = 96.dp
                 ),
                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
                 verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
@@ -251,12 +251,8 @@ fun MedicationsScreen(
                                     }
                                 } else null,
                                 singleLine = true,
-                                shape = MedboxShapes.extraLarge,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    unfocusedBorderColor = Color.Transparent
-                                ),
+                                shape = com.medbox.app.nativeapp.ui.theme.MedboxPillShape,
+                                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("meds_search_input")
@@ -270,30 +266,25 @@ fun MedicationsScreen(
                         }
                     }
 
-                    // Category filter chips
+                    // Category filter segmented control (M3 Expressive morphing connected group)
                     item(key = "meds_filters", span = { GridItemSpan(maxLineSpan) }) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
-                            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),
-                            modifier = medboxAnimateItem().fillMaxWidth()
-                        ) {
-                            MedCategoryFilter.entries.forEach { category ->
-                                val label = when (category) {
-                                    MedCategoryFilter.All -> "全部"
-                                    MedCategoryFilter.Daily -> "日常"
-                                    MedCategoryFilter.Standby -> "常备"
-                                    MedCategoryFilter.LowStock -> "预警"
-                                }
-                                MedboxSlotChip(
-                                    label = label,
-                                    contentDescriptionText = category.label,
-                                    slotKind = MedboxSlotKind.Custom,
-                                    selected = state.categoryFilter == category,
-                                    onClick = { viewModel.selectCategory(category) },
-                                    modifier = Modifier.testTag("meds_cat_${category.name}")
+                        com.medbox.app.nativeapp.ui.components.MedboxSegmentedControl(
+                            options = MedCategoryFilter.entries.map { category ->
+                                com.medbox.app.nativeapp.ui.components.MedboxSegmentOption(
+                                    value = category,
+                                    label = when (category) {
+                                        MedCategoryFilter.All -> "全部"
+                                        MedCategoryFilter.Daily -> "日常"
+                                        MedCategoryFilter.Standby -> "常备"
+                                        MedCategoryFilter.LowStock -> "预警"
+                                    }
                                 )
-                            }
-                        }
+                            },
+                            selectedValue = state.categoryFilter,
+                            onSelect = viewModel::selectCategory,
+                            itemTagPrefix = "meds_cat",
+                            modifier = medboxAnimateItem().fillMaxWidth()
+                        )
                     }
                 }
 
@@ -312,9 +303,8 @@ fun MedicationsScreen(
                 if (state.batchMode) {
                     item(key = "meds_batch_banner", span = { GridItemSpan(maxLineSpan) }) {
                         Surface(
-                            shape = MedboxShapes.medium,
+                            shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
                             modifier = medboxAnimateItem()
                                 .fillMaxWidth()
                         ) {
@@ -398,8 +388,8 @@ fun MedicationsScreen(
                 exit = fadeOut(barFade) + shrinkVertically(animationSpec = barSize)
             ) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(MedboxElevation.BorderWidth, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shadowElevation = MedboxElevation.Raised,
                     modifier = Modifier
                         .fillMaxWidth()

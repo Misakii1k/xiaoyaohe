@@ -202,7 +202,7 @@ private fun TodayContent(
                 start = MedboxSpacing.Space4,
                 end = MedboxSpacing.Space4,
                 top = MedboxSpacing.Space2,
-                bottom = MedboxSpacing.Space6
+                bottom = 96.dp
             ),
             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)
         ) {
@@ -527,13 +527,18 @@ private fun TodayProgressCard(
         color = MaterialTheme.colorScheme.primaryContainer,
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(
-                horizontal = MedboxSpacing.Space5,
-                vertical = MedboxSpacing.Space4
+        Column(modifier = Modifier.fillMaxWidth()) {
+            com.medbox.app.nativeapp.ui.components.MedboxEnergyAccentBar(
+                colors = MedboxAccents.intelligence,
+                height = 4.dp
             )
-        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(
+                    horizontal = MedboxSpacing.Space5,
+                    vertical = MedboxSpacing.Space4
+                )
+            ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     AnimatedContent(
@@ -570,7 +575,7 @@ private fun TodayProgressCard(
                 val track = MaterialTheme.colorScheme.surface
                 val primary = MaterialTheme.colorScheme.primary
                 val brush = remember(primary) {
-                    Brush.linearGradient(listOf(primary, MedboxAccents.jade, MedboxAccents.mint))
+                    Brush.linearGradient(MedboxAccents.intelligence)
                 }
                 // Skipped doses count towards handled progress, but never celebrate them as taken.
                 val allTaken = state.isSelectedToday && total > 0 && state.takenCount == total
@@ -586,18 +591,16 @@ private fun TodayProgressCard(
                         pulse.animateTo(1f, motion)
                     } else pulse.snapTo(1f)
                 }
+                com.medbox.app.nativeapp.ui.components.MedboxWavyCircularProgress(
+                    progress = progress,
+                    colors = MedboxAccents.intelligence,
+                    trackColor = track,
+                    strokeWidth = 6.5.dp,
+                    modifier = Modifier.size(ringSize)
+                )
                 Canvas(Modifier.size(ringSize)) {
                     val width = 7.dp.toPx()
                     val radius = (size.minDimension - width) / 2f
-                    drawCircle(track, radius, style = Stroke(width))
-                    val fraction = progress.coerceIn(0f, 1f)
-                    if (fraction > 0f) {
-                        drawArc(
-                            brush = brush, startAngle = -90f, sweepAngle = fraction * 360f,
-                            useCenter = false, topLeft = Offset(width / 2, width / 2),
-                            size = Size(radius * 2, radius * 2), style = Stroke(width, cap = StrokeCap.Round)
-                        )
-                    }
                     val p = pulse.value.coerceIn(0f, 1f)
                     if (p < 1f) {
                         val spread = if (allTaken) 14.dp else 8.dp
@@ -613,6 +616,7 @@ private fun TodayProgressCard(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
             }
         }
     }

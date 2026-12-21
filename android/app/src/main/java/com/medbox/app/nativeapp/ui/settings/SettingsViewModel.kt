@@ -258,6 +258,17 @@ class SettingsViewModel(
         container.preferencesStore.setAlarmRingtone(ringtone)
     }
 
+    fun setSystemAlarmRingtone(uri: String, title: String) = viewModelScope.launch {
+        container.preferencesStore.setSystemAlarmRingtone(uri, title)
+        val label = title.ifBlank { if (uri == "silent") "静音" else "系统默认闹钟铃声" }
+        _events.emit(SettingsEvent.ShowMessage("闹钟铃声已设为「$label」"))
+    }
+
+    fun resetSystemAlarmRingtone() = viewModelScope.launch {
+        container.preferencesStore.setSystemAlarmRingtone("", "")
+        _events.emit(SettingsEvent.ShowMessage("已恢复系统默认闹钟铃声"))
+    }
+
     fun setAlarmSlideUnlock(enabled: Boolean) = viewModelScope.launch {
         container.preferencesStore.setAlarmSlideUnlockEnabled(enabled)
         runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
@@ -268,6 +279,51 @@ class SettingsViewModel(
         val token = prefs.alarmScanVerifyToken.ifBlank { "medbox-unlock:${UUID.randomUUID()}" }
         container.preferencesStore.setAlarmScanVerify(enabled, prefs.alarmScanVerifyMode.ifBlank { "generated" }, token, prefs.alarmScanVerifyCustomLabel)
         runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
+    }
+
+    fun bindCustomAlarmScanCode(rawCode: String, customLabel: String = "") = viewModelScope.launch {
+        val clean = rawCode.trim()
+        if (clean.isEmpty()) return@launch
+        val label = customLabel.trim().ifBlank { inferScanCodeLabel(clean) }
+        container.preferencesStore.setAlarmScanVerify(
+            enabled = true,
+            mode = "custom",
+            token = clean,
+            customLabel = label
+        )
+        runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
+        _events.emit(SettingsEvent.ShowMessage("已绑定「$label」作为闹钟解锁码"))
+    }
+
+    fun useGeneratedAlarmScanCode(regenerate: Boolean = false) = viewModelScope.launch {
+        val prefs = uiState.value.prefs
+        val existing = prefs.alarmScanVerifyToken
+        val token = if (!regenerate && existing.startsWith("medbox-unlock:")) {
+            existing
+        } else {
+            "medbox-unlock:${UUID.randomUUID()}"
+        }
+        container.preferencesStore.setAlarmScanVerify(
+            enabled = true,
+            mode = "generated",
+            token = token,
+            customLabel = ""
+        )
+        runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
+        if (regenerate) {
+            _events.emit(SettingsEvent.ShowMessage("已重新生成系统解锁码"))
+        }
+    }
+
+    private fun inferScanCodeLabel(raw: String): String {
+        val lower = raw.lowercase()
+        return when {
+            "alipay" in lower -> "支付宝二维码"
+            "weixin" in lower || lower.startsWith("wxp://") -> "微信二维码"
+            lower.startsWith("http://") || lower.startsWith("https://") -> "网页二维码"
+            raw.all { it.isDigit() } && raw.length in 8..20 -> "商品/药盒条码"
+            else -> "自定义生活码"
+        }
     }
 
     fun setInventoryDeductionMode(mode: InventoryDeductionMode) = viewModelScope.launch {
@@ -412,8 +468,15 @@ class SettingsViewModel(
         viewModelScope.launch {
             busyFlow.value = true
             try {
-                val res = container.cloudSyncClient.pull(0L)
-                val msg = "云端有${if (res.hasMore) "至少" else ""}${res.entries.size} 条记录，本机数据未更改"
+                val res = container.cloudSyncCoordinator.synchronize()
+                runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
+                refreshSystemStatus()
+                val msg = when {
+                    res.mergedMedCount == 0 && res.mergedPeriodCount == 0 && res.pushedCount == 0 ->
+                        "云端与本机已是最新一致"
+                    else ->
+                        "同步完成：合入 ${res.mergedMedCount} 种药 / ${res.mergedPeriodCount} 个时段，上传 ${res.pushedCount} 项"
+                }
                 statusPairFlow.value = msg to statusPairFlow.value.second
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } catch (err: Throwable) {

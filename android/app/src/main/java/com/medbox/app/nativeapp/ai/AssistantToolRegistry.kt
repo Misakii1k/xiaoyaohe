@@ -1,7 +1,12 @@
 package com.medbox.app.nativeapp.ai
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import com.medbox.app.BuildConfig
 import com.medbox.app.nativeapp.NativeAppContainer
+import com.medbox.app.nativeapp.domain.pills.PillCountEngineUsed
+import com.medbox.app.nativeapp.domain.pills.PillCountMode
+import com.medbox.app.nativeapp.domain.pills.PillCounterOrchestrator
 import com.medbox.app.nativeapp.data.entity.MedicationEntity
 import com.medbox.app.nativeapp.data.entity.MedicationInventoryData
 import com.medbox.app.nativeapp.data.entity.ReminderPeriodEntity
@@ -96,7 +101,8 @@ class AssistantToolRegistry(
         toolName: String,
         argsJson: String,
         permissionMode: AssistantPermissionMode,
-        userConfirmed: Boolean = false
+        userConfirmed: Boolean = false,
+        attachedImageDataUrls: List<String> = emptyList()
     ): AssistantToolExecutionResult {
         val spec = findTool(toolName)
             ?: return AssistantToolExecutionResult(false, "未找到工具：$toolName")
@@ -121,12 +127,16 @@ class AssistantToolRegistry(
         }
 
         val args = runCatching { JSONObject(argsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        return runCatching { dispatch(toolName, args) }.getOrElse { err ->
+        return runCatching { dispatch(toolName, args, attachedImageDataUrls) }.getOrElse { err ->
             AssistantToolExecutionResult(false, err.message ?: "工具执行失败")
         }
     }
 
-    private suspend fun dispatch(toolName: String, args: JSONObject): AssistantToolExecutionResult {
+    private suspend fun dispatch(
+        toolName: String,
+        args: JSONObject,
+        attachedImageDataUrls: List<String> = emptyList()
+    ): AssistantToolExecutionResult {
         val now = clock()
         val zone = zoneProvider()
         val today = MedicationScheduleEngine.toLocalDate(now, zone)
@@ -230,21 +240,7 @@ class AssistantToolRegistry(
             }
             "check_drug_interactions" -> executeCheckDrugInteractions(args)
             "batch_import_medications" -> executeBatchImportMedications(args, today, now)
-            "count_pills" -> {
-                AssistantToolExecutionResult(
-                    ok = true,
-                    summary = "已为您打开数药片工具入口，可选择药片照片或实拍清点。",
-                    blocks = listOf(
-                        AssistantCardBlock(
-                            type = "nav",
-                            title = "拍照数药片",
-                            subtitle = "支持散装药片与铝箔板装自动识别及人工点按微调",
-                            navRoute = PrimaryDestination.Sorting.route,
-                            navLabel = "前往分药与数药片"
-                        )
-                    )
-                )
-            }
+            "count_pills" -> executeCountPills(args, attachedImageDataUrls)
             "trigger_lan_sync" -> {
                 val peers = container.lanSyncManager.listKnownPeers()
                 if (peers.isEmpty()) {
@@ -797,6 +793,77 @@ class AssistantToolRegistry(
         "hist" in target -> SecondaryRoutes.HISTORY to "用药历史"
         "set" in target -> PrimaryDestination.Settings.route to "设置"
         else -> PrimaryDestination.Today.route to "今日用药"
+    }
+
+    private suspend fun executeCountPills(
+        args: JSONObject,
+        attachedImageDataUrls: List<String>
+    ): AssistantToolExecutionResult {
+        val rawImage = attachedImageDataUrls.firstOrNull { it.isNotBlank() }
+        if (rawImage == null) {
+            return AssistantToolExecutionResult(
+                ok = true,
+                summary = "已为您打开数药片工具入口，可选择药片照片或实拍清点。",
+                blocks = listOf(
+                    AssistantCardBlock(
+                        type = "nav",
+                        title = "拍照数药片",
+                        subtitle = "支持散装药片与铝箔板装自动识别及人工点按微调",
+                        navRoute = PrimaryDestination.Sorting.route,
+                        navLabel = "前往分药与数药片"
+                    )
+                )
+            )
+        }
+
+        val mode = if (args.optString("mode").equals("blister", ignoreCase = true)) {
+            PillCountMode.Blister
+        } else {
+            PillCountMode.Loose
+        }
+        val bitmap = withContext(Dispatchers.Default) {
+            val base64Part = rawImage.substringAfter(",", rawImage)
+            val bytes = runCatching { Base64.decode(base64Part, Base64.DEFAULT) }.getOrNull() ?: return@withContext null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } ?: return AssistantToolExecutionResult(
+            ok = false,
+            summary = "无法解析附带的图片，请重新拍照或在分药页打开数药片。"
+        )
+
+        val scaled = PillCounterOrchestrator.scaleBitmapForDetection(bitmap)
+        val rgba = PillCounterOrchestrator.bitmapToRgbaImage(scaled)
+        val jpegDataUrl = PillCounterOrchestrator.bitmapToJpegDataUrl(scaled)
+        val allowCloud = runCatching {
+            val consent = JSONObject(container.preferencesStore.snapshot().aiConsentJson.ifBlank { "{}" })
+            consent.optBoolean("cloudPill", false) || consent.optBoolean("pillCloud", false)
+        }.getOrDefault(false)
+        val outcome = container.pillCounterOrchestrator.detect(
+            image = rgba,
+            jpegDataUrl = jpegDataUrl,
+            mode = mode,
+            allowCloud = allowCloud
+        )
+        val engineLabel = if (outcome.engine == PillCountEngineUsed.Cloud) "云端识别" else "本地视觉识别"
+        val note = outcome.degradedReason?.let { "（$it）" }.orEmpty()
+        val summary = "共清点出 ${outcome.count} 粒（${mode.label} · $engineLabel）$note。"
+        return AssistantToolExecutionResult(
+            ok = true,
+            summary = summary,
+            blocks = listOf(
+                AssistantCardBlock(
+                    type = "nav",
+                    title = "数药片结果：${outcome.count} 粒",
+                    subtitle = "${mode.label} · $engineLabel，点按可前往分药台人工微调并记入库存",
+                    navRoute = PrimaryDestination.Sorting.route,
+                    navLabel = "去核对并记入库存"
+                )
+            ),
+            dataJson = JSONObject().apply {
+                put("count", outcome.count)
+                put("mode", mode.wireName)
+                put("engine", outcome.engine.name)
+            }.toString()
+        )
     }
 
     private fun pushUndo(label: String, action: suspend () -> String) {

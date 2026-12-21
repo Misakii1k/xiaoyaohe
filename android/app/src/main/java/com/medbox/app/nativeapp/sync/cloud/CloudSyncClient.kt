@@ -33,6 +33,24 @@ data class CloudSyncPushResult(
     val conflicts: List<String> = emptyList()
 )
 
+data class CloudRecordPushResult(
+    val conflict: Boolean,
+    val rev: Long
+)
+
+data class CloudAuthPolicy(
+    val allowRegister: Boolean = true,
+    val emailVerify: Boolean = true,
+    val inviteRequired: Boolean = false
+)
+
+data class CloudDeviceInfo(
+    val id: String,
+    val device: String,
+    val lastSeenAt: Long,
+    val current: Boolean = false
+)
+
 data class CloudSyncPullEntry(
     val key: String,
     val rev: Long,
@@ -149,11 +167,87 @@ class CloudSyncClient(
         secretStore.remove(NativeSecretStore.Keys.CLOUD_ACCOUNT)
     }
 
-    suspend fun pull(cursor: Long = 0L): CloudSyncPullResult {
+    suspend fun fetchAuthPolicy(): CloudAuthPolicy {
+        val resp = getJson("/auth/policy")
+        return CloudAuthPolicy(
+            allowRegister = resp.optBoolean("allowRegister", resp.optInt("allow_register", 1) == 1),
+            emailVerify = resp.optBoolean("emailVerify", resp.optInt("email_verify", 1) == 1),
+            inviteRequired = resp.optBoolean("inviteRequired", resp.optInt("invite_required", 0) == 1)
+        )
+    }
+
+    suspend fun sendEmailCode(email: String) {
+        postJson("/auth/send-code", JSONObject().put("email", email.trim().lowercase()))
+    }
+
+    suspend fun register(
+        username: String,
+        password: String,
+        deviceName: String,
+        emailCode: String = "",
+        inviteCode: String = ""
+    ): CloudSession {
+        val normalized = username.trim().lowercase()
+        val prefs = preferencesStore.snapshot()
+        if (prefs.cloudOwnerId.isNotBlank() && prefs.cloudOwnerName.isNotBlank() && prefs.cloudOwnerName != normalized) {
+            throw CloudApiException(409, OWNER_MISMATCH_MESSAGE)
+        }
+        val creds = withContext(Dispatchers.Default) { CloudCrypto.deriveCredentials(normalized, password) }
+        val keyPair = withContext(Dispatchers.Default) { CloudCrypto.generateEcdhP256KeyPair() }
+        val masterKey = CloudCrypto.randomSecretBase64Url(32)
+        val secrets = JSONObject().put("key", masterKey).put("privateKey", keyPair.privateKeyPkcs8Base64Url)
+        val wrapped = CloudCrypto.wrapSecretsJson(creds.wrappingKey, secrets.toString())
+        val token = CloudCrypto.randomSecretBase64Url()
+        val deviceId = prefs.cloudDeviceId.ifBlank { UUID.randomUUID().toString() }
+        val body = JSONObject().apply {
+            put("username", normalized)
+            put("proof", creds.loginProof)
+            put("publicKey", keyPair.publicKeyBase64Url)
+            put("wrapped", wrapped)
+            put("token", token)
+            put("device", deviceName.take(50))
+            put("deviceId", deviceId)
+            if (emailCode.isNotBlank()) put("code", emailCode.trim())
+            if (inviteCode.isNotBlank()) put("invite", inviteCode.trim())
+        }
+        val resp = postJson("/auth/register", body)
+        return saveAccount(resp, token, creds.wrappingKey, deviceId)
+    }
+
+    suspend fun listDevices(): List<CloudDeviceInfo> {
+        val session = getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
+        val resp = getJson("/auth/devices", session.token)
+        val arr = resp.optJSONArray("devices") ?: resp.optJSONArray("items") ?: JSONArray()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                add(
+                    CloudDeviceInfo(
+                        id = item.optString("id"),
+                        device = item.optString("device", "未知设备"),
+                        lastSeenAt = item.optLong("seen", item.optLong("lastSeenAt", 0L)),
+                        current = item.optBoolean("current", false)
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun revokeDevice(sessionId: String) {
+        val session = getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
+        postJson("/auth/revoke", JSONObject().put("id", sessionId), session.token)
+    }
+
+    suspend fun pull(cursor: Long = 0L, skipRevs: List<Long> = emptyList()): CloudSyncPullResult {
         val session = getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
         val resp = postJson(
             path = "/sync/pull",
-            body = JSONObject().apply { put("cursor", cursor) },
+            body = JSONObject().apply {
+                put("cursor", cursor)
+                if (skipRevs.isNotEmpty()) {
+                    put("skipRevs", JSONArray(skipRevs.take(200)))
+                }
+            },
             token = session.token
         )
         val arr = resp.optJSONArray("items") ?: resp.getJSONArray("entries")
@@ -172,6 +266,26 @@ class CloudSyncClient(
             cursor = resp.optLong("cursor", cursor),
             entries = list,
             hasMore = resp.optBoolean("more", resp.optBoolean("hasMore", false))
+        )
+    }
+
+    /**
+     * Single-record optimistic concurrency push matching production Worker `cloud/sync.ts` `/sync/push`.
+     */
+    suspend fun pushRecord(id: String, rev: Long, data: String): CloudRecordPushResult {
+        val session = getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
+        val resp = postJson(
+            path = "/sync/push",
+            body = JSONObject().apply {
+                put("id", id)
+                put("rev", rev)
+                put("data", data)
+            },
+            token = session.token
+        )
+        return CloudRecordPushResult(
+            conflict = resp.optBoolean("conflict", false),
+            rev = resp.optLong("rev", rev)
         )
     }
 
@@ -199,6 +313,30 @@ class CloudSyncClient(
             cursor = resp.optLong("cursor", 0L),
             conflicts = conflicts
         )
+    }
+
+    suspend fun getJson(path: String, token: String? = null): JSONObject = withContext(Dispatchers.IO) {
+        val reqBuilder = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}$path")
+            .get()
+            .header("Accept", "application/json")
+        if (!token.isNullOrBlank()) {
+            reqBuilder.header("Authorization", "Bearer $token")
+        }
+        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val parsed = runCatching { JSONObject(text) }.getOrNull()
+            if (!resp.isSuccessful || parsed == null) {
+                val errMsg = parsed?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: when (resp.code) {
+                        401 -> "登录已过期，请重新登录"
+                        429 -> "请求过于频繁，请稍后再试"
+                        else -> "云服务暂时不可用，请稍后重试"
+                    }
+                throw CloudApiException(resp.code, errMsg)
+            }
+            parsed
+        }
     }
 
     suspend fun postJson(path: String, body: JSONObject, token: String? = null): JSONObject = withContext(Dispatchers.IO) {
