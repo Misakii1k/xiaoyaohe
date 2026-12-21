@@ -6,6 +6,11 @@ Updated: 2026-12-21
 Status: 已发布纯原生 Android 正式版 v1.5.7 (versionCode 119)。
 Latest implementation commit: 57380b7
 
+## 2026-12-21 第九轮设置页访谈
+
+- 继 07636e6 后更新 `docs/audits/2026-12-21-native-experience.md` 与本交接。用户采纳精简个人信息、真实统计和分组设置，以及主题色、系统取色、字号、三档密度和动效强度。验收建议与用户已确认的方向分列。
+- 静态核对 SettingsScreen、NativePreferencesStore 和 CloudSyncCoordinator。下一轮确认同账号各设备提醒及跨设备打卡。仅文档，检查 git diff --check，未改产品、构建或推送。保留两项已有图片删除。
+
 ## 2026-12-21 第八轮库存与月度购药访谈
 
 - 继 9aed487 后更新 `docs/audits/2026-12-21-native-experience.md` 和本交接。用户确定每月集中采购，按余量逐药补差。预警同时考虑自设天数和下一次分药需求。下轮讨论设置首屏。
