@@ -15,12 +15,17 @@ import com.medbox.app.nativeapp.domain.inventory.InventoryDomainService
 import com.medbox.app.nativeapp.domain.inventory.RestockPlan
 import com.medbox.app.nativeapp.domain.inventory.StockHealthStatus
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -112,17 +117,36 @@ class InventoryViewModel(
             .mapValues { (_, list) -> list.maxByOrNull { it.at }?.filePath })
     }
 
-    private val controlsFlow = combine(
-        searchQueryFlow,
-        filterTabFlow,
+    private val calendarFlow = flow {
+        while (true) {
+            val zone = zoneProvider()
+            emit(MedicationScheduleEngine.toLocalDate(clock(), zone) to zone)
+            delay(60_000L)
+        }
+    }.distinctUntilChanged()
+
+    // Project on data/date changes only. Typing in the search box must not re-generate 180 days.
+    private val plannedData = combine(
+        dataFlow,
+        container.medicationRepository.observeScheduleRevisions(),
+        container.intakeAndInventoryRepository.observeIntakeLogs(
+            MedicationScheduleEngine.localDayBounds(MedicationScheduleEngine.toLocalDate(clock(), zoneProvider()), zoneProvider()).first,
+            Long.MAX_VALUE
+        ),
         restockDaysFlow,
-        busyFlow
-    ) { query, tab, days, busy ->
-        InventoryControls(query, tab, days, busy)
+        calendarFlow
+    ) { bundle, revisions, logs, days, calendar ->
+        bundle to InventoryDomainService.calculateScheduledRestockPlan(
+            bundle.meds, bundle.rules, revisions, logs, calendar.first, days, calendar.second
+        )
+    }.flowOn(Dispatchers.Default)
+
+    private val controlsFlow = combine(searchQueryFlow, filterTabFlow, busyFlow) { query, tab, busy ->
+        InventoryControls(query, tab, busy)
     }
 
-    val uiState: StateFlow<InventoryUiState> = combine(dataFlow, controlsFlow) { bundle, controls ->
-        buildUiState(bundle, controls)
+    val uiState: StateFlow<InventoryUiState> = combine(plannedData, controlsFlow) { (bundle, plan), controls ->
+        buildUiState(bundle, controls, plan)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -238,9 +262,13 @@ class InventoryViewModel(
 
     private fun buildUiState(
         bundle: InventoryDataBundle,
-        controls: InventoryControls
+        controls: InventoryControls,
+        restockPlan: RestockPlan
     ): InventoryUiState {
-        val today = MedicationScheduleEngine.toLocalDate(clock(), zoneProvider())
+        val today = restockPlan.today
+        val shortages = restockPlan.needToBuy.associateBy { it.medId }
+        val covered = restockPlan.sufficientMedIds.toSet()
+        val review = restockPlan.uncalculated.associate { it.medId to it.reason }
         val medsById = bundle.meds.associateBy { it.id }
 
         val cards = bundle.meds.map { med ->
@@ -251,12 +279,17 @@ class InventoryViewModel(
                 MedicationScheduleEngine.calendarDaysBetween(today, it).toInt()
             }
             val isExpiring = !isExpired && daysToExpiry != null && daysToExpiry in 0..30
-            val (daily, _) = InventoryDomainService.estimateDailyConsumption(med, bundle.rules, allowEstimatedDose = true)
-            val daysLeft = if (inv != null && daily > 0.0 && !isExpired) {
-                val stockDays = floor(inv.remaining.coerceAtLeast(0.0) / daily).toInt()
-                daysToExpiry?.let { minOf(stockDays, it + 1) } ?: stockDays
-            } else {
-                null
+            val (daily, _) = InventoryDomainService.estimateDailyConsumption(med, bundle.rules)
+            val shortage = shortages[med.id]
+            val daysLeft = when {
+                isExpired || med.id in review -> null
+                shortage != null -> shortage.daysLeft
+                inv != null && daily > 0.0 -> {
+                    val stockDays = floor(inv.remaining.coerceAtLeast(0.0) / daily).toInt()
+                    val estimate = daysToExpiry?.let { minOf(stockDays, it + 1) } ?: stockDays
+                    estimate.takeIf { it > restockPlan.targetDays }
+                }
+                else -> null
             }
             val threshold = inv?.let { InventoryDomainService.getLowStockThreshold(it) }
             val status = when {
@@ -264,7 +297,7 @@ class InventoryViewModel(
                 inv == null -> StockHealthStatus.Unset
                 inv.remaining <= 0.0 -> StockHealthStatus.Empty
                 threshold != null && inv.remaining <= threshold -> StockHealthStatus.Low
-                daysLeft != null && daysLeft <= 7 && inv.remaining < daily * 8 -> StockHealthStatus.DaysLow
+                shortage != null && daysLeft != null && daysLeft < 7 -> StockHealthStatus.DaysLow
                 isExpiring -> StockHealthStatus.Expiring
                 else -> StockHealthStatus.Ok
             }
@@ -272,6 +305,11 @@ class InventoryViewModel(
             val summary = when {
                 isExpired -> "已过期" + (inv?.let { " · 余 ${formatNum(it.remaining)}$unit" } ?: "")
                 inv == null -> "未录入余量"
+                med.id in review -> "余 ${formatNum(inv.remaining)}$unit · ${review[med.id]}"
+                shortage != null && daysLeft != null ->
+                    "余 ${formatNum(inv.remaining)}$unit · " + if (daysLeft == 0) "今日不足" else "${daysLeft}天后不足"
+                med.id in covered && daysLeft == null ->
+                    "余 ${formatNum(inv.remaining)}$unit · ${restockPlan.targetDays} 天内无需补购"
                 inv.remaining <= 0.0 -> "已耗尽（0$unit）"
                 daysLeft != null -> "余 ${formatNum(inv.remaining)}$unit · 约可用 $daysLeft 天"
                 else -> "余 ${formatNum(inv.remaining)}$unit"
@@ -289,7 +327,7 @@ class InventoryViewModel(
                 daysLeft = daysLeft,
                 expiryLocalDate = expiry,
                 status = status,
-                statusLabel = statusLabel(status),
+                statusLabel = if (status == StockHealthStatus.Ok && med.id in review) "待核对" else statusLabel(status),
                 stockSummaryText = summary,
                 photoPath = bundle.photos[med.id],
                 expiryAlert = isExpired || isExpiring
@@ -330,14 +368,6 @@ class InventoryViewModel(
             )
         }
 
-        val restockPlan = InventoryDomainService.calculateRestockPlan(
-            meds = bundle.meds,
-            rules = bundle.rules,
-            today = today,
-            targetDays = controls.restockDays,
-            includeShortfallForTargetDays = true
-        )
-
         return InventoryUiState(
             loading = false,
             todayDate = today,
@@ -351,7 +381,7 @@ class InventoryViewModel(
             deductionMode = bundle.prefs.inventoryDeductionMode,
             searchQuery = controls.query,
             filterTab = controls.tab,
-            restockTargetDays = controls.restockDays,
+            restockTargetDays = restockPlan.targetDays,
             items = groups.getValue(controls.tab),
             recentOperations = opRows,
             restockPlan = restockPlan,
@@ -403,7 +433,6 @@ class InventoryViewModel(
     private data class InventoryControls(
         val query: String,
         val tab: InventoryFilterTab,
-        val restockDays: Int,
         val busy: Boolean
     )
 

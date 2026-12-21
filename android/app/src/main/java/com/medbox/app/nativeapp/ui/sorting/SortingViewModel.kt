@@ -126,6 +126,9 @@ class SortingViewModel(
 
     private val _events = MutableSharedFlow<SortingEvent>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
+    internal val weekly = WeeklySorting(container, viewModelScope, clock, zoneProvider) {
+        _events.tryEmit(SortingEvent.ShowMessage(it))
+    }
 
     init {
         val today = MedicationScheduleEngine.toLocalDate(clock(), zoneProvider())
@@ -507,7 +510,7 @@ class SortingViewModel(
     private fun speakCard(card: SortMedCardUi, rate: SortTtsRate) {
         val text = NativeTtsController.buildSortCardSpeechText(
             medName = card.medName,
-            entries = card.entries.map { SortSpeechSlotEntry(it.slot, it.doseLabel) },
+            entries = card.entries.filterNot { it.preDeducted }.map { SortSpeechSlotEntry(it.slot, it.doseLabel) },
             expired = card.isExpired,
             isRestDay = card.isRestDay,
             slotLabels = card.entries.associate { it.slot to it.slotLabel }
@@ -565,15 +568,15 @@ class SortingViewModel(
                     doseQuantity = occ.doseQuantity,
                     mealSummary = formatMealRels(occ.mealRels),
                     checked = activeDraft != null && occ.id in activeDraft.checkedOccurrenceIds,
-                    preDeducted = IntakeAndInventoryRepository.isOccurrencePreDeducted(med, occ.id, today)
+                    preDeducted = IntakeAndInventoryRepository.sortedDose(med, occ.id, today)
+                        .let { it > 0 && it >= (occ.doseQuantity ?: 0.0) }
                 )
             }
 
             if (cells.isEmpty() && !isRestDay) return@mapNotNull null
 
             val totalPlannedDose = cells.sumOf { it.doseQuantity ?: 0.0 }
-            val preSnap = IntakeAndInventoryRepository.decodePreDeduction(med.preDeductionJson)
-            val alreadyPreDeducted = preSnap?.date == today && preSnap.occurrenceIds.isNotEmpty()
+            val alreadyPreDeducted = cells.isNotEmpty() && cells.all { it.preDeducted }
             val stockText = inv?.let { "余 ${formatNum(it.remaining)}${it.unit}" }
 
             SortMedCardUi(

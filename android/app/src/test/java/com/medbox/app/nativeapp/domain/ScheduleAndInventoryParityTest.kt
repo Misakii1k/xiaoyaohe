@@ -5,8 +5,12 @@ import com.medbox.app.nativeapp.data.entity.MedicationEntity
 import com.medbox.app.nativeapp.data.entity.MedicationInventoryData
 import com.medbox.app.nativeapp.data.entity.ReminderPeriodEntity
 import com.medbox.app.nativeapp.data.entity.ReminderRuleEntity
+import com.medbox.app.nativeapp.data.entity.ScheduleRevisionEntity
+import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
 import com.medbox.app.nativeapp.data.repository.InventoryUnitRules
 import com.medbox.app.nativeapp.data.repository.MedboxJson
+import com.medbox.app.nativeapp.data.repository.PreDeductionOccurrenceItem
+import com.medbox.app.nativeapp.data.repository.SortingLedger
 import com.medbox.app.nativeapp.domain.inventory.InventoryDomainService
 import com.medbox.app.nativeapp.domain.inventory.StockHealthStatus
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
@@ -260,6 +264,72 @@ class ScheduleAndInventoryParityTest {
         assertTrue(alarms.any { it.tag == "reminder-group:2026-07-13:morning@0830" })
         assertTrue(alarms.any { it.reminderCount == 3 && it.title.startsWith("第 3 次提醒") })
         assertTrue(alarms.all { it.scanVerify && it.scanToken == "medbox-unlock:abc" })
+    }
+
+    @Test
+    fun scheduledMonthCountsPrepaidAndReservedCompartmentsExactlyOnce() {
+        val today = "2026-12-21"
+        val inventory = MedicationInventoryData(32.0, "片", packageQuantity = 20.0)
+        val m = med(doseQuantity = 2.0, doseUnit = "片", inventory = inventory)
+        val week = (21..27).map { "2026-12-$it" }.associateWith { date ->
+            listOf(PreDeductionOccurrenceItem("occurrence:rule-1:$date", "rule-1_${date.replace("-", "")}", 2.0))
+        }
+        for (mode in listOf(InventoryDeductionMode.Sort, InventoryDeductionMode.Intake)) {
+            val change = SortingLedger.plan(m, inventory, week, mode, 1L, today, emptyList())
+            val taken = IntakeLogEntity(
+                id = "rule-1_20261221", medId = m.id, slot = "morning", status = "taken",
+                dueAt = 1L, updatedAt = 1L
+            )
+            for (logs in listOf(emptyList(), listOf(taken))) {
+                val consumed = if (logs.isNotEmpty() && mode == InventoryDeductionMode.Intake) 2.0 else 0.0
+                val balance = inventory.copy(remaining = 32.0 - change.deduction - consumed)
+                val current = m.copy(inventoryJson = MedboxJson.encodeToString(balance), preDeductionJson = change.json)
+                val buy = InventoryDomainService.calculateScheduledRestockPlan(
+                    listOf(current), listOf(rule()), emptyList(), logs, today, zoneId = shanghai
+                ).needToBuy.single()
+                assertEquals(28.0, buy.recommendedQuantity, 0.0)
+                assertEquals(2, buy.recommendedPackages)
+                assertEquals(16, buy.daysLeft)
+            }
+        }
+    }
+
+    @Test
+    fun scheduledMonthUsesExactDatesLogsAndExpiryCutoff() {
+        val today = "2026-12-21"
+        val m = med(doseQuantity = 1.5, doseUnit = "片", inventory = MedicationInventoryData(30.0, "片"),
+            expiryLocalDate = "2026-12-23")
+        val cycle = rule(cycleActiveDays = 1, cycleRestDays = 1, cycleStartDate = today)
+        val skipped = IntakeLogEntity(
+            id = "rule-1_20261225", medId = m.id, slot = "morning", status = "skipped", dueAt = 1L, updatedAt = 1L
+        )
+        // 21, 23 covered by valid stock, 25 skipped, 27 requires fresh stock.
+        val buy = InventoryDomainService.calculateScheduledRestockPlan(
+            listOf(m), listOf(cycle), emptyList(), listOf(skipped), today, 7, shanghai
+        ).needToBuy.single()
+        assertEquals(1.5, buy.recommendedQuantity, 0.0)
+        assertEquals(6, buy.daysLeft)
+        assertNull(buy.recommendedPackages)
+    }
+
+    @Test
+    fun scheduledMonthHonorsDoseChangesAndStopsWithoutGuessingMissingDoses() {
+        val m = med(doseQuantity = 1.0, doseUnit = "片", inventory = MedicationInventoryData(0.0, "片"))
+        fun revision(day: Int, dose: Int, enabled: Boolean) = ScheduleRevisionEntity(
+            id = "rev-$day", medId = m.id, sourceRuleId = "rule-1", effectiveDate = "2026-12-$day",
+            createdAt = day.toLong(), slot = "morning", time = "08:00", enabled = enabled,
+            doseJson = """{"quantity":$dose,"unit":"片"}""", snapshotJson = "{}"
+        )
+        val revisions = listOf(revision(21, 1, true), revision(23, 2, true), revision(25, 2, false))
+        val buy = InventoryDomainService.calculateScheduledRestockPlan(
+            listOf(m), listOf(rule()), revisions, emptyList(), "2026-12-21", 30, shanghai
+        ).needToBuy.single()
+        assertEquals(6.0, buy.recommendedQuantity, 0.0)
+        val missing = InventoryDomainService.calculateScheduledRestockPlan(
+            listOf(m.copy(doseQuantity = null)), listOf(rule()), emptyList(), emptyList(), "2026-12-21", 30, shanghai
+        )
+        assertTrue(missing.needToBuy.isEmpty())
+        assertEquals(m.id, missing.uncalculated.single().medId)
     }
 
     @Test

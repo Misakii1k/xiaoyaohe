@@ -17,6 +17,7 @@ import com.medbox.app.nativeapp.data.repository.OccurrenceTarget
 import com.medbox.app.nativeapp.data.repository.PhotoStorageRepository
 import com.medbox.app.nativeapp.data.repository.PreDeductionOccurrenceItem
 import com.medbox.app.nativeapp.data.security.NativeSecretStore
+import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.junit.After
@@ -146,6 +147,42 @@ class MedboxRepositoriesInstrumentedTest {
         assertTrue(undo.revertedFromPreDeducted)
         assertFalse(undo.restoredStock)
         assertEquals(17.0, currentRemaining("med-sort"), 1e-6)
+    }
+
+    @Test
+    fun weeklyBatchRollsBackAllMedicinesAndKeepsEveryPrepaidDayAfterUndo() = runTest {
+        seedMed("a", 7.0, 1.0, "片")
+        seedMed("b", 1.0, 1.0, "片")
+        val start = "2026-12-21"
+        val now = MedicationScheduleEngine.localDateAtTime(start, "07:00")
+        val revisions = MedicationScheduleEngine.resolveEffectiveRevisions(
+            medRepo.listActiveMedications(), medRepo.listActiveRules(), medRepo.listScheduleRevisions(), start
+        )
+        val week = MedicationScheduleEngine.generateOccurrences(revisions, start, "2026-12-27")
+            .sortedBy { it.medId }
+        assertEquals(14, week.size)
+        val failure = runCatching {
+            intakeRepo.recordPreDeductionBatch(week, InventoryDeductionMode.Sort, now)
+        }.exceptionOrNull()
+        assertTrue(failure is IntakeError.InsufficientStock)
+        assertEquals(7.0, currentRemaining("a"), 0.0)
+        assertNull(medRepo.getMedication("a")!!.preDeductionJson)
+        assertEquals(0, db.inventoryOperationDao().countAll())
+
+        val actual = week.filter { it.medId == "a" || it.localDate == start }
+        repeat(2) { intakeRepo.recordPreDeductionBatch(actual, InventoryDeductionMode.Sort, now + it) }
+        assertEquals(2, db.inventoryOperationDao().countAll())
+        assertEquals(0.0, currentRemaining("a"), 0.0)
+        assertEquals(0.0, currentRemaining("b"), 0.0)
+        val last = actual.last { it.medId == "a" }
+        val target = OccurrenceTarget(
+            last.id, last.legacyLogId, last.medId, last.sourceRuleId,
+            last.scheduleRevisionId, last.slot, last.localDate, last.dueAt
+        )
+        assertTrue(intakeRepo.confirmIntake(target, last.dueAt).preDeducted)
+        assertFalse(intakeRepo.undoIntake(last.id, last.legacyLogId, last.dueAt + 1).restoredStock)
+        assertEquals(0.0, currentRemaining("a"), 0.0)
+        assertEquals(2, db.inventoryOperationDao().countAll())
     }
 
     @Test

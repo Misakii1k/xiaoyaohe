@@ -8,6 +8,8 @@ import com.medbox.app.nativeapp.data.entity.MedicationEntity
 import com.medbox.app.nativeapp.data.entity.MedicationInventoryData
 import com.medbox.app.nativeapp.data.entity.PreDeductionSnapshotData
 import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
+import com.medbox.app.nativeapp.domain.schedule.MedicationOccurrence
+import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.encodeToString
 import java.util.UUID
@@ -246,11 +248,48 @@ class IntakeAndInventoryRepository(
         }
     }
 
-    /**
-     * Records sorting-wizard pre-deduction with dual-mode guard, anti-double-deduction against
-     * already confirmed intakes, differential top-up when dose increases on the same day,
-     * and non-refunding physical advice when dose decreases (`logsRepo.ts:recordPreDeduction`).
-     */
+    /** Recompute inside one transaction. Stale cards must never be silently settled. */
+    suspend fun recordPreDeductionBatch(
+        occurrences: List<MedicationOccurrence>,
+        deductionMode: InventoryDeductionMode,
+        nowMillis: Long
+    ): List<PreDeductionResult> = db.withTransaction {
+        if (occurrences.isEmpty()) return@withTransaction emptyList()
+        val today = MedicationScheduleEngine.toLocalDate(nowMillis)
+        val start = occurrences.minOf { it.localDate }
+        val end = occurrences.maxOf { it.localDate }
+        require(MedicationScheduleEngine.isLocalDate(start) && start >= today &&
+            end <= MedicationScheduleEngine.addLocalDays(start, 6L)) { "分药日期已变化，请重新核对" }
+        val meds = medDao.listActive()
+        val revisions = MedicationScheduleEngine.resolveEffectiveRevisions(
+            meds, db.reminderRuleDao().listActive(), db.scheduleRevisionDao().listAll(), today
+        )
+        val planned = MedicationScheduleEngine.generateOccurrences(revisions, start, end)
+            .groupBy { Triple(it.medId, it.localDate, it.slot) }
+        val uncertain = revisions.filter { "cycle-start-missing" in it.reviewFlags }.map { it.id }.toSet()
+        val byId = meds.associateBy { it.id }
+        occurrences.groupBy { it.medId }.map { (id, rows) ->
+            val med = byId[id] ?: throw IntakeError.MedicationNotFound(id)
+            val inv = decodeInventory(med.inventoryJson) ?: error("请先核对${med.name}的库存")
+            val logs = logDao.listByMedId(id)
+            val requests = rows.groupBy { it.localDate }.mapValues { (_, group) ->
+                group.map { occ ->
+                    val matches = planned[Triple(id, occ.localDate, occ.slot)]
+                    require(matches?.singleOrNull() == occ && occ.scheduleRevisionId !in uncertain &&
+                        MedicationScheduleEngine.findLogForOccurrence(occ, logs) == null) {
+                        "${med.name}的计划重复、已变化或已打卡，请重新核对"
+                    }
+                    if (!InventoryUnitRules.areDoseUnitsCompatible(occ.doseUnit, inv.unit)) {
+                        throw IntakeError.DoseUnitIncompatible(med.name, occ.doseUnit.orEmpty(), inv.unit)
+                    }
+                    PreDeductionOccurrenceItem(occ.id, occ.legacyLogId, occ.doseQuantity ?: 0.0)
+                }
+            }
+            commitSorting(med, inv, requests, deductionMode, nowMillis, today, logs)
+        }
+    }
+
+    /** Single-day entry point retained for the original wizard. */
     suspend fun recordPreDeduction(
         medId: String,
         localDate: String,
@@ -258,101 +297,55 @@ class IntakeAndInventoryRepository(
         deductionMode: InventoryDeductionMode,
         nowMillis: Long
     ): PreDeductionResult {
-        if (deductionMode == InventoryDeductionMode.Intake) {
-            return PreDeductionResult(
-                deductedDelta = 0.0,
-                skippedAlreadyTakenCount = 0,
-                operation = null,
-                adviceMessage = null
-            )
-        }
-
+        if (deductionMode == InventoryDeductionMode.Intake) return PreDeductionResult(0.0, 0, null)
         return db.withTransaction {
-            val med = medDao.getById(medId) ?: throw IntakeError.MedicationNotFound(medId)
-            val inventory = decodeInventory(med.inventoryJson)
-            val prevSnapshot = decodePreDeduction(med.preDeductionJson)?.takeIf { it.date == localDate }
-            val prevDoses = prevSnapshot?.dosesByOccurrenceId ?: buildFallbackDoseMap(prevSnapshot)
-
-            var skippedTaken = 0
-            var totalDiff = 0.0
-            var decreaseDetected = false
-            val updatedDoses = prevDoses.toMutableMap()
-            val updatedOccIds = (prevSnapshot?.occurrenceIds ?: emptyList()).toMutableSet()
-
-            for (item in occurrences) {
-                val existingLog = logDao.findForOccurrence(item.occurrenceId, item.legacyLogId)
-                if (existingLog != null && existingLog.status == "taken" && !existingLog.preDeducted && (existingLog.inventoryDelta ?: 0.0) > 0.0) {
-                    skippedTaken += 1
-                    continue
-                }
-                val prevDose = prevDoses[item.occurrenceId] ?: 0.0
-                val currentDose = InventoryUnitRules.roundStock(item.doseQuantity.coerceAtLeast(0.0))
-                val diff = InventoryUnitRules.roundStock(currentDose - prevDose)
-                if (diff > 0.0) {
-                    totalDiff = InventoryUnitRules.roundStock(totalDiff + diff)
-                } else if (diff < 0.0) {
-                    decreaseDetected = true
-                }
-                updatedDoses[item.occurrenceId] = currentDose
-                updatedOccIds.add(item.occurrenceId)
+            val med = medDao.getById(medId)?.takeUnless { it.deleted } ?: throw IntakeError.MedicationNotFound(medId)
+            val inv = decodeInventory(med.inventoryJson) ?: error("请先核对${med.name}的库存")
+            if (!InventoryUnitRules.areDoseUnitsCompatible(med.doseUnit, inv.unit)) {
+                throw IntakeError.DoseUnitIncompatible(med.name, med.doseUnit.orEmpty(), inv.unit)
             }
-
-            var createdOp: InventoryOperationEntity? = null
-            var updatedInventory = inventory
-
-            if (totalDiff > 0.0 && inventory != null) {
-                if (!med.doseUnit.isNullOrBlank() && !InventoryUnitRules.areDoseUnitsCompatible(med.doseUnit, inventory.unit)) {
-                    throw IntakeError.DoseUnitIncompatible(med.name, med.doseUnit, inventory.unit)
-                }
-                val prevRem = InventoryUnitRules.roundStock(inventory.remaining)
-                if (prevRem + 1e-6 < totalDiff) {
-                    throw IntakeError.InsufficientStock(med.name, prevRem, totalDiff, inventory.unit)
-                }
-                val nextRem = InventoryUnitRules.roundStock((prevRem - totalDiff).coerceAtLeast(0.0))
-                val op = InventoryOperationEntity(
-                    id = "invop_${UUID.randomUUID()}",
-                    medId = med.id,
-                    action = "deduct",
-                    previousRemaining = prevRem,
-                    newRemaining = nextRem,
-                    delta = -totalDiff,
-                    unit = inventory.unit,
-                    source = "wizard",
-                    canUndo = false,
-                    intakeLogId = null,
-                    undoneLogId = null,
-                    note = if (prevSnapshot == null) "分药预扣库存" else "分药调大剂量补扣差额",
-                    timestamp = nowMillis
-                )
-                opDao.upsert(op)
-                createdOp = op
-                updatedInventory = inventory.copy(remaining = nextRem, updatedAt = nowMillis)
-            }
-
-            val nextSnapshot = PreDeductionSnapshotData(
-                date = localDate,
-                occurrenceIds = updatedOccIds.toList(),
-                dosesByOccurrenceId = updatedDoses,
-                totalDose = InventoryUnitRules.roundStock(updatedDoses.values.sum()),
-                deductedAt = nowMillis
-            )
-
-            medDao.upsert(
-                med.copy(
-                    inventoryJson = updatedInventory?.let { MedboxJson.encodeToString(it) },
-                    preDeductionJson = MedboxJson.encodeToString(nextSnapshot),
-                    lastPreDeductedAt = nowMillis,
-                    updatedAt = nowMillis
-                )
-            )
-
-            PreDeductionResult(
-                deductedDelta = if (createdOp != null) totalDiff else 0.0,
-                skippedAlreadyTakenCount = skippedTaken,
-                operation = createdOp,
-                adviceMessage = if (decreaseDetected) "今日剂量已调小，建议从药盒取出多余药片放回药瓶" else null
-            )
+            val pending = occurrences.filter { logDao.findForOccurrence(it.occurrenceId, it.legacyLogId) == null }
+            commitSorting(
+                med, inv, mapOf(localDate to pending), deductionMode, nowMillis,
+                MedicationScheduleEngine.toLocalDate(nowMillis), logDao.listByMedId(medId)
+            ).copy(skippedAlreadyTakenCount = occurrences.size - pending.size)
         }
+    }
+
+    private suspend fun commitSorting(
+        med: MedicationEntity,
+        inventory: MedicationInventoryData,
+        requests: Map<String, List<PreDeductionOccurrenceItem>>,
+        mode: InventoryDeductionMode,
+        now: Long,
+        today: String,
+        logs: List<IntakeLogEntity>
+    ): PreDeductionResult {
+        val change = SortingLedger.plan(med, inventory, requests, mode, now, today, logs)
+        val op = if (change.deduction > 0) {
+            val prev = InventoryUnitRules.roundStock(inventory.remaining)
+            InventoryOperationEntity(
+                id = "invop_${UUID.randomUUID()}", medId = med.id, action = "deduct",
+                previousRemaining = prev, newRemaining = InventoryUnitRules.roundStock(prev - change.deduction),
+                delta = -change.deduction, unit = inventory.unit, source = "wizard",
+                canUndo = false, intakeLogId = null, undoneLogId = null,
+                note = "分药预扣库存（${requests.size} 天）", timestamp = now
+            ).also { opDao.upsert(it) }
+        } else null
+        if (change.json != null) {
+            medDao.upsert(med.copy(
+                inventoryJson = if (op == null) med.inventoryJson else MedboxJson.encodeToString(
+                    inventory.copy(remaining = op.newRemaining, updatedAt = now)
+                ),
+                preDeductionJson = change.json,
+                lastPreDeductedAt = if (op == null) med.lastPreDeductedAt else now,
+                updatedAt = now
+            ))
+        }
+        return PreDeductionResult(
+            change.deduction, 0, op,
+            if (change.decreased) "剂量已调小，请核对药盒内余量，已扣库存未自动退回" else null
+        )
     }
 
     /**
@@ -559,13 +552,8 @@ class IntakeAndInventoryRepository(
             occurrenceId: String,
             localDate: String
         ): Boolean {
-            val snapshot = decodePreDeduction(med.preDeductionJson)
-            if (snapshot != null && snapshot.date == localDate) {
-                if (occurrenceId in snapshot.occurrenceIds || occurrenceId in snapshot.dosesByOccurrenceId) {
-                    return true
-                }
-            }
-            return false
+            val day = decodePreDeduction(med.preDeductionJson, localDate) ?: return false
+            return occurrenceId in day.occurrenceIds || occurrenceId in day.dosesByOccurrenceId
         }
 
         fun decodeInventory(json: String?): MedicationInventoryData? {
@@ -573,15 +561,20 @@ class IntakeAndInventoryRepository(
             return runCatching { MedboxJson.decodeFromString<MedicationInventoryData>(json) }.getOrNull()
         }
 
-        fun decodePreDeduction(json: String?): PreDeductionSnapshotData? {
-            if (json.isNullOrBlank()) return null
-            return runCatching { MedboxJson.decodeFromString<PreDeductionSnapshotData>(json) }.getOrNull()
+        fun decodePreDeduction(json: String?, localDate: String? = null): PreDeductionSnapshotData? {
+            val root = SortingLedger.read(json)
+            return if (localDate == null) root else SortingLedger.day(root, localDate)
         }
 
-        private fun buildFallbackDoseMap(snapshot: PreDeductionSnapshotData?): Map<String, Double> {
-            if (snapshot == null || snapshot.occurrenceIds.isEmpty()) return emptyMap()
-            val perOcc = InventoryUnitRules.roundStock(snapshot.totalDose / snapshot.occurrenceIds.size)
-            return snapshot.occurrenceIds.associateWith { perOcc }
+        fun preDeductedDose(med: MedicationEntity, occurrenceId: String, localDate: String): Double =
+            SortingLedger.paid(decodePreDeduction(med.preDeductionJson, localDate), occurrenceId)
+
+        fun sortedDose(med: MedicationEntity, occurrenceId: String, localDate: String): Double {
+            val day = decodePreDeduction(med.preDeductionJson, localDate)
+            return day?.pendingByOccurrenceId?.get(occurrenceId) ?: SortingLedger.paid(day, occurrenceId)
         }
+
+        fun reservedDose(med: MedicationEntity, fromDate: String, logs: List<IntakeLogEntity> = emptyList()): Double =
+            SortingLedger.reserved(SortingLedger.read(med.preDeductionJson), fromDate, logs)
     }
 }

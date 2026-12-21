@@ -48,6 +48,7 @@ class NativeAppContainer(
     val photoStorageRepository = PhotoStorageRepository(database, photoDir)
     val intakeUseCases = IntakeUseCases(intakeAndInventoryRepository, alarmScheduler)
     val sortDraftStore = SortDraftStore(File(appContext.filesDir, "sort_wizard_draft.json"))
+    internal val weeklyDraft = android.util.AtomicFile(File(appContext.noBackupFilesDir, "weekly_draft.json"))
     val ttsController: NativeTtsController by lazy { NativeTtsController(appContext) }
     val pillCounterOrchestrator = PillCounterOrchestrator()
     val securityAndStorageService = NativeSecurityAndStorageService(appContext, database, photoDir)

@@ -121,6 +121,15 @@ fun SortingScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val weekly = viewModel.weekly
+    val week by weekly.ui.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleResumeEffect(weekly) {
+        weekly.refresh()
+        onPauseOrDispose { weekly.stop() }
+    }
+    LaunchedEffect(state.deductionMode, state.wizardActive) {
+        if (!state.wizardActive) weekly.refresh()
+    }
     val pillState by viewModel.pillCounterState.collectAsStateWithLifecycle()
     var showModeSheet by remember { mutableStateOf(false) }
     var showScannerSheet by remember { mutableStateOf(false) }
@@ -144,6 +153,21 @@ fun SortingScreen(
         }
     }
 
+    val draft = week.draft
+    val plan = week.plan
+    if (week.active && draft != null && plan != null) {
+        androidx.activity.compose.BackHandler { weekly.exit() }
+        WeeklyWizard(
+            plan, draft.index, draft.ends, week.busy,
+            onEnd = { weekly.move(draft.index, draft.index, it) },
+            onMove = { weekly.move(draft.index, it) },
+            onExit = weekly::exit,
+            onSpeak = weekly::speak,
+            onConfirm = weekly::confirm,
+            modifier = modifier.padding(bottom = 86.dp)
+        )
+        return
+    }
     val (riseEnter, riseExit) = medboxRiseTransitions()
     AnimatedContent(
         targetState = state.wizardActive,
@@ -164,7 +188,7 @@ fun SortingScreen(
                 top = MedboxSpacing.Space3,
                 bottom = 96.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = modifier
                 .fillMaxSize()
                 .testTag("sorting_screen")
@@ -178,7 +202,7 @@ fun SortingScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "分药",
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier
                                 .testTag("sorting_heading")
                                 .semantics { heading() }
@@ -198,6 +222,9 @@ fun SortingScreen(
                 }
             }
 
+            if (state.hasAnyMedication) item(key = "weekly_start") {
+                WeeklyStart(week, weekly)
+            }
             if (state.hasAnyMedication) item(key = "sort_deduction_banner") {
                 Surface(
                     onClick = { showModeSheet = true },
@@ -285,7 +312,7 @@ fun SortingScreen(
                                     )
                                 } else {
                                     MedboxButton(
-                                        text = "开始分药",
+                                        text = "仅分今天 · 逐盒确认",
                                         onClick = { viewModel.startOrResumeWizard(resumeDraft = false) },
                                         leadingIcon = Icons.Rounded.PlayArrow,
                                         modifier = Modifier
@@ -357,7 +384,7 @@ fun SortingScreen(
                                 when {
                                     card.isExpired -> MedboxStatusBadge("已过期", MedboxStatusTone.Danger)
                                     card.isRestDay -> MedboxStatusBadge("今日休药", MedboxStatusTone.Muted)
-                                    card.alreadyPreDeductedToday -> MedboxStatusBadge("已预扣", MedboxStatusTone.Ok, icon = Icons.Rounded.Check)
+                                    card.alreadyPreDeductedToday -> MedboxStatusBadge("已分装", MedboxStatusTone.Ok, icon = Icons.Rounded.Check)
                                     card.completedInDraft -> MedboxStatusBadge("已核对", MedboxStatusTone.Info)
                                     else -> MedboxStatusBadge("待分装", MedboxStatusTone.Warn)
                                 }
@@ -516,7 +543,7 @@ private fun SortingWizardFlow(
                         val stockLine = when {
                             card.isExpired -> "已过期，请勿分装。"
                             card.isRestDay -> "今日休药，无需分装。"
-                            card.alreadyPreDeductedToday -> "今日已预扣"
+                            card.alreadyPreDeductedToday -> "今日已分装，请勿重复放药"
                             state.deductionMode == InventoryDeductionMode.Sort ->
                                 "确认后扣今日用量 · ${card.stockRemainingText ?: "未设库存"}"
                             else -> "服药后扣库存"
@@ -586,13 +613,13 @@ private fun SortingWizardFlow(
                                     slotKind = slotToKind(cell.slot)
                                 )
                                 if (cell.preDeducted) {
-                                    MedboxStatusBadge("已预扣", MedboxStatusTone.Ok)
+                                    MedboxStatusBadge("已分装", MedboxStatusTone.Ok)
                                 }
                             }
                             Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
                             Text(
                                 text = buildString {
-                                    append("放入 ${cell.doseLabel}")
+                                    append(if (cell.preDeducted) "已分装，请勿重复放药" else "放入 ${cell.doseLabel}")
                                     if (cell.mealSummary.isNotBlank()) append(" · ").append(cell.mealSummary)
                                 },
                                 style = MaterialTheme.typography.titleMedium

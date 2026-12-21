@@ -497,7 +497,13 @@ class AssistantToolRegistry(
     private suspend fun buildRestockPlanResult(targetDays: Int, today: String): AssistantToolExecutionResult {
         val meds = container.medicationRepository.listActiveMedications()
         val rules = container.medicationRepository.listActiveRules()
-        val plan = InventoryDomainService.calculateRestockPlan(meds, rules, today, targetDays = targetDays, includeShortfallForTargetDays = true)
+        val zone = zoneProvider()
+        val plan = InventoryDomainService.calculateScheduledRestockPlan(
+            meds, rules, container.medicationRepository.listScheduleRevisions(),
+            container.database.intakeLogDao().listByDueRange(
+                MedicationScheduleEngine.localDayBounds(today, zone).first, Long.MAX_VALUE
+            ), today, targetDays, zone
+        )
         val stockItems = plan.needToBuy.map { item ->
             val tone = when (item.status) {
                 StockHealthStatus.Expired, StockHealthStatus.Empty -> "danger"
@@ -506,16 +512,18 @@ class AssistantToolRegistry(
             StockCardItem(
                 medId = item.medId,
                 medName = item.medName,
-                remainingText = "建议补 ${formatNum(item.recommendedQuantity)}${item.unit}",
+                remainingText = "缺 ${formatNum(item.recommendedQuantity)}${item.unit}" +
+                    (item.recommendedPackages?.let { " · 建议买 $it${item.packageUnit}" } ?: ""),
                 statusLabel = "现余 ${formatNum(item.remaining)}${item.unit}",
                 tone = tone,
                 expiryLocalDate = item.expiryLocalDate
             )
         }
-        val summary = if (plan.needToBuy.isEmpty()) {
-            "按未来 $targetDays 天测算，当前药品库存均充足。"
-        } else {
-            "未来 $targetDays 天共有 ${plan.needToBuy.size} 款药品需要补购。"
+        val summary = when {
+            meds.isEmpty() -> "还没有药品记录。"
+            plan.needToBuy.isEmpty() && plan.uncalculated.isEmpty() -> "按未来 $targetDays 天的安排，暂时无需补购。"
+            else -> "未来 $targetDays 天有 ${plan.needToBuy.size} 种药需要补购。" +
+                if (plan.uncalculated.isEmpty()) "" else "另有 ${plan.uncalculated.size} 种药需核对，未计入。"
         }
         return AssistantToolExecutionResult(
             ok = true,

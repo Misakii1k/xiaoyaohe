@@ -92,7 +92,12 @@ data class PreDeductionSnapshotData(
     val occurrenceIds: List<String> = emptyList(),
     val dosesByOccurrenceId: Map<String, Double> = emptyMap(),
     val totalDose: Double = 0.0,
-    val deductedAt: Long = 0L
+    val deductedAt: Long = 0L,
+    val doseUnit: String? = null,
+    // Keep one ordinary daily snapshot at the root for older clients.
+    val otherDays: Map<String, PreDeductionSnapshotData> = emptyMap(),
+    // Sorted using "deduct on intake". Never expose these IDs as prepaid.
+    val pendingByOccurrenceId: Map<String, Double> = emptyMap()
 )
 
 @Serializable

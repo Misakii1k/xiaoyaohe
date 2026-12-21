@@ -1,13 +1,17 @@
 package com.medbox.app.nativeapp.domain.inventory
 
+import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
 import com.medbox.app.nativeapp.data.entity.MedicationEntity
 import com.medbox.app.nativeapp.data.entity.MedicationInventoryData
 import com.medbox.app.nativeapp.data.entity.ReminderRuleEntity
+import com.medbox.app.nativeapp.data.entity.ScheduleRevisionEntity
 import com.medbox.app.nativeapp.data.repository.IntakeAndInventoryRepository
 import com.medbox.app.nativeapp.data.repository.InventoryUnitRules
 import com.medbox.app.nativeapp.data.repository.MedboxJson
+import com.medbox.app.nativeapp.data.repository.SortingLedger
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
 import java.math.RoundingMode
+import java.time.ZoneId
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -145,6 +149,128 @@ object InventoryDomainService {
         return InventoryUnitRules.roundStock(dailyTotal) to estimated
     }
 
+    private fun packageCount(quantity: Double, inventory: MedicationInventoryData): Int? =
+        inventory.packageQuantity?.takeIf { it.isFinite() && it > 0.0 }?.let {
+            quantity.toBigDecimal().divide(it.toBigDecimal(), 0, RoundingMode.CEILING)
+                .min(Int.MAX_VALUE.toBigDecimal()).toInt()
+        }
+
+    /** A dated plan for the inventory screen. Never infer a dose from a free-text instruction. */
+    fun calculateScheduledRestockPlan(
+        meds: List<MedicationEntity>,
+        rules: List<ReminderRuleEntity>,
+        storedRevisions: List<ScheduleRevisionEntity>,
+        logs: List<IntakeLogEntity>,
+        today: String,
+        targetDays: Int = 30,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): RestockPlan {
+        require(targetDays in 1..180)
+        val revisions = MedicationScheduleEngine.resolveEffectiveRevisions(meds, rules, storedRevisions, today, zoneId)
+        val last = MedicationScheduleEngine.addLocalDays(today, targetDays - 1L)
+        val scheduled = MedicationScheduleEngine.generateOccurrences(revisions, today, last, zoneId)
+            .groupBy { it.medId }
+        val uncertain = revisions.filter { "cycle-start-missing" in it.reviewFlags }.mapTo(hashSetOf()) { it.id }
+        val logsByMed = logs.groupBy { it.medId }
+        val purchases = mutableListOf<RestockBuyItem>()
+        val sufficient = mutableListOf<String>()
+        val unknown = mutableListOf<RestockUncalculatedItem>()
+        for (med in meds.filterNot { it.deleted }) {
+            fun review(reason: String) {
+                unknown.add(RestockUncalculatedItem(med.id, med.name, reason))
+            }
+            val inventory = IntakeAndInventoryRepository.decodeInventory(med.inventoryJson)
+            if (inventory == null || !inventory.remaining.isFinite() || inventory.remaining < 0) {
+                review("请核对库存")
+                continue
+            }
+            val medLogs = logsByMed[med.id].orEmpty()
+            val due = scheduled[med.id].orEmpty().filter { MedicationScheduleEngine.findLogForOccurrence(it, medLogs) == null }
+            if (due.isEmpty()) {
+                if (scheduled[med.id] != null || revisions.any { it.medId == med.id }) sufficient.add(med.id)
+                else review("未设置用药计划")
+                continue
+            }
+            if (due.any { it.scheduleRevisionId in uncertain }) {
+                review("请核对周期起始日")
+                continue
+            }
+            val ledger = SortingLedger.read(med.preDeductionJson)
+            val reserved = SortingLedger.reserved(ledger, today, medLogs)
+            if ((!med.preDeductionJson.isNullOrBlank() && ledger == null) || reserved > inventory.remaining) {
+                review("请核对已分数量")
+                continue
+            }
+            // Pending doses are included in remaining. Reserve them once, then apply each
+            // sorted dose to its own occurrence only, even after switching deduction modes.
+            var loose = InventoryUnitRules.roundStock(inventory.remaining - reserved)
+            val expiry = inventory.expiryLocalDate ?: med.expiryLocalDate
+            var needed = 0.0
+            var shortage = 0.0
+            var firstMissing: String? = null
+            var problem: String? = null
+            for (occ in due) {
+                val amount = occ.doseQuantity
+                if (med.doseReviewRequired || amount == null || !amount.isFinite() || amount <= 0.0 ||
+                    amount != InventoryUnitRules.roundStock(amount) ||
+                    !InventoryUnitRules.areDoseUnitsCompatible(occ.doseUnit, inventory.unit)
+                ) {
+                    problem = "请核对剂量和单位"
+                    break
+                }
+                val day = SortingLedger.day(ledger, occ.localDate)
+                val paid = SortingLedger.paid(day, occ.id)
+                val pending = day?.pendingByOccurrenceId?.get(occ.id) ?: 0.0
+                if (paid < 0 || pending < 0 || paid + pending > amount || (paid > 0 && pending > 0) ||
+                    (day?.doseUnit != null && !InventoryUnitRules.areDoseUnitsCompatible(day.doseUnit, inventory.unit))
+                ) {
+                    problem = "请核对已分数量"
+                    break
+                }
+                needed += amount
+                val missing = if (InventoryUnitRules.isExpiredOn(expiry, occ.localDate)) {
+                    amount
+                } else {
+                    val unfilled = InventoryUnitRules.roundStock(amount - paid - pending)
+                    val fromStock = min(loose, unfilled)
+                    loose = InventoryUnitRules.roundStock(loose - fromStock)
+                    InventoryUnitRules.roundStock(unfilled - fromStock)
+                }
+                if (missing > 0 && firstMissing == null) firstMissing = occ.localDate
+                shortage += missing
+            }
+            if (problem != null) {
+                review(problem)
+                continue
+            }
+            if (firstMissing == null) {
+                sufficient.add(med.id)
+                continue
+            }
+            val daysLeft = MedicationScheduleEngine.calendarDaysBetween(today, firstMissing).toInt()
+            val deficit = InventoryUnitRules.roundStock(shortage)
+            val status = when {
+                InventoryUnitRules.isExpiredOn(expiry, today) -> StockHealthStatus.Expired
+                inventory.remaining == 0.0 && daysLeft == 0 -> StockHealthStatus.Empty
+                inventory.remaining <= getLowStockThreshold(inventory) -> StockHealthStatus.Low
+                daysLeft < 7 -> StockHealthStatus.DaysLow
+                else -> StockHealthStatus.Shortfall
+            }
+            purchases.add(RestockBuyItem(
+                medId = med.id, medName = med.name, status = status,
+                remaining = inventory.remaining, unit = inventory.unit,
+                dailyConsumption = InventoryUnitRules.roundStock(needed / targetDays),
+                daysLeft = daysLeft, recommendedQuantity = deficit,
+                recommendedPackages = packageCount(deficit, inventory),
+                packageUnit = inventory.packageUnit?.takeIf { it.isNotBlank() } ?: "盒",
+                doseEstimated = false, expiryLocalDate = expiry
+            ))
+        }
+        return RestockPlan(today, targetDays, purchases.sortedWith(
+            compareBy<RestockBuyItem> { it.daysLeft }.thenBy { it.status.urgencyOrder }.thenBy { it.medName }
+        ), sufficient, unknown)
+    }
+
     fun calculateRestockPlan(
         meds: List<MedicationEntity>,
         rules: List<ReminderRuleEntity>,
@@ -208,11 +334,7 @@ object InventoryDomainService {
                 continue
             }
 
-            val pkgQty = inventory.packageQuantity?.takeIf { it.isFinite() && it > 0.0 }
-            val recommendedPackages = pkgQty?.let {
-                recommendedQty.toBigDecimal().divide(it.toBigDecimal(), 0, RoundingMode.CEILING)
-                    .min(Int.MAX_VALUE.toBigDecimal()).toInt()
-            }
+            val recommendedPackages = packageCount(recommendedQty, inventory)
 
             needToBuy.add(
                 RestockBuyItem(
