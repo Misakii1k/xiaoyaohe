@@ -6,6 +6,11 @@ Updated: 2026-12-21
 Status: 已发布纯原生 Android 正式版 v1.5.7 (versionCode 119)。
 Latest implementation commit: 57380b7
 
+## 2026-12-21 第八轮库存与月度购药访谈
+
+- 继 9aed487 后更新 `docs/audits/2026-12-21-native-experience.md` 和本交接。用户确定每月集中采购，按余量逐药补差。预警同时考虑自设天数和下一次分药需求。下轮讨论设置首屏。
+- 静态核对 InventoryDomainService、InventoryViewModel 和 SettingsScreen。现有购药算法以平均日耗估算，建议盒数至少一盒。记录按实际计划和两种扣库存方式核算的待验收示例，暂按 30 天理解约一个月。仅改文档，未改应用或发版，保留已有两项设计图删除。
+
 ## 2026-12-21 第六、七轮药品页访谈
 
 - 继 5b074cb 后更新 `docs/audits/2026-12-21-native-experience.md` 与本交接。用户认可分药原型，药品页确定双列和列表切换、点击看详情、长按快捷操作。具体信息与验收步骤见记录。
