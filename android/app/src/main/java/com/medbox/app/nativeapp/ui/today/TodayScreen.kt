@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -95,7 +94,7 @@ import com.medbox.app.nativeapp.ui.components.MedboxButtonVariant
 import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
-import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
+import com.medbox.app.nativeapp.ui.components.MedboxAssistantButton
 import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
@@ -234,7 +233,8 @@ private fun TodayContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(formatFullDate(state.selectedDate), style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
                         Icon(if (calendar) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             if (calendar) "收起周历" else "展开周历")
                     }
@@ -245,8 +245,7 @@ private fun TodayContent(
                         }, tint = if (filters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     MedboxIconButton(Icons.Rounded.History, "用药记录", onOpenCalendar, Modifier.testTag("today_history"))
-                    MedboxIconButton(Icons.Rounded.AutoAwesome, "AI 助手", onOpenAssistant,
-                        Modifier.testTag("topbar_ai_pill"), tint = MaterialTheme.colorScheme.primary)
+                    MedboxAssistantButton(onOpenAssistant, Modifier.testTag("topbar_ai_pill"))
                 }
                 AnimatedVisibility(calendar) {
                     Column {

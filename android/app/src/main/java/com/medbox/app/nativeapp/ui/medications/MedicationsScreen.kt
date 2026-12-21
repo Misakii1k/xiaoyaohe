@@ -52,7 +52,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -102,7 +101,7 @@ import com.medbox.app.nativeapp.ui.components.MedboxSlotKind
 import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
-import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
+import com.medbox.app.nativeapp.ui.components.MedboxAssistantButton
 import com.medbox.app.nativeapp.ui.navigation.medboxShared
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
@@ -176,7 +175,6 @@ fun MedicationsScreen(
     ) {
         val typeScale = LocalDensity.current.fontScale * if (MedboxThemeTokens.careMode) 1.24f else 1f
         val compact = maxWidth < 320.dp * typeScale
-        val compactActions = maxWidth < 420.dp * typeScale
         val columns = when {
             compact -> 1
             maxWidth >= 720.dp * typeScale -> 3
@@ -242,22 +240,7 @@ fun MedicationsScreen(
                             modifier = Modifier.testTag("meds_batch_toggle_btn")
                         )
                     }
-                    if (compactActions) {
-                        MedboxIconButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            onClick = onOpenAssistant,
-                            contentDescriptionText = "打开 AI 助手",
-                            modifier = Modifier.testTag("meds_topbar_ai_pill")
-                        )
-                    } else {
-                        MedboxTopbarPill(
-                            label = "AI 助手",
-                            icon = Icons.Rounded.AutoAwesome,
-                            onClick = onOpenAssistant,
-                            contentDescriptionText = "打开 AI 助手",
-                            modifier = Modifier.testTag("meds_topbar_ai_pill")
-                        )
-                    }
+                    MedboxAssistantButton(onOpenAssistant, Modifier.testTag("meds_topbar_ai_pill"))
                 }
             }
             // Keep one grid and stable medicine keys so placement animations retain the scroll anchor.

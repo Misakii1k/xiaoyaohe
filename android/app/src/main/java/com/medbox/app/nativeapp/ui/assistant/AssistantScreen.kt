@@ -9,6 +9,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -21,8 +23,6 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
-import com.medbox.app.R
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -36,23 +36,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -121,14 +114,8 @@ fun AssistantScreen(
 
     var inputText by remember { mutableStateOf("") }
     var showSessionsSheet by remember { mutableStateOf(false) }
-    val phase = when {
-        state.streaming && state.streamingContent.isNotBlank() -> AssistantPhase.Responding
-        state.streaming -> AssistantPhase.Thinking
-        inputText.isNotBlank() || state.attachedImageDataUrls.isNotEmpty() -> AssistantPhase.Typing
-        state.completedReplyId != null && state.completedReplyId == state.messages.lastOrNull()?.id -> AssistantPhase.Done
-        else -> AssistantPhase.Idle
-    }
-    val light = rememberAssistantEnergy(state.streaming)
+    val welcome = state.messages.isEmpty() && !state.streaming && state.pendingConfirmation == null
+    val light = rememberAssistantEnergy(state.streaming, welcome)
     val scheme = MaterialTheme.colorScheme
     val accent = ToneColors(scheme.onPrimaryContainer, scheme.primaryContainer, scheme.primary)
     val tones = MedboxThemeTokens.extendedColors.copy(
@@ -206,78 +193,25 @@ fun AssistantScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(scheme.background)
+            .assistantSky(light, scheme.background)
             .testTag("assistant_screen")
     ) {
-        // Solid Topbar
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxWidth().assistantHeaderLight(light)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = MedboxSpacing.Space2, vertical = MedboxSpacing.Space2)
-            ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    MedboxIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescriptionText = "返回",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("assistant_back_btn")
-                    )
-                    AssistantMark(phase)
-                    Column(Modifier.padding(start = MedboxSpacing.Space2)) {
-                        Text(
-                            text = "AI 助手", maxLines = 1,
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        if (state.hasConfiguredModel && state.configuredModelName.isNotBlank()) {
-                            Text(
-                                text = state.configuredModelName, maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Row {
-                    MedboxIconButton(
-                        icon = Icons.Rounded.Add,
-                        contentDescriptionText = "新建对话",
-                        onClick = viewModel::startNewSession,
-                        modifier = Modifier.testTag("assistant_new_session_btn")
-                    )
-                    MedboxIconButton(
-                        icon = Icons.Rounded.History,
-                        contentDescriptionText = "历史会话",
-                        onClick = { showSessionsSheet = true },
-                        modifier = Modifier.testTag("assistant_sessions_btn")
-                    )
-                    MedboxIconButton(
-                        icon = Icons.Rounded.Settings,
-                        contentDescriptionText = "AI 模型设置",
-                        onClick = onOpenAiSettings,
-                        modifier = Modifier.testTag("assistant_settings_btn")
-                    )
-                }
-            }
+        ConversationHeader(state, onBack, onOpenAiSettings, { showSessionsSheet = true }) {
+            inputText = ""
+            viewModel.startNewSession()
         }
 
         // Messages list or dynamic local welcome
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = if (welcome) Arrangement.Center else Arrangement.spacedBy(24.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            if (state.messages.isEmpty() && !state.streaming) {
+            if (welcome) {
                 item(key = "assistant_welcome") {
                     AssistantWelcomeCard(
                         hasConfiguredModel = state.hasConfiguredModel,
@@ -318,10 +252,8 @@ fun AssistantScreen(
                                 }
                             }
                         }
-                        Text(
-                            text = state.streamingContent.ifBlank { "正在查询…" },
-                            style = MaterialTheme.typography.bodyLarge
-                        )
+                        if (state.streamingContent.isBlank()) AssistantMark(AssistantPhase.Thinking)
+                        else Text(state.streamingContent, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -410,95 +342,11 @@ fun AssistantScreen(
             }
         }
 
-        // Solid bottom composer (IME inset is already applied by MedboxScaffold's innerPadding)
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MedboxShapes.extraLarge,
-            shadowElevation = MedboxElevation.Card,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth().assistantOutline(light)
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = MedboxSpacing.Space3, vertical = MedboxSpacing.Space2)
-            ) {
-                if (state.attachedImageDataUrls.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
-                    ) {
-                        state.attachedImageDataUrls.forEachIndexed { idx, _ ->
-                            Surface(
-                                onClick = { viewModel.removeImageAttachment(idx) },
-                                shape = MedboxPillShape,
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = "图片 ${idx + 1} ×",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    MedboxIconButton(
-                        icon = Icons.Rounded.PhotoCamera,
-                        contentDescriptionText = "拍照添加图片",
-                        onClick = cameraCaptureLauncher,
-                        enabled = state.attachedImageDataUrls.size < AssistantViewModel.MAX_ATTACHMENTS
-                    )
-                    MedboxIconButton(
-                        icon = Icons.Rounded.PhotoLibrary,
-                        contentDescriptionText = "从相册选择图片（最多9张）",
-                        onClick = { imagePicker.launch("image/*") },
-                        enabled = state.attachedImageDataUrls.size < AssistantViewModel.MAX_ATTACHMENTS
-                    )
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = { Text("问问盒宝") },
-                        maxLines = 4,
-                        shape = MedboxShapes.medium,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("assistant_input")
-                    )
-                    if (state.streaming) {
-                        MedboxIconButton(
-                            icon = Icons.Rounded.Stop,
-                            contentDescriptionText = "停止生成",
-                            onClick = viewModel::cancelStreaming,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    } else {
-                        MedboxIconButton(
-                            icon = Icons.AutoMirrored.Rounded.Send,
-                            contentDescriptionText = "发送消息",
-                            onClick = {
-                                val text = inputText
-                                inputText = ""
-                                viewModel.sendUserMessage(text)
-                            },
-                            enabled = inputText.isNotBlank() || state.attachedImageDataUrls.isNotEmpty(),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("assistant_send_btn")
-                        )
-                    }
-                }
-            }
+        ConversationComposer(state, light, inputText, { inputText = it },
+            cameraCaptureLauncher, { imagePicker.launch("image/*") }, viewModel::removeImageAttachment,
+            viewModel::cancelStreaming) {
+            viewModel.sendUserMessage(inputText)
+            inputText = ""
         }
     }
     }
@@ -508,7 +356,7 @@ fun AssistantScreen(
             if (state.sessions.isEmpty()) {
                 Text("暂无对话", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)) {
                     state.sessions.forEach { sess ->
                         Surface(
                             onClick = {
@@ -567,22 +415,13 @@ private fun AssistantWelcomeCard(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier.fillMaxWidth().testTag("assistant_welcome_card")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 26.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("你好，我是盒宝", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    if (activeMedCount > 0) "药箱里有 $activeMedCount 种药" else "想先了解什么？",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.mascot_empty),
-                contentDescription = null, modifier = Modifier.size(94.dp)
-            )
+        Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+            Text("你好，我是盒宝", style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Medium)
+            Text(if (activeMedCount > 0) "药箱里有 $activeMedCount 种药" else "想先了解什么？",
+                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         QuickQuery("今日用药", Icons.Rounded.Medication, onQuickToday, "assistant_quick_today_btn")
         QuickQuery("库存与补货", Icons.Rounded.Inventory2, onQuickStock, "assistant_quick_stock_btn")
@@ -643,9 +482,9 @@ private fun AssistantMessageBubble(
             card != null && (card.type == "schedule" || card.type == "adherence" || card.subtitle == message.content)
         if (!repeatedSummary) {
             Surface(
-                shape = if (isUser) RoundedCornerShape(22.dp, 22.dp, 5.dp, 22.dp) else MedboxShapes.large,
-                color = if (isUser) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                contentColor = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                shape = if (isUser) RoundedCornerShape(26.dp) else MedboxShapes.large,
+                color = if (isUser) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = if (isUser) Modifier.padding(start = 32.dp) else Modifier.fillMaxWidth()
             ) {
                 Column(

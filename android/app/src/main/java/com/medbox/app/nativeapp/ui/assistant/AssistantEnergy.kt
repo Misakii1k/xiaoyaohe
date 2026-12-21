@@ -25,18 +25,19 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.medbox.app.nativeapp.ui.theme.MedboxShapeRadii
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
 import com.medbox.app.nativeapp.ui.theme.medboxEffects
 
 internal class AssistantEnergy(
     val phase: State<Float>,
     val intensity: State<Float>,
+    val wash: State<Float>,
+    val cycle: State<Float>,
+    val welcome: State<Float>,
     val primary: Color,
     val highlight: Color
 )
@@ -44,7 +45,7 @@ internal class AssistantEnergy(
 // One orbit on entry, then only while actively working in the foreground.
 // Both drawings read animation state during drawing, not while composing messages.
 @Composable
-internal fun rememberAssistantEnergy(streaming: Boolean): AssistantEnergy {
+internal fun rememberAssistantEnergy(streaming: Boolean, welcome: Boolean): AssistantEnergy {
     val reduced = MedboxThemeTokens.reducedMotion
     val gentle = MedboxThemeTokens.gentleMotion
     var resumed by remember { mutableStateOf(false) }
@@ -67,16 +68,28 @@ internal fun rememberAssistantEnergy(streaming: Boolean): AssistantEnergy {
             withFrameNanos { }
         } while (true)
     }
+    val cycle = remember { Animatable(0f) }
+    LaunchedEffect(resumed, streaming, reduced, gentle) {
+        if (!resumed || !streaming || reduced) return@LaunchedEffect
+        while (true) {
+            cycle.snapTo(0f)
+            cycle.animateTo(1f, tween(if (gentle) 14500 else 8200, easing = LinearEasing))
+            withFrameNanos { }
+        }
+    }
+    val wash = animateFloatAsState(if (streaming) 1f else 0f,
+        if (reduced) androidx.compose.animation.core.snap() else tween(if (streaming) 500 else 900), label = "replyWash")
+    val welcomeLevel = animateFloatAsState(if (welcome) 1f else 0f, medboxEffects(), label = "welcomeWash")
     val colors = MaterialTheme.colorScheme
     return remember(phase, intensity, colors) {
-        AssistantEnergy(phase.asState(), intensity, colors.primary, lerp(colors.primary, colors.surface, .53f))
+        AssistantEnergy(phase.asState(), intensity, wash, cycle.asState(), welcomeLevel, colors.primary, lerp(colors.primary, colors.tertiary, .78f))
     }
 }
 
 internal fun Modifier.assistantOutline(light: AssistantEnergy) = drawWithCache {
     val width = 2.dp.toPx()
     val inset = width / 2
-    val radius = (MedboxShapeRadii.ExtraLarge.toPx() - inset).coerceAtLeast(0f)
+    val radius = (minOf(38.dp.toPx(), size.minDimension / 2) - inset).coerceAtLeast(0f)
     val path = Path().apply {
         addRoundRect(RoundRect(inset, inset, size.width - inset, size.height - inset, CornerRadius(radius)))
     }
@@ -106,20 +119,34 @@ internal fun Modifier.assistantOutline(light: AssistantEnergy) = drawWithCache {
     }
 }
 
-internal fun Modifier.assistantHeaderLight(light: AssistantEnergy) = drawWithCache {
-    val height = 2.dp.toPx()
-    val edge = light.primary.copy(alpha = .08f)
-    val colors = listOf(edge, light.highlight, light.primary, light.highlight, edge)
-    val brush = Brush.horizontalGradient(colors + colors.drop(1), endX = size.width * 2)
-    onDrawWithContent {
-        drawContent()
-        val alpha = light.intensity.value
-        if (alpha > 0f) {
-            clipRect {
-                translate((light.phase.value - 1f) * size.width, size.height - height) {
-                    drawRect(brush, Offset.Zero, Size(size.width * 2, height), alpha)
-                }
-            }
+// Cache the gradients and cross-fade only the two visible stops. No blur or bitmap layer.
+internal fun Modifier.assistantSky(light: AssistantEnergy, surface: Color) = drawWithCache {
+    val dark = surface.luminance() < .35f
+    val reach = minOf(size.height * .73f, size.width * 1.48f)
+    val palette = listOf(0xFF679CFF, 0xFF5BC7DE, 0xFF84DE91, 0xFFF2DE6C, 0xFFEF8AC8, 0xFFAD91FA)
+    fun pool(tint: Color, x: Float, y: Float, radius: Float) = Brush.radialGradient(
+        listOf(tint, tint.copy(alpha = .53f), tint.copy(alpha = 0f)),
+        center = Offset(size.width * x, y), radius = radius.coerceAtLeast(1f)
+    )
+    val sky = palette.mapIndexed { index, value ->
+        pool(lerp(Color(value), light.primary, .22f), if (index % 2 == 0) .28f else .72f, 0f, reach)
+    }
+    val base = pool(light.primary, .18f, size.height, reach)
+    val side = pool(light.highlight, .92f, size.height, reach * .88f)
+    onDrawBehind {
+        val welcome = light.welcome.value
+        if (welcome > 0f) {
+            drawRect(base, alpha = welcome * .16f)
+            drawRect(side, alpha = welcome * .19f)
+        }
+        val wash = light.wash.value
+        if (wash > 0f) {
+            val at = light.cycle.value * sky.size
+            val i = at.toInt() % sky.size
+            val mix = at - at.toInt()
+            val strength = wash * if (dark) .31f else .59f
+            drawRect(sky[i], alpha = strength * (1f - mix))
+            drawRect(sky[(i + 1) % sky.size], alpha = strength * mix)
         }
     }
 }

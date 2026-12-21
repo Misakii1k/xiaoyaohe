@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -97,7 +96,7 @@ import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxStepProgressBar
 import com.medbox.app.nativeapp.ui.components.MedboxConfirmDialog
-import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
+import com.medbox.app.nativeapp.ui.components.MedboxAssistantButton
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
@@ -208,12 +207,7 @@ fun SortingScreen(
                         )
 
                     }
-                    MedboxTopbarPill(
-                        label = "AI 助手",
-                        icon = Icons.Rounded.AutoAwesome,
-                        onClick = onOpenAssistant,
-                        contentDescriptionText = "打开 AI 助手"
-                    )
+                    MedboxAssistantButton(onOpenAssistant, Modifier.testTag("sorting_topbar_ai_pill"))
                 }
             }
 

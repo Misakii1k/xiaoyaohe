@@ -7,10 +7,20 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick as accessibilityClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
-import com.medbox.app.nativeapp.ui.theme.MedboxAccents
 import com.medbox.app.nativeapp.ui.theme.medboxSpatial
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +32,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,22 +42,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
-import com.medbox.app.nativeapp.ui.theme.MedboxPillShape
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.MedboxThemeTokens
 
@@ -201,62 +209,62 @@ fun MedboxButton(
     }
 }
 
+internal val LocalAssistantIntroduced = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }
+
 @Composable
-fun MedboxTopbarPill(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    contentDescriptionText: String = label
-) {
-    val minHeight = MedboxThemeTokens.minTouchTarget
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = if (MedboxThemeTokens.reducedMotion) snap() else spring(dampingRatio = 0.55f, stiffness = 600f),
-        label = "topbarPillScale"
+fun MedboxAssistantButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val introduced = LocalAssistantIntroduced.current
+    val reduced = MedboxThemeTokens.reducedMotion
+    val gentle = MedboxThemeTokens.gentleMotion
+    var expanded by remember { mutableStateOf(false) }
+    var emphasized by remember { mutableStateOf(false) }
+    LaunchedEffect(introduced, reduced) {
+        if (introduced == null || introduced.value) return@LaunchedEffect
+        introduced.value = true
+        try {
+            kotlinx.coroutines.delay(280)
+            emphasized = true
+            kotlinx.coroutines.delay(140)
+            expanded = true
+            kotlinx.coroutines.delay(1850)
+        } finally {
+            expanded = false
+            emphasized = false
+        }
+    }
+    val reveal by animateFloatAsState(
+        if (expanded) 1f else 0f,
+        if (reduced || gentle) medboxSpatial() else spring(dampingRatio = .63f, stiffness = 245f),
+        label = "assistantPillWidth"
     )
-    val energyBorder = remember { Brush.horizontalGradient(MedboxAccents.intelligence) }
+    val scale by animateFloatAsState(if (emphasized && !reduced) 1.32f else 1f,
+        medboxSpatial(), label = "assistantStar")
+    val colors = MaterialTheme.colorScheme
+    val tap = maxOf(48.dp, MedboxThemeTokens.minTouchTarget)
+    val textStyle = MaterialTheme.typography.labelLarge
+    val length = with(LocalDensity.current) { textStyle.fontSize.toDp() * 3.9f + 12.dp }
+    val progress = reveal.coerceIn(0f, 1f)
     Surface(
         onClick = onClick,
-        shape = MedboxPillShape,
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.primary,
-        border = BorderStroke(1.5.dp, energyBorder),
-        shadowElevation = 2.dp,
-        interactionSource = interactions,
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .defaultMinSize(minWidth = minHeight, minHeight = minHeight)
-            .semantics {
-                role = Role.Button
-                contentDescription = contentDescriptionText
-            }
+        color = colors.primaryContainer.copy(alpha = progress),
+        shape = androidx.compose.foundation.shape.CircleShape,
+        modifier = modifier.clearAndSetSemantics {
+            role = Role.Button
+            contentDescription = "AI 助手"
+            accessibilityClick { onClick(); true }
+        }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.defaultMinSize(minHeight = minHeight)
-        ) {
-            Spacer(modifier = Modifier.width(MedboxSpacing.Space3))
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MedboxAccents.jade,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(MedboxSpacing.Space1))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(tap), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = colors.primary,
+                    modifier = Modifier.size(if (MedboxThemeTokens.careMode) 24.dp else 20.dp)
+                        .graphicsLayer { scaleX = scale; scaleY = scale })
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-            )
-            Spacer(modifier = Modifier.width(MedboxSpacing.Space3))
+            Box(Modifier.width(length * reveal.coerceAtLeast(0f)).clipToBounds()) {
+                Text("AI 助手", color = colors.onPrimaryContainer, style = textStyle, maxLines = 1,
+                    modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                        .graphicsLayer { alpha = progress })
+            }
         }
     }
 }

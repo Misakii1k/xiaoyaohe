@@ -358,6 +358,8 @@ private fun MedboxNavHost(
         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
         .background(MaterialTheme.colorScheme.background)
 
+    val assistantIntroduced = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    CompositionLocalProvider(com.medbox.app.nativeapp.ui.components.LocalAssistantIntroduced provides assistantIntroduced) {
     SharedTransitionLayout(modifier = modifier) {
         val sharedScope = this
         NavHost(
@@ -688,6 +690,7 @@ private fun MedboxNavHost(
                     )
                 }
             }
+    }
     }
 }
 

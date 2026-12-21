@@ -35,7 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
@@ -95,7 +94,7 @@ import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxStepper
-import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
+import com.medbox.app.nativeapp.ui.components.MedboxAssistantButton
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
@@ -176,12 +175,7 @@ fun InventoryScreen(
                     MedboxIconButton(Icons.Rounded.MoreHoriz, "更多操作", { operations = true },
                         modifier = Modifier.testTag("inventory_more"))
                 }
-                MedboxTopbarPill(
-                    label = "AI 助手",
-                    icon = Icons.Rounded.AutoAwesome,
-                    onClick = onOpenAssistant,
-                    contentDescriptionText = "打开 AI 助手"
-                )
+                MedboxAssistantButton(onOpenAssistant, Modifier.testTag("inventory_topbar_ai_pill"))
             }
         }
 
