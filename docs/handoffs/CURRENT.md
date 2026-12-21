@@ -2,8 +2,13 @@
 
 Updated: 2026-12-21
 Integration branch: main / workspace/gpt
-Product version: 1.5.7 (versionCode 119)
-Latest integration tag: v1.5.7
+Product version: 1.6.0 (versionCode 120)
+Latest integration tag: v1.6.0
+
+## Release v1.6.0 (versionCode 120, workspace/gpt)
+
+- 原生 Android 完整包升级，合入七日分药、购药单、助手模型管理与按需查询、局域网及云端同步修复。网页包单独构建，旧版需升级原生底座。
+- 版本说明见 docs/releases/1.6.0.md。正式签名 APK 9,234,526 字节，1.5.7 为 22,629,162 字节。移除机内识别引擎并启用代码和资源裁剪。
 
 ## Release v1.5.7 (versionCode 119, workspace/gpt)
 
