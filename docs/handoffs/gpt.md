@@ -6,6 +6,11 @@ Updated: 2026-12-21
 Status: 已发布纯原生 Android 正式版 v1.5.7 (versionCode 119)。
 Latest implementation commit: 57380b7
 
+## 2026-12-21 第六、七轮药品页访谈
+
+- 继 5b074cb 后更新 `docs/audits/2026-12-21-native-experience.md` 与本交接。用户认可分药原型，药品页确定双列和列表切换、点击看详情、长按快捷操作。具体信息与验收步骤见记录。
+- 静态核对 v1.4.3 的 MedList、MedInventory 与 v1.5.7 的 MedicationsScreen、InventoryScreen、InventoryViewModel。下一步确认库存预警与购药习惯，再聊设置。仅改文档，运行 git diff --check，无需构建或发版，保留原有两项图片删除。
+
 ## 2026-12-21 原生体验核对及分药交互访谈
 
 - 基线 v1.4.3 与 v1.5.7。见 `docs/audits/2026-12-21-native-experience.md`，记录五轮选择、代码证据与待验证场景。先让用户体验一周分药，再继续其他页面的访谈。
