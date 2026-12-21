@@ -57,6 +57,38 @@ import javax.crypto.spec.GCMParameterSpec
 class Phase8SyncAndAiProtocolTest {
 
     @Test
+    fun reminderTimesRoundTripAcrossWebAndNativeRecords() {
+        val bundle = CloudSyncCoordinator.decodeWebMedicineBundle(JSONObject("""
+            {
+              "rules":[{"id":"r","medId":"m","timeLocal":"19:05"}],
+              "scheduleRevisions":[{"id":"v","medId":"m","time":"99:00","timeLocal":"21:05"}]
+            }
+        """))
+        assertEquals("19:05", bundle.rules.single().time)
+        assertEquals("21:05", bundle.scheduleRevisions.single().time)
+        val web = CloudSyncCoordinator.encodeWebMedicineBundle(bundle)
+        assertEquals("19:05", web.getJSONArray("rules").getJSONObject(0).getString("timeLocal"))
+        assertEquals("21:05", web.getJSONArray("scheduleRevisions").getJSONObject(0).getString("time"))
+
+        val native = bundle.scheduleRevisions.single().copy(
+            createdAt = 123L,
+            snapshotJson = """{"medId":"m","time":"21:05"}"""
+        )
+        val encoded = CloudSyncCoordinator.encodeWebMedicineBundle(bundle.copy(scheduleRevisions = listOf(native)))
+        assertEquals("21:05", encoded.getJSONArray("scheduleRevisions").getJSONObject(0).getString("timeLocal"))
+        val returned = CloudSyncCoordinator.decodeWebMedicineBundle(encoded).scheduleRevisions.single()
+        assertEquals(native.id, returned.id)
+        assertEquals(native.createdAt, returned.createdAt)
+        assertEquals(native.time, returned.time)
+
+        val period = CloudSyncCoordinator.decodeWebReminderPeriod(
+            JSONObject("""{"slot":"bedtime","time":"","timeLocal":"22:10"}""")
+        )!!
+        assertEquals("22:10", period.time)
+        assertEquals("22:10", CloudSyncCoordinator.encodeWebReminderPeriod(period).getString("timeLocal"))
+    }
+
+    @Test
     fun all31AssistantToolsRegisteredWithExactSourceParity() {
         val expected31 = setOf(
             "get_today_plan",

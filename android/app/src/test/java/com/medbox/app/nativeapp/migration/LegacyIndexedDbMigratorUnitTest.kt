@@ -20,6 +20,27 @@ import java.util.Base64
 class LegacyIndexedDbMigratorUnitTest {
 
     @Test
+    fun rulesRevisionsAndPeriodsPreserveValidLocalTimes() {
+        for ((raw, expected) in listOf(
+            """{"timeLocal":"21:35"}""" to "21:35",
+            """{"time":"00:00","timeLocal":"21:35"}""" to "00:00",
+            """{"time":"24:00","timeLocal":"23:59"}""" to "23:59",
+            """{"time":" ","timeLocal":" 06:05 "}""" to "06:05",
+            """{"time":null,"timeLocal":"12:60"}""" to "08:00",
+            "{}" to "08:00"
+        )) {
+            val record = StagedRecord("r", MedboxJson.parseToJsonElement(raw).jsonObject)
+            val rule = LegacyIndexedDbMigrator.parseRule(record, 0L)
+            val period = LegacyIndexedDbMigrator.parsePeriod(record, 0L)
+            assertEquals(raw, expected, rule.time)
+            assertEquals(raw, expected, period.time)
+            assertEquals(raw, expected, LegacyIndexedDbMigrator.parseRevision(record, 0L).time)
+            assertNull(rule.extraJson)
+            assertNull(period.extraJson)
+        }
+    }
+
+    @Test
     fun stagingStoreValidatesChunkedPhotosAndRejectsCorruptionOrDuplicateIds() {
         val dir = Files.createTempDirectory("medbox-stage-test").toFile()
         try {

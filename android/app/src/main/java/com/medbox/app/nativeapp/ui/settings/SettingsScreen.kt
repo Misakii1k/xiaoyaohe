@@ -94,6 +94,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.medbox.app.BuildConfig
 import com.medbox.app.nativeapp.data.entity.ReminderPeriodEntity
+import com.medbox.app.nativeapp.data.repository.MedboxJson
+import com.medbox.app.nativeapp.domain.schedule.ReminderPlanBuilder
+import kotlinx.serialization.encodeToString
 import com.medbox.app.nativeapp.data.preferences.AlarmRingtonePreference
 import com.medbox.app.nativeapp.data.preferences.AssistantPermissionMode
 import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
@@ -425,6 +428,80 @@ fun SettingsHomeScreen(
     }
 }
 
+internal fun ReminderPeriodEntity.times() =
+    (listOf(time) + ReminderPlanBuilder.parseExtraTimes(extraTimesJson)).distinct()
+
+internal fun ReminderPeriodEntity.withTimes(times: List<String>): ReminderPeriodEntity {
+    require(times.isNotEmpty() && times.distinct().size == times.size)
+    return copy(time = times.first(), extraTimesJson = MedboxJson.encodeToString(times.drop(1).sorted()))
+}
+
+@Composable
+private fun PeriodTimesEditor(
+    period: ReminderPeriodEntity,
+    onDismiss: () -> Unit,
+    onSave: (ReminderPeriodEntity) -> Unit
+) {
+    var times by remember(period) { mutableStateOf(period.times()) }
+    var editing by remember(period) { mutableStateOf<Int?>(null) }
+    var duplicate by remember(period) { mutableStateOf(false) }
+    val index = editing
+    if (index != null) {
+        val initial = times.getOrNull(index) ?: times.first()
+        MedboxTimePickerSheet(
+            title = if (index == 0) "主提醒" else "额外提醒",
+            initialHour = initial.substringBefore(':').toIntOrNull() ?: 8,
+            initialMinute = initial.substringAfter(':').toIntOrNull() ?: 0,
+            onConfirm = { hour, minute ->
+                val value = "%02d:%02d".format(java.util.Locale.ROOT, hour, minute)
+                duplicate = times.indices.any { it != index && times[it] == value }
+                if (!duplicate) {
+                    times = times.toMutableList().apply {
+                        if (index == size) add(value) else set(index, value)
+                    }
+                }
+                editing = null
+            },
+            onDismiss = { editing = null }
+        )
+        return
+    }
+    MedboxBottomSheet(title = "${period.name ?: period.slot}提醒", onDismissRequest = onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("额外提醒对应同一次服药，不增加服药次数。", style = MaterialTheme.typography.bodySmall)
+            if (duplicate) Text("这个时间已添加，请换个时间", color = MaterialTheme.colorScheme.error)
+            times.forEachIndexed { i, time ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MedboxButton(
+                        text = if (i == 0) "主提醒  $time" else "额外提醒  $time",
+                        variant = MedboxButtonVariant.Tonal,
+                        modifier = Modifier.weight(1f),
+                        onClick = { duplicate = false; editing = i }
+                    )
+                    if (i > 0) MedboxIconButton(
+                        icon = Icons.Rounded.DeleteOutline,
+                        contentDescriptionText = "移除 $time 提醒",
+                        onClick = { duplicate = false; times = times - time }
+                    )
+                }
+            }
+            MedboxButton(
+                text = "添加提醒时间",
+                leadingIcon = Icons.Rounded.Add,
+                variant = MedboxButtonVariant.Outlined,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { duplicate = false; editing = times.size }
+            )
+            MedboxButton(
+                text = "保存",
+                modifier = Modifier.fillMaxWidth(),
+                enabled = times != period.times(),
+                onClick = { onSave(period.withTimes(times)) }
+            )
+        }
+    }
+}
+
 // ─── Subpage 1: Reminders & Periods ─────────────────────────────────────────────
 
 @Composable
@@ -555,7 +632,7 @@ fun SettingsRemindersSubpage(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "${period.time} · ${if (period.mode == "light") "通知" else "闹钟"}",
+                                text = "${remember(period) { period.times().joinToString("、") }} · ${if (period.mode == "light") "通知" else "闹钟"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -730,27 +807,32 @@ fun SettingsRemindersSubpage(
         }
     }
 
-    val targetPeriod = editingPeriod
-    if (targetPeriod != null) {
-        val parts = targetPeriod.time.split(":")
-        val h = parts.getOrNull(0)?.toIntOrNull() ?: 8
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
-        MedboxTimePickerSheet(
-            title = "修改「${targetPeriod.name ?: targetPeriod.slot}」时间",
-            initialHour = h,
-            initialMinute = m,
-            onConfirm = { hh, mm ->
-                viewModel.updateReminderPeriod(targetPeriod.copy(time = "%02d:%02d".format(hh, mm)))
+    editingPeriod?.let { original ->
+        val current = state.periods.find { it.slot == original.slot }
+        if (current != null) {
+            PeriodTimesEditor(current, onDismiss = { editingPeriod = null }) {
+                viewModel.updateReminderPeriod(it)
                 editingPeriod = null
-            },
-            onDismiss = { editingPeriod = null }
-        )
+            }
+        }
     }
 
     if (showAddPeriodSheet) {
         var name by remember { mutableStateOf("") }
         var time by remember { mutableStateOf("15:00") }
-        MedboxBottomSheet(title = "添加时段", onDismissRequest = { showAddPeriodSheet = false }) {
+        var pickingTime by remember { mutableStateOf(false) }
+        if (pickingTime) {
+            MedboxTimePickerSheet(
+                title = "主提醒",
+                initialHour = time.substringBefore(':').toInt(),
+                initialMinute = time.substringAfter(':').toInt(),
+                onConfirm = { hour, minute ->
+                    time = "%02d:%02d".format(java.util.Locale.ROOT, hour, minute)
+                    pickingTime = false
+                },
+                onDismiss = { pickingTime = false }
+            )
+        } else MedboxBottomSheet(title = "添加时段", onDismissRequest = { showAddPeriodSheet = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
                 OutlinedTextField(
                     value = name,
@@ -762,19 +844,16 @@ fun SettingsRemindersSubpage(
                     colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = time,
-                    onValueChange = { time = it.take(5) },
-                    label = { Text("默认时间 (HH:mm)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
+                MedboxButton(
+                    text = "主提醒  $time",
+                    onClick = { pickingTime = true },
+                    variant = MedboxButtonVariant.Tonal,
                     modifier = Modifier.fillMaxWidth()
                 )
                 MedboxButton(
                     text = "添加时段",
                     onClick = {
-                        viewModel.addCustomReminderPeriod(name, time.ifBlank { "15:00" })
+                        viewModel.addCustomReminderPeriod(name, time)
                         showAddPeriodSheet = false
                     },
                     enabled = name.trim().isNotEmpty(),

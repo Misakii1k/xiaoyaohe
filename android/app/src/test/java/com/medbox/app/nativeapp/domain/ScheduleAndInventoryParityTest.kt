@@ -263,6 +263,51 @@ class ScheduleAndInventoryParityTest {
     }
 
     @Test
+    fun monthlyRestockUsesOnlyTheDeficitEvenWhenTheAlertThresholdIsHigh() {
+        fun plan(remaining: Double, packageQuantity: Double? = 20.0) =
+            InventoryDomainService.calculateRestockPlan(
+                meds = listOf(med(
+                    doseQuantity = 2.0, doseUnit = "片",
+                    inventory = MedicationInventoryData(
+                        remaining = remaining, unit = "片", packageQuantity = packageQuantity, lowThreshold = 100.0
+                    )
+                )),
+                rules = listOf(rule()), today = "2026-07-13", includeShortfallForTargetDays = true
+            )
+
+        for (remaining in listOf(60.0, 65.0)) {
+            val sufficient = plan(remaining)
+            assertEquals(listOf("med-1"), sufficient.sufficientMedIds)
+            assertTrue(sufficient.needToBuy.isEmpty())
+        }
+        val short = plan(32.0).needToBuy.single()
+        assertEquals(StockHealthStatus.Low, short.status)
+        assertEquals(28.0, short.recommendedQuantity, 1e-6)
+        assertEquals(2, short.recommendedPackages)
+        assertEquals(3, plan(0.0).needToBuy.single().recommendedPackages)
+        assertEquals(2, plan(39.5).needToBuy.single().recommendedPackages)
+        assertEquals(3, plan(57.9, 0.7).needToBuy.single().recommendedPackages)
+        assertNull(plan(32.0, null).needToBuy.single().recommendedPackages)
+    }
+
+    @Test
+    fun monthlyRestockCountsTheExpiryDayIndependentlyOfTheAlertWindow() {
+        fun plan(expiry: String) = InventoryDomainService.calculateRestockPlan(
+            meds = listOf(med(
+                doseQuantity = 1.0, doseUnit = "片", expiryLocalDate = expiry,
+                inventory = MedicationInventoryData(remaining = 60.0, unit = "片")
+            )),
+            rules = listOf(rule()), today = "2026-07-01", expiringDays = 7,
+            includeShortfallForTargetDays = true
+        )
+
+        assertEquals(30.0, plan("2026-06-30").needToBuy.single().recommendedQuantity, 1e-6)
+        assertEquals(29.0, plan("2026-07-01").needToBuy.single().recommendedQuantity, 1e-6)
+        assertEquals(10.0, plan("2026-07-20").needToBuy.single().recommendedQuantity, 1e-6)
+        assertTrue(plan("2026-07-30").needToBuy.isEmpty())
+    }
+
+    @Test
     fun inventoryDoseParsingConsumptionAndRestockPlanMatchTsRules() {
         assertEquals(1.5, InventoryDomainService.suggestStructuredDose("1.5片")!!.quantity, 1e-6)
         assertEquals(0.25, InventoryDomainService.suggestStructuredDose("0.25片")!!.quantity, 1e-6)

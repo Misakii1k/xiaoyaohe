@@ -569,8 +569,7 @@ private fun TodayProgressCard(
             }
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize)) {
                 val track = MaterialTheme.colorScheme.surface
-                // Skipped doses count towards handled progress, but never celebrate them as taken.
-                val allTaken = state.isSelectedToday && total > 0 && state.takenCount == total
+                val allTaken = state.isSelectedToday && state.allTaken
                 val pulse = remember(state.selectedDate) { Animatable(1f) }
                 var previous by remember(state.selectedDate) { mutableStateOf(state.takenCount) }
                 val motion = medboxSpatialSlow<Float>()
@@ -697,6 +696,7 @@ private fun TodaySlotHeader(
     val action = when {
         isToday && group.pendingCount > 0 -> "batch"
         group.items.isNotEmpty() && group.items.all { it.status == TodayDoseStatus.Taken } -> "taken"
+        group.allCompleted && group.items.any { it.status == TodayDoseStatus.Expired } -> "expired"
         group.allCompleted -> "handled"
         !isToday && group.pendingCount > 0 -> "pending"
         else -> "none"
@@ -762,7 +762,7 @@ private fun TodaySlotHeader(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "全部已服",
+                            text = "确认已服 (${group.pendingCount})",
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }
@@ -774,7 +774,11 @@ private fun TodaySlotHeader(
                     icon = Icons.Rounded.Check
                 )
 
-                "handled" -> MedboxStatusBadge(label = "已完成", tone = MedboxStatusTone.Ok)
+                "expired" -> MedboxStatusBadge(label = "有药过期", tone = MedboxStatusTone.Warn)
+                "handled" -> MedboxStatusBadge(
+                    label = "跳过 ${group.items.count { it.status == TodayDoseStatus.Skipped }} 次",
+                    tone = MedboxStatusTone.Muted
+                )
                 "pending" -> MedboxStatusBadge(label = "待服用", tone = MedboxStatusTone.Warn)
                 else -> Spacer(modifier = Modifier.width(0.dp))
             }
@@ -1017,12 +1021,6 @@ private fun formatMonthRange(weekDays: List<TodayDayPillUi>): String {
     } else {
         "${first.monthValue}月 - ${last.monthValue}月"
     }
-}
-
-private fun progressSummary(state: TodayUiState): String = when {
-    state.pendingCount > 0 -> "待服 ${state.pendingCount} 次"
-    state.skippedCount > 0 -> "已完成，其中 ${state.skippedCount} 次跳过"
-    else -> "全部已服"
 }
 
 private fun doseMeta(item: TodayDoseItemUi): String =

@@ -82,10 +82,25 @@ data class TodayUiState(
     val takenCount: Int = 0,
     val skippedCount: Int = 0,
     val pendingCount: Int = 0,
-    val progressFraction: Float = 0f,
+    val missedCount: Int = 0,
+    val expiredCount: Int = 0,
     val busyOccurrenceIds: Set<String> = emptySet(),
     val errorMessage: String? = null
-)
+) {
+    val allTaken: Boolean get() = totalCount > 0 && takenCount == totalCount
+    val progressFraction: Float get() = if (totalCount > 0) takenCount.toFloat() / totalCount else 0f
+}
+
+internal fun progressSummary(state: TodayUiState): String = when {
+    state.totalCount == 0 -> "暂无安排"
+    state.allTaken -> "全部已服"
+    else -> buildList {
+        if (state.expiredCount > 0) add("${state.expiredCount} 次涉及过期药")
+        if (state.missedCount > 0) add("漏服 ${state.missedCount} 次")
+        if (state.pendingCount > 0) add("待服 ${state.pendingCount} 次")
+        if (state.skippedCount > 0) add("跳过 ${state.skippedCount} 次")
+    }.joinToString(" · ")
+}
 
 sealed interface TodayEvent {
     data class ShowUndoSnackbar(val message: String, val tokens: List<IntakeUndoToken>) : TodayEvent
@@ -216,7 +231,7 @@ class TodayViewModel(
             try {
                 val outcomes = container.intakeUseCases.confirmSlotGroup(pendingOccs, clock())
                 val tokens = outcomes.map { it.undoToken }
-                _events.emit(TodayEvent.ShowUndoSnackbar("${group.label}已全部确认服用（${outcomes.size} 种）", tokens))
+                _events.emit(TodayEvent.ShowUndoSnackbar("${group.label}已确认服用 ${outcomes.size} 次", tokens))
             } catch (err: Throwable) {
                 _events.emit(TodayEvent.ShowMessage(err.message ?: "整组打卡失败，请重试"))
             } finally {
@@ -349,8 +364,9 @@ class TodayViewModel(
         val total = doseItems.size
         val taken = doseItems.count { it.status == TodayDoseStatus.Taken }
         val skipped = doseItems.count { it.status == TodayDoseStatus.Skipped }
-        val pending = doseItems.count { it.status == TodayDoseStatus.Pending || it.status == TodayDoseStatus.Missed }
-        val progress = if (total > 0) (taken + skipped).toFloat() / total.toFloat() else 0f
+        val pending = doseItems.count { it.status == TodayDoseStatus.Pending }
+        val missed = doseItems.count { it.status == TodayDoseStatus.Missed }
+        val expired = doseItems.count { it.status == TodayDoseStatus.Expired }
 
         val rawGroups = doseItems.groupBy { it.occurrence.slot }.map { (slot, items) ->
             val period = periodsBySlot[slot]
@@ -408,7 +424,8 @@ class TodayViewModel(
             takenCount = taken,
             skippedCount = skipped,
             pendingCount = pending,
-            progressFraction = progress,
+            missedCount = missed,
+            expiredCount = expired,
             busyOccurrenceIds = busyIds,
             errorMessage = error
         )

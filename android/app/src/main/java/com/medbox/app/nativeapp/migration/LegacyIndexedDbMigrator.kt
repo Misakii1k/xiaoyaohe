@@ -2,6 +2,7 @@ package com.medbox.app.nativeapp.migration
 
 import androidx.room.withTransaction
 import com.medbox.app.nativeapp.data.MedboxDatabase
+import com.medbox.app.nativeapp.data.readReminderTime
 import com.medbox.app.nativeapp.data.entity.AssistantMessageEntity
 import com.medbox.app.nativeapp.data.entity.CloudSyncStateEntity
 import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
@@ -607,7 +608,7 @@ class LegacyIndexedDbMigrator(
             val obj = rec.value
             val cycleObj = obj["cycle"] as? JsonObject
             val knownKeys = setOf(
-                "id", "medId", "slot", "time", "daysOfWeek", "cycle", "cycleStartDate",
+                "id", "medId", "slot", "time", "timeLocal", "daysOfWeek", "cycle", "cycleStartDate",
                 "cycleStartNeedsReview", "reminderMode", "escalate", "enabled", "deleted",
                 "createdAt", "updatedAt"
             )
@@ -615,7 +616,7 @@ class LegacyIndexedDbMigrator(
                 id = obj.str("id").takeUnless { it.isNullOrBlank() } ?: rec.key,
                 medId = obj.str("medId").orEmpty(),
                 slot = obj.str("slot").orEmpty().ifBlank { "morning" },
-                time = obj.str("time").orEmpty().ifBlank { "08:00" },
+                time = readReminderTime(obj.str("time"), obj.str("timeLocal")),
                 daysOfWeekJson = obj["daysOfWeek"]?.takeIf { it is JsonArray }?.toString() ?: "[]",
                 cycleActiveDays = cycleObj?.int("activeDays"),
                 cycleRestDays = cycleObj?.int("restDays"),
@@ -667,7 +668,7 @@ class LegacyIndexedDbMigrator(
                 createdAt = obj.lng("createdAt") ?: fallbackNow,
                 enabled = obj.bool("enabled") ?: true,
                 slot = obj.str("slot").orEmpty().ifBlank { "morning" },
-                time = obj.str("time").orEmpty().ifBlank { "08:00" },
+                time = readReminderTime(obj.str("time"), obj.str("timeLocal")),
                 daysOfWeekJson = obj["daysOfWeek"]?.takeIf { it is JsonArray }?.toString() ?: "[]",
                 cycleJson = obj["cycle"]?.takeIf { it !is JsonNull }?.toString(),
                 cycleStartDate = obj.str("cycleStartDate"),
@@ -704,7 +705,7 @@ class LegacyIndexedDbMigrator(
         fun parsePeriod(rec: StagedRecord, fallbackNow: Long): ReminderPeriodEntity {
             val obj = rec.value
             val knownKeys = setOf(
-                "slot", "name", "isCustom", "enabled", "time", "extraTimes",
+                "slot", "name", "isCustom", "enabled", "time", "timeLocal", "extraTimes",
                 "mode", "escalate", "state", "updatedAt"
             )
             return ReminderPeriodEntity(
@@ -712,7 +713,7 @@ class LegacyIndexedDbMigrator(
                 name = obj.str("name"),
                 isCustom = obj.bool("isCustom") ?: false,
                 enabled = obj.bool("enabled") ?: true,
-                time = obj.str("time").orEmpty().ifBlank { "08:00" },
+                time = readReminderTime(obj.str("time"), obj.str("timeLocal")),
                 extraTimesJson = obj["extraTimes"]?.takeIf { it is JsonArray }?.toString() ?: "[]",
                 mode = obj.str("mode").orEmpty().ifBlank { "strong" },
                 escalateJson = obj["escalate"]?.takeIf { it !is JsonNull }?.toString(),

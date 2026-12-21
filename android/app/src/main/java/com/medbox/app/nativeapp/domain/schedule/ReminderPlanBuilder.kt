@@ -6,6 +6,7 @@ import com.medbox.app.nativeapp.data.entity.MedicationIdentityData
 import com.medbox.app.nativeapp.data.entity.ReminderPeriodEntity
 import com.medbox.app.nativeapp.data.repository.InventoryUnitRules
 import com.medbox.app.nativeapp.data.repository.MedboxJson
+import com.medbox.app.nativeapp.data.reminderClock
 import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
@@ -152,7 +153,7 @@ object ReminderPlanBuilder {
             val extraTimes = parseExtraTimes(period?.extraTimesJson)
             val scheduleTimes = buildList {
                 add(primaryTime to false)
-                extraTimes.distinct().filter { it != primaryTime }.forEach { add(it to true) }
+                extraTimes.filter { it != primaryTime }.forEach { add(it to true) }
             }
 
             val members = groupOccs.mapNotNull { occ ->
@@ -244,12 +245,13 @@ object ReminderPlanBuilder {
         return runCatching { MedboxJson.decodeFromString<EscalatePolicy>(json) }.getOrDefault(EscalatePolicy())
     }
 
-    private fun parseExtraTimes(json: String?): List<String> {
+    internal fun parseExtraTimes(json: String?): List<String> {
         if (json.isNullOrBlank()) return emptyList()
-        val timeRegex = Regex("^\\d{2}:\\d{2}$")
         return runCatching { MedboxJson.decodeFromString<List<String>>(json) }
             .getOrDefault(emptyList())
-            .filter { timeRegex.matches(it) }
+            .filter(reminderClock::matches)
+            .distinct()
+            .sorted()
     }
 
     private fun buildDoseDisplay(med: MedicationEntity, occ: MedicationOccurrence): String {

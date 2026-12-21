@@ -7,6 +7,7 @@ import com.medbox.app.nativeapp.data.repository.IntakeAndInventoryRepository
 import com.medbox.app.nativeapp.data.repository.InventoryUnitRules
 import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
+import java.math.RoundingMode
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -177,33 +178,41 @@ object InventoryDomainService {
             val isExpiringSoon = !isExpired && daysUntilExpiry != null && daysUntilExpiry in 0..expiringDays
             val usableRemaining = when {
                 isExpired -> 0.0
+                // Count today and the expiry date, even when the alert window is shorter.
+                includeShortfallForTargetDays && daysUntilExpiry != null ->
+                    min(inventory.remaining, InventoryUnitRules.roundStock(daily * (daysUntilExpiry + 1)))
                 isExpiringSoon ->
                     min(inventory.remaining, InventoryUnitRules.roundStock(daily * max(0, daysUntilExpiry)))
                 else -> inventory.remaining
             }
             val daysLeft = floor(usableRemaining / daily).toInt()
             val threshold = getLowStockThreshold(inventory)
+            val targetDeficit = InventoryUnitRules.roundStock(max(0.0, targetDays * daily - usableRemaining))
 
             val status = when {
                 isExpired -> StockHealthStatus.Expired
                 inventory.remaining <= 0.0 -> StockHealthStatus.Empty
                 inventory.remaining <= threshold -> StockHealthStatus.Low
                 daysLeft <= alertDays -> StockHealthStatus.DaysLow
-                includeShortfallForTargetDays && daysLeft < targetDays -> StockHealthStatus.Shortfall
+                includeShortfallForTargetDays && targetDeficit > 0.0 -> StockHealthStatus.Shortfall
                 isExpiringSoon -> StockHealthStatus.Expiring
                 else -> StockHealthStatus.Ok
             }
 
-            if (status == StockHealthStatus.Ok) {
+            // The low-stock alert must not inflate a target-period shopping list.
+            val recommendedQty = if (includeShortfallForTargetDays) targetDeficit else {
+                max(targetDeficit, InventoryUnitRules.roundStock(threshold - usableRemaining))
+            }
+            if (status == StockHealthStatus.Ok || recommendedQty <= 0.0) {
                 sufficient.add(med.id)
                 continue
             }
 
-            val targetDeficit = max(0.0, targetDays * daily - usableRemaining)
-            val thresholdDeficit = max(0.0, threshold - usableRemaining)
-            val recommendedQty = InventoryUnitRules.roundStock(max(targetDeficit, thresholdDeficit))
             val pkgQty = inventory.packageQuantity?.takeIf { it.isFinite() && it > 0.0 }
-            val recommendedPackages = pkgQty?.let { ceil(recommendedQty / it).toInt().coerceAtLeast(1) }
+            val recommendedPackages = pkgQty?.let {
+                recommendedQty.toBigDecimal().divide(it.toBigDecimal(), 0, RoundingMode.CEILING)
+                    .min(Int.MAX_VALUE.toBigDecimal()).toInt()
+            }
 
             needToBuy.add(
                 RestockBuyItem(

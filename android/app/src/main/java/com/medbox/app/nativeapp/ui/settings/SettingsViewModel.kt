@@ -332,8 +332,7 @@ class SettingsViewModel(
 
     fun updateReminderPeriod(period: ReminderPeriodEntity) = viewModelScope.launch {
         container.medicationRepository.upsertReminderPeriod(period.copy(updatedAt = clock()))
-        runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
-        _events.emit(SettingsEvent.ShowMessage("已更新「${period.name ?: period.slot}」提醒时间"))
+        reportPeriodUpdate("已更新「${period.name ?: period.slot}」提醒")
     }
 
     fun addCustomReminderPeriod(name: String, time: String) = viewModelScope.launch {
@@ -351,14 +350,24 @@ class SettingsViewModel(
                 updatedAt = clock()
             )
         )
-        runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
-        _events.emit(SettingsEvent.ShowMessage("已新增时段「$cleanName」($time)"))
+        reportPeriodUpdate("已新增时段「$cleanName」($time)")
+    }
+
+    private suspend fun reportPeriodUpdate(success: String) {
+        val message = try {
+            container.alarmScheduler.reconcileFromDatabase(clock())
+            success
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            "设置已保存，系统提醒未能更新，请检查提醒权限后重试"
+        }
+        _events.emit(SettingsEvent.ShowMessage(message))
     }
 
     fun deleteCustomReminderPeriod(slot: String) = viewModelScope.launch {
         if (container.medicationRepository.deleteCustomReminderPeriod(slot)) {
-            runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
-            _events.emit(SettingsEvent.ShowMessage("已删除自定义时段"))
+            reportPeriodUpdate("已删除自定义时段")
         }
     }
 

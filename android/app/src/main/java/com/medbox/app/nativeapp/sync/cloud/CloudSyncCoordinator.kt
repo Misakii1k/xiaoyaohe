@@ -2,6 +2,7 @@ package com.medbox.app.nativeapp.sync.cloud
 
 import androidx.room.withTransaction
 import com.medbox.app.nativeapp.data.MedboxDatabase
+import com.medbox.app.nativeapp.data.readReminderTime
 import com.medbox.app.nativeapp.data.entity.CloudSyncStateEntity
 import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
 import com.medbox.app.nativeapp.data.entity.InventoryOperationEntity
@@ -560,6 +561,7 @@ class CloudSyncCoordinator(
             put("medId", r.medId)
             put("slot", r.slot)
             put("time", r.time)
+            put("timeLocal", r.time)
             put("daysOfWeek", runCatching { JSONArray(r.daysOfWeekJson) }.getOrElse { JSONArray() })
             if (r.cycleActiveDays != null) put("cycleActiveDays", r.cycleActiveDays)
             if (r.cycleRestDays != null) put("cycleRestDays", r.cycleRestDays)
@@ -587,7 +589,7 @@ class CloudSyncCoordinator(
                 id = id,
                 medId = medId,
                 slot = o.optString("slot", "morning"),
-                time = o.optString("time", "08:00"),
+                time = readReminderTime(o.optString("time"), o.optString("timeLocal")),
                 daysOfWeekJson = o.optJSONArray("daysOfWeek")?.toString() ?: o.optString("daysOfWeekJson", "[]"),
                 cycleActiveDays = activeDays,
                 cycleRestDays = restDays,
@@ -683,16 +685,20 @@ class CloudSyncCoordinator(
         private fun encodeWebRevision(rev: ScheduleRevisionEntity): JSONObject =
             runCatching { JSONObject(rev.snapshotJson) }.getOrElse {
                 JSONObject().apply {
-                    put("id", rev.id)
                     put("medId", rev.medId)
                     put("sourceRuleId", rev.sourceRuleId)
                     put("effectiveDate", rev.effectiveDate)
-                    put("createdAt", rev.createdAt)
                     put("enabled", rev.enabled)
                     put("slot", rev.slot)
-                    put("time", rev.time)
                     put("daysOfWeek", runCatching { JSONArray(rev.daysOfWeekJson) }.getOrElse { JSONArray() })
                 }
+            }.apply {
+                // Native snapshots omit the identity fields, which are assigned after hashing.
+                put("id", rev.id)
+                put("createdAt", rev.createdAt)
+                val time = readReminderTime(optString("time"), optString("timeLocal"), rev.time)
+                put("time", time)
+                put("timeLocal", time)
             }
 
         private fun decodeWebRevision(o: JSONObject): ScheduleRevisionEntity? {
@@ -707,7 +713,7 @@ class CloudSyncCoordinator(
                 createdAt = o.optLong("createdAt", 0L),
                 enabled = o.optBoolean("enabled", true),
                 slot = o.optString("slot", "morning"),
-                time = o.optString("time", "08:00"),
+                time = readReminderTime(o.optString("time"), o.optString("timeLocal")),
                 daysOfWeekJson = o.optJSONArray("daysOfWeek")?.toString() ?: o.optString("daysOfWeekJson", "[]"),
                 cycleJson = o.optJSONObject("cycle")?.toString() ?: o.optString("cycleJson").takeIf { it.isNotBlank() },
                 cycleStartDate = o.optString("cycleStartDate").takeIf { it.isNotBlank() },
@@ -723,6 +729,7 @@ class CloudSyncCoordinator(
             put("isCustom", p.isCustom)
             put("enabled", p.enabled)
             put("time", p.time)
+            put("timeLocal", p.time)
             put("extraTimes", runCatching { JSONArray(p.extraTimesJson) }.getOrElse { JSONArray() })
             put("mode", p.mode)
             p.escalateJson?.let { raw -> runCatching { JSONObject(raw) }.getOrNull()?.let { put("escalate", it) } }
@@ -738,7 +745,7 @@ class CloudSyncCoordinator(
                 name = o.optString("name").takeIf { it.isNotBlank() },
                 isCustom = o.optBoolean("isCustom", false),
                 enabled = o.optBoolean("enabled", true),
-                time = o.optString("time", o.optString("timeLocal", "08:00")),
+                time = readReminderTime(o.optString("time"), o.optString("timeLocal")),
                 extraTimesJson = o.optJSONArray("extraTimes")?.toString() ?: o.optString("extraTimesJson", "[]"),
                 mode = o.optString("mode", "strong"),
                 escalateJson = o.optJSONObject("escalate")?.toString() ?: o.optString("escalateJson").takeIf { it.isNotBlank() },
