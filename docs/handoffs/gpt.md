@@ -4,7 +4,13 @@ Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
 Status: v1.5.7 (119) 后本地修复，未推送或发版。
-Latest implementation commit: dc06d5f
+Latest implementation commit: c109432
+
+## 2026-12-21 首屏改版试装
+
+- 用户指出前一包看不出变化、视觉缺少设计感。c109432 修改 MedboxApp 导航和 TodayScreen 进度、周历、记录入口及连体药品行。MedicationsScreen 与 ViewModel 新增布局偏好和剩余天数，InventoryScreen 与 ViewModel 加入照片、效期和计数筛选，SettingsScreen 精简分组与真实统计。
+- :app:assembleRelease :app:testReleaseUnitTest 成功，91 项通过。APK 22,645,546 字节，原版 22,629,162 字节。同签名覆盖试装 NX888J，校验文件哈希并确认启动。未发布、未更改版本。用户操作中观察到今日、药品网格与设置界面，未接管点击，未验证列表重启记忆及库存操作。
+- 旧版迁移后时段时间仍可能与名称不符，保持用户现有设置。后续需提供时间复核与纠错入口。七日分药、动效细化与拍照填表仍待接入。
 
 ## 2026-12-21 第十轮收尾与原生修复
 
