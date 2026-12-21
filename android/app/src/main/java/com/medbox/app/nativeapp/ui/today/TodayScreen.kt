@@ -110,7 +110,7 @@ private sealed interface TodayRow {
         override val key: String = "slot_${group.slot}"
     }
 
-    data class Dose(val item: TodayDoseItemUi) : TodayRow {
+    data class Dose(val item: TodayDoseItemUi, val index: Int, val count: Int) : TodayRow {
         override val key: String = "dose_${item.occurrence.id}"
     }
 }
@@ -187,7 +187,9 @@ private fun TodayContent(
 
     val rows = remember(state.slotGroups) {
         state.slotGroups.flatMap { group ->
-            listOf<TodayRow>(TodayRow.SlotHeader(group)) + group.items.map { TodayRow.Dose(it) }
+            listOf<TodayRow>(TodayRow.SlotHeader(group)) + group.items.mapIndexed { i, dose ->
+                TodayRow.Dose(dose, i, group.items.size)
+            }
         }
     }
 
@@ -205,25 +207,25 @@ private fun TodayContent(
                 top = MedboxSpacing.Space2,
                 bottom = 96.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             item(key = "header") {
                 TodayHeader(
                     state = state,
                     onJumpToToday = onJumpToToday,
+                    onShiftWeek = onShiftWeek,
                     onOpenAssistant = onOpenAssistant
                 )
             }
             item(key = "week") {
                 TodayWeekStrip(
                     state = state,
-                    onSelectDate = onSelectDate,
-                    onShiftWeek = onShiftWeek
+                    onSelectDate = onSelectDate
                 )
             }
             if (state.totalCount > 0) {
                 item(key = "progress") {
-                    TodayProgressCard(state, Modifier.testTag("today_progress_card"))
+                    TodayProgressCard(onOpenCalendar, state, Modifier.testTag("today_progress_card"))
                 }
             }
             if (state.availableSlots.size > 1) {
@@ -253,6 +255,8 @@ private fun TodayContent(
 
                         is TodayRow.Dose -> TodayDoseCard(
                             item = row.item,
+                            index = row.index,
+                            count = row.count,
                             isToday = state.isSelectedToday,
                             busy = row.item.occurrence.id in state.busyOccurrenceIds,
                             onOpen = { activeItem = row.item },
@@ -320,6 +324,7 @@ private fun TodayContent(
 private fun TodayHeader(
     state: TodayUiState,
     onJumpToToday: () -> Unit,
+    onShiftWeek: (Long) -> Unit,
     onOpenAssistant: () -> Unit
 ) {
     val greeting = remember { greetingFor(LocalTime.now().hour) }
@@ -329,8 +334,8 @@ private fun TodayHeader(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = greeting,
-                style = MaterialTheme.typography.headlineMedium,
+                text = if (state.isSelectedToday) greeting else formatFullDate(state.selectedDate),
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.testTag("today_heading").semantics { heading() }
@@ -345,7 +350,7 @@ private fun TodayHeader(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "${state.selectedDate}",
+                        text = formatMonthRange(state.weekDays),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f, fill = false)
@@ -366,6 +371,18 @@ private fun TodayHeader(
                 }
             }
         }
+        WeekNavButton(
+            icon = Icons.Rounded.ChevronLeft,
+            description = "上一周",
+            onClick = { onShiftWeek(-1L) }
+        )
+        Spacer(modifier = Modifier.width(MedboxSpacing.Space1))
+        WeekNavButton(
+            icon = Icons.Rounded.ChevronRight,
+            description = "下一周",
+            onClick = { onShiftWeek(1L) }
+        )
+
         MedboxTopbarPill(
             label = "AI 助手",
             onClick = onOpenAssistant,
@@ -381,33 +398,9 @@ private fun TodayHeader(
 @Composable
 private fun TodayWeekStrip(
     state: TodayUiState,
-    onSelectDate: (String) -> Unit,
-    onShiftWeek: (Long) -> Unit
+    onSelectDate: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth().testTag("today_week_rail")) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = formatMonthRange(state.weekDays),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            WeekNavButton(
-                icon = Icons.Rounded.ChevronLeft,
-                description = "上一周",
-                onClick = { onShiftWeek(-1L) }
-            )
-            Spacer(modifier = Modifier.width(MedboxSpacing.Space1))
-            WeekNavButton(
-                icon = Icons.Rounded.ChevronRight,
-                description = "下一周",
-                onClick = { onShiftWeek(1L) }
-            )
-        }
-        Spacer(modifier = Modifier.height(MedboxSpacing.Space2))
         Row(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.fillMaxWidth()
@@ -470,7 +463,7 @@ private fun TodayDayChip(
         label = "dayContent"
     )
     val corner by animateDpAsState(
-        if (day.isSelected) 24.dp else 14.dp, medboxSpatial(), label = "dateCorner"
+        if (day.isSelected) 24.dp else 9.dp, medboxSpatial(), label = "dateCorner"
     )
     Surface(
         onClick = onClick,
@@ -511,64 +504,32 @@ private fun TodayDayChip(
 
 @Composable
 private fun TodayProgressCard(
+    onOpenHistory: () -> Unit,
     state: TodayUiState,
     modifier: Modifier = Modifier
 ) {
     val total = state.totalCount
     val percent = (state.progressFraction * 100).toInt()
     val (riseEnter, riseExit) = medboxRiseTransitions()
+    val ink = Color.White
+    val mint = Color(0xFFB9F6D1)
 
     Surface(
-        shape = MedboxShapes.extraLarge,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = modifier.fillMaxWidth()
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0xFF124C40),
+        contentColor = ink,
+        modifier = modifier.fillMaxWidth().padding(vertical = 5.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            com.medbox.app.nativeapp.ui.components.MedboxEnergyAccentBar(
-                colors = MedboxAccents.intelligence,
-                height = 4.dp
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(
-                    horizontal = MedboxSpacing.Space5,
-                    vertical = MedboxSpacing.Space4
-                )
-            ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    AnimatedContent(
-                        targetState = state.takenCount,
-                        transitionSpec = { riseEnter togetherWith riseExit },
-                        contentAlignment = Alignment.BottomStart,
-                        label = "takenCount"
-                    ) { value ->
-                        Text(
-                            text = value.toString(),
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Text(
-                        text = " / $total",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
-                Text(
-                    text = progressSummary(state),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
             val ringSize = with(LocalDensity.current) {
-                maxOf(74.dp, MaterialTheme.typography.titleSmall.fontSize.toDp() * 4.6f)
+                maxOf(60.dp, MaterialTheme.typography.titleSmall.fontSize.toDp() * 4f)
             }
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize)) {
-                val track = MaterialTheme.colorScheme.surface
+                val track = Color(0xFF387065)
                 val allTaken = state.isSelectedToday && state.allTaken
                 val pulse = remember(state.selectedDate) { Animatable(1f) }
                 var previous by remember(state.selectedDate) { mutableStateOf(state.takenCount) }
@@ -584,9 +545,9 @@ private fun TodayProgressCard(
                 }
                 com.medbox.app.nativeapp.ui.components.MedboxWavyCircularProgress(
                     progress = state.progressFraction,
-                    colors = MedboxAccents.intelligence,
+                    colors = listOf(mint, Color(0xFF62E6BE)),
                     trackColor = track,
-                    strokeWidth = 6.5.dp,
+                    strokeWidth = 5.dp,
                     modifier = Modifier.size(ringSize)
                 )
                 Canvas(Modifier.size(ringSize)) {
@@ -605,9 +566,51 @@ private fun TodayProgressCard(
                     text = "$percent%",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = ink
                 )
             }
+            Column(modifier = Modifier.weight(1f)) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text("已服  ", style = MaterialTheme.typography.labelLarge)
+                    AnimatedContent(
+                        targetState = state.takenCount,
+                        transitionSpec = { riseEnter togetherWith riseExit },
+                        contentAlignment = Alignment.BottomStart,
+                        label = "takenCount"
+                    ) { value ->
+                        Text(
+                            text = value.toString(),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ink
+                        )
+                    }
+                    Text(
+                        text = " / $total 次",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = mint,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
+                Text(
+                    text = progressSummary(state),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ink
+                )
+            }
+            Surface(
+                onClick = onOpenHistory,
+                shape = MedboxPillShape,
+                color = mint,
+                contentColor = Color(0xFF103D33),
+                modifier = Modifier.testTag("today_history")
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("记录", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }
@@ -621,7 +624,7 @@ private fun TodayFilterRow(
     onSelectSlotFilter: (String?) -> Unit
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
     ) {
         TodayFilterPill(
@@ -670,7 +673,7 @@ private fun TodayFilterPill(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Spacer(modifier = Modifier.width(6.dp))
@@ -735,7 +738,8 @@ private fun TodaySlotHeader(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (group.isNextFocus && group.pendingCount > 0) {
-                MedboxStatusBadge(label = "下一顿", tone = MedboxStatusTone.Warn)
+                val missed = group.items.count { it.status == TodayDoseStatus.Missed }
+                MedboxStatusBadge(label = if (missed > 0) "漏服 $missed 次" else "下一顿", tone = MedboxStatusTone.Warn)
             }
         }
         AnimatedContent(
@@ -788,6 +792,8 @@ private fun TodaySlotHeader(
 
 @Composable
 private fun TodayDoseCard(
+    index: Int,
+    count: Int,
     item: TodayDoseItemUi,
     isToday: Boolean,
     busy: Boolean,
@@ -805,13 +811,13 @@ private fun TodayDoseCard(
 
     Surface(
         onClick = onOpen,
-        shape = MedboxShapes.large,
+        shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(index, count, 20.dp, 5.dp),
         color = MaterialTheme.colorScheme.surface,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             val thumbBitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
                 initialValue = null,
@@ -858,7 +864,7 @@ private fun TodayDoseCard(
             Column(modifier = Modifier.weight(1f).alpha(contentAlpha)) {
                 Text(
                     text = item.medName,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -866,7 +872,7 @@ private fun TodayDoseCard(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = meta,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

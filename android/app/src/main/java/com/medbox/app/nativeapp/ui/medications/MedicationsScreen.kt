@@ -1,6 +1,11 @@
 package com.medbox.app.nativeapp.ui.medications
 
 import android.graphics.BitmapFactory
+import android.content.Context
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -108,6 +113,11 @@ fun MedicationsScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val preferences = remember(context) {
+        context.getSharedPreferences("medication_layout", Context.MODE_PRIVATE)
+    }
+    var listMode by remember(preferences) { mutableStateOf(preferences.getBoolean("list", false)) }
     var showSortSheet by remember { mutableStateOf(false) }
     var showBatchSlotSheet by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -149,7 +159,8 @@ fun MedicationsScreen(
             .testTag("medications_screen")
     ) {
         val typeScale = LocalDensity.current.fontScale * if (MedboxThemeTokens.careMode) 1.24f else 1f
-        val compact = maxWidth < 344.dp * typeScale
+        val compact = maxWidth < 320.dp * typeScale
+        val compactActions = maxWidth < 420.dp * typeScale
         val columns = when {
             compact -> 1
             maxWidth >= 720.dp * typeScale -> 3
@@ -157,76 +168,90 @@ fun MedicationsScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(
-                    start = MedboxSpacing.Space4,
-                    end = MedboxSpacing.Space4,
-                    top = MedboxSpacing.Space3,
-                    bottom = 96.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                // Header
-                item(key = "meds_header", span = { GridItemSpan(maxLineSpan) }) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (compact) "药品" else "我的药品",
-                                style = MaterialTheme.typography.headlineLarge,
-                                modifier = Modifier
-                                    .testTag("meds_heading")
-                                    .semantics { heading() }
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "药品",
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier
+                            .testTag("meds_heading")
+                            .semantics { heading() }
+                    )
+                    if (state.totalMedCount > 0) {
+                        Text(
+                            text = if (state.items.size == state.totalMedCount) "共 ${state.totalMedCount} 种"
+                                else "${state.items.size} / ${state.totalMedCount} 种",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (!compact && state.totalMedCount > 0) {
+                        androidx.compose.material3.FilledTonalIconButton(
+                            onClick = {
+                                listMode = !listMode
+                                preferences.edit().putBoolean("list", listMode).apply()
+                            },
+                            modifier = Modifier.size(MedboxThemeTokens.minTouchTarget).testTag("meds_layout_toggle")
                         ) {
-                            if (state.totalMedCount > 0 && !state.batchMode) {
-                                androidx.compose.material3.FilledIconButton(
-                                    onClick = onAddMedication,
-                                    modifier = Modifier.size(MedboxThemeTokens.minTouchTarget).testTag("meds_add_fab")
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "添加药品")
-                                }
-                            }
-                            if (state.totalMedCount > 0) {
-                                MedboxIconButton(
-                                    icon = if (state.batchMode) Icons.Rounded.Close else Icons.Rounded.Checklist,
-                                    contentDescriptionText = if (state.batchMode) "退出批量管理" else "批量管理",
-                                    onClick = { viewModel.toggleBatchMode() },
-                                    modifier = Modifier.testTag("meds_batch_toggle_btn")
-                                )
-                            }
-                            if (compact) {
-                                MedboxIconButton(
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    onClick = onOpenAssistant,
-                                    contentDescriptionText = "打开 AI 助手",
-                                    modifier = Modifier.testTag("meds_topbar_ai_pill")
-                                )
-                            } else {
-                                MedboxTopbarPill(
-                                    label = "AI 助手",
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    onClick = onOpenAssistant,
-                                    contentDescriptionText = "打开 AI 助手",
-                                    modifier = Modifier.testTag("meds_topbar_ai_pill")
+                            Crossfade(listMode, animationSpec = barFade, label = "layout_icon") { list ->
+                                Icon(
+                                    if (list) Icons.Rounded.GridView else Icons.Rounded.ViewList,
+                                    contentDescription = if (list) "切换为网格" else "切换为列表"
                                 )
                             }
                         }
                     }
+                    if (state.totalMedCount > 0 && !state.batchMode) {
+                        androidx.compose.material3.FilledIconButton(
+                            onClick = onAddMedication,
+                            modifier = Modifier.size(MedboxThemeTokens.minTouchTarget).testTag("meds_add_fab")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "添加药品")
+                        }
+                    }
+                    if (state.totalMedCount > 0) {
+                        MedboxIconButton(
+                            icon = if (state.batchMode) Icons.Rounded.Close else Icons.Rounded.Checklist,
+                            contentDescriptionText = if (state.batchMode) "退出批量管理" else "批量管理",
+                            onClick = { viewModel.toggleBatchMode() },
+                            modifier = Modifier.testTag("meds_batch_toggle_btn")
+                        )
+                    }
+                    if (compactActions) {
+                        MedboxIconButton(
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = onOpenAssistant,
+                            contentDescriptionText = "打开 AI 助手",
+                            modifier = Modifier.testTag("meds_topbar_ai_pill")
+                        )
+                    } else {
+                        MedboxTopbarPill(
+                            label = "AI 助手",
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = onOpenAssistant,
+                            contentDescriptionText = "打开 AI 助手",
+                            modifier = Modifier.testTag("meds_topbar_ai_pill")
+                        )
+                    }
                 }
-
+            }
+            // Keep one grid and stable medicine keys so placement animations retain the scroll anchor.
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) {
                 // Search & sort row (when there are medications or query active)
                 if (state.totalMedCount > 0 || state.searchQuery.isNotBlank()) {
                     item(key = "meds_search_bar", span = { GridItemSpan(maxLineSpan) }) {
@@ -284,17 +309,6 @@ fun MedicationsScreen(
                             onSelect = viewModel::selectCategory,
                             itemTagPrefix = "meds_cat",
                             modifier = medboxAnimateItem().fillMaxWidth()
-                        )
-                    }
-                }
-
-                if (!state.batchMode && state.items.isNotEmpty()) {
-                    item(key = "meds_count", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            text = "${state.categoryFilter.label} · ${state.items.size} 种",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = medboxAnimateItem().semantics { heading() }
                         )
                     }
                 }
@@ -362,11 +376,15 @@ fun MedicationsScreen(
                         )
                     }
                 } else if (!state.loading) {
-                    items(state.items, key = { it.id }) { card ->
+                    items(
+                        state.items,
+                        key = { it.id },
+                        span = { GridItemSpan(if (listMode) maxLineSpan else 1) }
+                    ) { card ->
                         MedicationGridCard(
                             card = card,
                             batchMode = state.batchMode,
-                            singleColumn = columns == 1,
+                            singleColumn = columns == 1 || listMode,
                             onClick = {
                                 if (state.batchMode) {
                                     viewModel.toggleSelection(card.id)
@@ -511,17 +529,17 @@ private fun MedicationGridCard(
             .fillMaxWidth()
             .testTag("med_card_${card.id}")
     ) {
-        val artwork: @Composable () -> Unit = {
+        val artwork: @Composable (Boolean) -> Unit = { horizontal ->
             val tilt by animateFloatAsState(
                 targetValue = if (batchMode && card.selected) -6f else 0f,
                 animationSpec = medboxSpatial(),
                 label = "medication_selection"
             )
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = if (card.isDailyActive) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = if (singleColumn) Modifier.size(68.dp) else Modifier.fillMaxWidth().height(92.dp)
+                modifier = if (horizontal) Modifier.size(60.dp) else Modifier.fillMaxWidth().height(64.dp)
             ) {
                 val bitmap = photoBitmap
                 if (bitmap != null) {
@@ -536,41 +554,42 @@ private fun MedicationGridCard(
                         Image(
                             painter = androidx.compose.ui.res.painterResource(com.medbox.app.R.drawable.med_bottle_3d),
                             contentDescription = null,
-                            modifier = Modifier.size(80.dp).graphicsLayer { rotationZ = tilt }
+                            modifier = Modifier.size(58.dp).graphicsLayer { rotationZ = tilt }
                         )
                     }
                 }
             }
         }
-        val details: @Composable () -> Unit = {
+        val details: @Composable (Boolean) -> Unit = { horizontal ->
+            val alignment = if (horizontal) TextAlign.Start else TextAlign.Center
             // Long names wrap naturally (never clipped to single line)
             Text(
                 text = card.name,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = if (singleColumn) TextAlign.Start else TextAlign.Center
+                textAlign = alignment
             )
 
-            if (card.dosageText.isNotBlank() && card.dosageText != card.doseLabel) {
-                Text(
-                    text = card.dosageText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = if (singleColumn) TextAlign.Start else TextAlign.Center
-                )
-            }
             Text(
-                text = card.doseLabel,
-                style = MaterialTheme.typography.titleSmall,
+                text = listOf(card.dosageText, card.doseLabel)
+                    .filter { it.isNotBlank() }.distinct().joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
-                textAlign = if (singleColumn) TextAlign.Start else TextAlign.Center
+                textAlign = alignment
             )
             Text(
-                text = if (card.isDailyActive) card.slotLabels.joinToString(" · ").ifBlank { "日常" }
+                text = if (card.isDailyActive) card.slotLabels.joinToString(" · ") {
+                    when (it) {
+                        "早上" -> "早"
+                        "中午" -> "中"
+                        "晚上" -> "晚"
+                        else -> it
+                    }
+                }.ifBlank { "日常" }
                     else "无定时提醒",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = if (singleColumn) TextAlign.Start else TextAlign.Center
+                textAlign = alignment
             )
 
             if (card.stockSummary != null) {
@@ -580,41 +599,49 @@ private fun MedicationGridCard(
                     MedStockBadgeState.Ok -> MedboxStatusTone.Ok
                     MedStockBadgeState.None -> MedboxStatusTone.Muted
                 }
-                if (card.stockBadgeState == MedStockBadgeState.Low ||
-                    card.stockBadgeState == MedStockBadgeState.Expiring
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, if (horizontal) Alignment.Start else Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    MedboxStatusBadge(
-                        label = if (card.stockBadgeState == MedStockBadgeState.Low) "库存不足" else "即将到期",
-                        tone = tone
-                    )
-                    Text(
-                        text = card.stockSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = if (singleColumn) TextAlign.Start else TextAlign.Center
-                    )
-                } else {
+                    when (card.stockBadgeState) {
+                        MedStockBadgeState.Low -> MedboxStatusBadge(label = "不足", tone = tone)
+                        MedStockBadgeState.Expiring -> MedboxStatusBadge(label = "临期", tone = tone)
+                        else -> Unit
+                    }
                     MedboxStatusBadge(label = card.stockSummary, tone = tone)
+                    card.daysLeft?.let { days ->
+                        Text(
+                            text = if (days == 0) "不足 1 天" else "约 $days 天",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 3.dp)
+                        )
+                    }
                 }
             }
         }
-        if (singleColumn) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                artwork()
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    details()
+        Crossfade(singleColumn, animationSpec = medboxEffects(), label = "medication_layout") { horizontal ->
+            if (horizontal) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    artwork(true)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        details(true)
+                    }
                 }
-            }
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                artwork()
-                details()
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    artwork(false)
+                    details(false)
+                }
             }
         }
     }

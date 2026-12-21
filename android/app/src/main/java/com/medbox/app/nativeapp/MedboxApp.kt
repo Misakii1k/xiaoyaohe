@@ -711,8 +711,8 @@ private fun MedboxBottomNavigationBar(
     // Pure 5-tab Material 3 Expressive Floating Pill Dock (no border, tonal elevation, full 5 tabs visible)
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 10.dp,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 3.dp,
         modifier = Modifier
             .fillMaxWidth()
             .height(dockHeight)
@@ -742,11 +742,11 @@ private fun MedboxBottomNavigationBar(
                     label = "dockItemWeight"
                 )
                 val bgColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                     label = "dockItemBg"
                 )
                 val contentColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     label = "dockItemFg"
                 )
 

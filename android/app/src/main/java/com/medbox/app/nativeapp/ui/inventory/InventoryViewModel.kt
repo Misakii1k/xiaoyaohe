@@ -47,7 +47,9 @@ data class InventoryMedCardUi(
     val expiryLocalDate: String?,
     val status: StockHealthStatus,
     val statusLabel: String,
-    val stockSummaryText: String
+    val stockSummaryText: String,
+    val photoPath: String?,
+    val expiryAlert: Boolean
 )
 
 data class InventoryOperationRowUi(
@@ -70,6 +72,7 @@ data class InventoryUiState(
     val trackedCount: Int = 0,
     val lowOrEmptyCount: Int = 0,
     val expiringOrExpiredCount: Int = 0,
+    val filterCounts: Map<InventoryFilterTab, Int> = emptyMap(),
     val deductionMode: InventoryDeductionMode = InventoryDeductionMode.Sort,
     val searchQuery: String = "",
     val filterTab: InventoryFilterTab = InventoryFilterTab.All,
@@ -102,9 +105,11 @@ class InventoryViewModel(
         container.medicationRepository.observeActiveMedications(),
         container.medicationRepository.observeActiveRules(),
         container.intakeAndInventoryRepository.observeInventoryOperations(),
-        container.preferencesStore.preferencesFlow
-    ) { meds, rules, ops, prefs ->
-        InventoryDataBundle(meds, rules, ops, prefs)
+        container.preferencesStore.preferencesFlow,
+        container.photoStorageRepository.observeAllPhotos()
+    ) { meds, rules, ops, prefs, photos ->
+        InventoryDataBundle(meds, rules, ops, prefs, photos.groupBy { it.medId }
+            .mapValues { (_, list) -> list.maxByOrNull { it.at }?.filePath })
     }
 
     private val controlsFlow = combine(
@@ -247,8 +252,9 @@ class InventoryViewModel(
             }
             val isExpiring = !isExpired && daysToExpiry != null && daysToExpiry in 0..30
             val (daily, _) = InventoryDomainService.estimateDailyConsumption(med, bundle.rules, allowEstimatedDose = true)
-            val daysLeft = if (inv != null && daily > 0.0) {
-                floor(inv.remaining.coerceAtLeast(0.0) / daily).toInt()
+            val daysLeft = if (inv != null && daily > 0.0 && !isExpired) {
+                val stockDays = floor(inv.remaining.coerceAtLeast(0.0) / daily).toInt()
+                daysToExpiry?.let { minOf(stockDays, it + 1) } ?: stockDays
             } else {
                 null
             }
@@ -258,12 +264,13 @@ class InventoryViewModel(
                 inv == null -> StockHealthStatus.Unset
                 inv.remaining <= 0.0 -> StockHealthStatus.Empty
                 threshold != null && inv.remaining <= threshold -> StockHealthStatus.Low
-                daysLeft != null && daysLeft <= 7 -> StockHealthStatus.DaysLow
+                daysLeft != null && daysLeft <= 7 && inv.remaining < daily * 8 -> StockHealthStatus.DaysLow
                 isExpiring -> StockHealthStatus.Expiring
                 else -> StockHealthStatus.Ok
             }
             val unit = inv?.unit ?: med.doseUnit ?: "片"
             val summary = when {
+                isExpired -> "已过期" + (inv?.let { " · 余 ${formatNum(it.remaining)}$unit" } ?: "")
                 inv == null -> "未录入余量"
                 inv.remaining <= 0.0 -> "已耗尽（0$unit）"
                 daysLeft != null -> "余 ${formatNum(inv.remaining)}$unit · 约可用 $daysLeft 天"
@@ -283,21 +290,25 @@ class InventoryViewModel(
                 expiryLocalDate = expiry,
                 status = status,
                 statusLabel = statusLabel(status),
-                stockSummaryText = summary
+                stockSummaryText = summary,
+                photoPath = bundle.photos[med.id],
+                expiryAlert = isExpired || isExpiring
             )
-        }.sortedWith(compareBy<InventoryMedCardUi> { it.status.urgencyOrder }.thenBy { it.medName })
+        }.sortedWith(compareBy<InventoryMedCardUi> { it.status.urgencyOrder }
+            .thenBy { it.daysLeft ?: Int.MAX_VALUE }.thenBy { it.medName })
 
         val q = controls.query.trim().lowercase()
-        val filtered = cards.filter { card ->
-            val tabOk = when (controls.tab) {
+        val matches = cards.filter { card ->
+            q.isEmpty() || card.medName.lowercase().contains(q) || card.dosageText.lowercase().contains(q)
+        }
+        val groups = InventoryFilterTab.entries.associateWith { tab ->
+            matches.filter { card -> when (tab) {
                 InventoryFilterTab.All -> true
                 InventoryFilterTab.Low -> card.status == StockHealthStatus.Low || card.status == StockHealthStatus.DaysLow
                 InventoryFilterTab.Empty -> card.status == StockHealthStatus.Empty
-                InventoryFilterTab.Expiring -> card.status == StockHealthStatus.Expiring || card.status == StockHealthStatus.Expired
-                InventoryFilterTab.Unset -> card.status == StockHealthStatus.Unset
-            }
-            if (!tabOk) return@filter false
-            q.isEmpty() || card.medName.lowercase().contains(q) || card.dosageText.lowercase().contains(q)
+                InventoryFilterTab.Expiring -> card.expiryAlert
+                InventoryFilterTab.Unset -> card.remaining == null
+            } }
         }
 
         val latestByMed = bundle.ops.groupBy { it.medId }
@@ -335,14 +346,13 @@ class InventoryViewModel(
             lowOrEmptyCount = cards.count {
                 it.status in setOf(StockHealthStatus.Empty, StockHealthStatus.Low, StockHealthStatus.DaysLow)
             },
-            expiringOrExpiredCount = cards.count {
-                it.status in setOf(StockHealthStatus.Expiring, StockHealthStatus.Expired)
-            },
+            expiringOrExpiredCount = cards.count { it.expiryAlert },
+            filterCounts = groups.mapValues { it.value.size },
             deductionMode = bundle.prefs.inventoryDeductionMode,
             searchQuery = controls.query,
             filterTab = controls.tab,
             restockTargetDays = controls.restockDays,
-            items = filtered,
+            items = groups.getValue(controls.tab),
             recentOperations = opRows,
             restockPlan = restockPlan,
             busy = controls.busy
@@ -353,7 +363,7 @@ class InventoryViewModel(
         StockHealthStatus.Expired -> "已过期"
         StockHealthStatus.Empty -> "已耗尽"
         StockHealthStatus.Low -> "低库存"
-        StockHealthStatus.DaysLow -> "不足7天"
+        StockHealthStatus.DaysLow -> "余量偏低"
         StockHealthStatus.Shortfall -> "需补充"
         StockHealthStatus.Expiring -> "临期"
         StockHealthStatus.Ok -> "充足"
@@ -386,7 +396,8 @@ class InventoryViewModel(
         val meds: List<MedicationEntity>,
         val rules: List<ReminderRuleEntity>,
         val ops: List<InventoryOperationEntity>,
-        val prefs: NativeUserPreferences
+        val prefs: NativeUserPreferences,
+        val photos: Map<String, String?>
     )
 
     private data class InventoryControls(

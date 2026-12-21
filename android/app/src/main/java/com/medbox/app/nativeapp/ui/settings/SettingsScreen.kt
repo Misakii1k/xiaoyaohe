@@ -47,7 +47,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -216,10 +216,10 @@ fun SettingsHomeScreen(
         contentPadding = PaddingValues(
             start = MedboxSpacing.Space4,
             end = MedboxSpacing.Space4,
-            top = MedboxSpacing.Space3,
+            top = 6.dp,
             bottom = 96.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .fillMaxSize()
             .testTag("settings_home_screen")
@@ -227,18 +227,18 @@ fun SettingsHomeScreen(
         item(key = "settings_title") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "设置",
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.weight(1f).testTag("settings_heading").semantics { heading() }
                 )
                 Surface(
                     onClick = { showProfileSheet = true },
-                    color = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     shape = MedboxPillShape,
-                    modifier = Modifier.fillMaxWidth(0.62f).testTag("settings_profile_card")
+                    modifier = Modifier.fillMaxWidth(0.68f).testTag("settings_profile_card")
                 ) {
                     Row(
                         modifier = Modifier.padding(6.dp),
@@ -256,10 +256,14 @@ fun SettingsHomeScreen(
                             Text(
                                 state.prefs.userProfileName.ifBlank { "小药盒用户" },
                                 style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("settings_profile_name")
                             )
-                            Text("在库 ${state.activeMedCount} 种", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (state.system.hasCloudSession) "已登录" else "仅本机使用",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                         Icon(Icons.Rounded.Edit, "编辑资料", Modifier.size(16.dp))
                         Spacer(Modifier.width(2.dp))
@@ -268,26 +272,50 @@ fun SettingsHomeScreen(
             }
         }
 
-        // Core daily settings group
+        item(key = "settings_overview") {
+            val usage = state.system.storageUsage
+            val metrics = listOf(
+                "在库药品" to state.activeMedCount,
+                "用药记录" to usage?.intakeLogCount,
+                "库存流水" to usage?.inventoryOpCount
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                metrics.forEachIndexed { index, (label, value) ->
+                    Column(
+                        modifier = Modifier.weight(1f)
+                            .clip(RoundedCornerShape(
+                                topStart = if (index == 0) 20.dp else 6.dp,
+                                bottomStart = if (index == 0) 20.dp else 6.dp,
+                                topEnd = if (index == metrics.lastIndex) 20.dp else 6.dp,
+                                bottomEnd = if (index == metrics.lastIndex) 20.dp else 6.dp
+                            ))
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            value?.toString() ?: "—",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(label, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
+            }
+        }
+        item(key = "settings_theme") {
+            ThemePicker(state.prefs.themePreference, viewModel::setTheme, "settings_theme_seg")
+        }
         item(key = "settings_group_daily") {
             SettingsNavCard(title = "通用设置") {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsGlyph(Icons.Rounded.Palette)
-                        Text("颜色模式", style = MaterialTheme.typography.titleSmall)
-                    }
-                    ThemePicker(state.prefs.themePreference, viewModel::setTheme, "settings_theme_seg")
-                }
                 SettingsRowItem(
                     icon = Icons.Rounded.NotificationsActive,
                     title = "时段与闹钟",
                     subtitle = when {
                         !state.prefs.notificationsEnabled -> "定时提醒已暂停"
                         !state.system.permissions.allCriticalReady -> "强提醒权限待开启"
-                        else -> "强提醒已开启 · ${state.periods.count { it.enabled }} 个时段"
+                        else -> "已开 ${state.periods.count { it.enabled }} 个时段"
                     },
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_REMINDERS) },
                     testTag = "settings_row_reminders"
@@ -295,7 +323,7 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.VolumeUp,
                     title = "外观与语音",
-                    subtitle = if (state.prefs.careModeEnabled) "大字模式 · 语音播报" else "字号、配色与语音播报",
+                    subtitle = if (state.prefs.careModeEnabled) "关怀模式" else "标准模式",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_APPEARANCE) },
                     testTag = "settings_row_appearance"
                 )
@@ -309,7 +337,7 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.CalendarMonth,
                     title = "查看用药历史",
-                    subtitle = "近 90 天服药与分药",
+                    subtitle = "近 90 天",
                     onClick = { onNavigateRoute(SecondaryRoutes.HISTORY) },
                     testTag = "settings_row_history"
                 )
@@ -322,21 +350,27 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "AI 助手",
-                    subtitle = if (state.system.hasStoredAiKey) "密钥已加密保存" else "未设置模型密钥",
+                    subtitle = if (state.system.hasStoredAiKey) "已设置密钥" else "未设置密钥",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_AI) },
                     testTag = "settings_row_ai"
                 )
                 SettingsRowItem(
                     icon = Icons.Rounded.CloudSync,
                     title = "账号与云同步",
-                    subtitle = if (state.system.hasCloudSession) "已登录 · 可扫码授权" else "扫码登录或密码登录",
+                    subtitle = when {
+                        !state.system.hasCloudSession -> "未登录"
+                        state.cloudStatusText == "云端与本机已是最新一致" ||
+                            state.cloudStatusText?.startsWith("同步完成") == true -> "上次同步成功"
+                        state.cloudStatusText?.startsWith("已登录") == true || state.cloudStatusText == null -> "已登录"
+                        else -> "查看同步状态"
+                    },
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_CLOUD) },
                     testTag = "settings_row_cloud"
                 )
                 SettingsRowItem(
                     icon = Icons.Rounded.Wifi,
                     title = "局域网同步",
-                    subtitle = if (state.prefs.lanAutoSyncEnabled) "已开启自动同步" else "扫码同步",
+                    subtitle = if (state.prefs.lanAutoSyncEnabled) "自动同步" else "手动同步",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_SYNC) },
                     testTag = "settings_row_sync"
                 )
@@ -344,8 +378,8 @@ fun SettingsHomeScreen(
                     icon = Icons.Rounded.Storage,
                     title = "备份与存储",
                     subtitle = state.system.storageUsage?.let {
-                        "数据库 ${NativeSecurityAndStorageService.formatBytes(it.dbBytes)} · 照片 ${it.photoCount} 张"
-                    } ?: "导入旧数据、清理缓存",
+                        "${it.photoCount} 张照片"
+                    } ?: "导入与清理",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_STORAGE) },
                     testTag = "settings_row_storage"
                 )
@@ -358,14 +392,14 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.SystemUpdate,
                     title = "软件更新",
-                    subtitle = "当前版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    subtitle = "v${BuildConfig.VERSION_NAME}",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_UPDATE) },
                     testTag = "settings_row_update"
                 )
                 SettingsRowItem(
                     icon = Icons.Rounded.Info,
                     title = "关于与诊断",
-                    subtitle = "通知状态检查与诊断报告",
+                    subtitle = "诊断报告",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_ABOUT) },
                     testTag = "settings_row_about"
                 )
@@ -1832,17 +1866,12 @@ private fun SettingsGlyph(icon: ImageVector) {
     val accent = LocalGroupAccent.current
     val baseBg = accent?.bg ?: MaterialTheme.colorScheme.primaryContainer
     val baseFg = accent?.fg ?: MaterialTheme.colorScheme.primary
-    val gradientBrush = remember(baseBg, baseFg) {
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(baseBg, baseFg.copy(alpha = 0.22f))
-        )
-    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(if (MedboxThemeTokens.careMode) 40.dp else 36.dp)
+            .size(if (MedboxThemeTokens.careMode) 36.dp else 30.dp)
             .clip(MedboxPillShape)
-            .background(gradientBrush)
+            .background(baseBg)
     ) {
         Icon(icon, null, Modifier.size(18.dp), tint = baseFg)
     }
@@ -1909,7 +1938,7 @@ private fun SettingsNavCard(
             text = title,
             style = MaterialTheme.typography.labelMedium,
             color = accent?.fg ?: MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp).semantics { heading() }
+            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp).semantics { heading() }
         )
         androidx.compose.runtime.CompositionLocalProvider(LocalGroupAccent provides accent) {
             Column(
@@ -1933,8 +1962,8 @@ private fun SettingsRowItem(
     val scale by animateFloatAsState(if (pressed) 0.975f else 1f, medboxSpatial(), label = "settingsPress")
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(4.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
@@ -1947,17 +1976,29 @@ private fun SettingsRowItem(
             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             SettingsGlyph(icon)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val compact = !MedboxThemeTokens.careMode &&
+                    maxWidth >= 218.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                if (compact) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.weight(1f))
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    Column {
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

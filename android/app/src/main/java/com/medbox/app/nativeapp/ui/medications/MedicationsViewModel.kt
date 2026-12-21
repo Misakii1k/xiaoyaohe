@@ -64,7 +64,8 @@ data class MedicationCardUi(
     val photoPath: String?,
     val updatedAt: Long,
     val remainingValue: Double?,
-    val selected: Boolean
+    val selected: Boolean,
+    val daysLeft: Int? = null
 )
 
 data class MedicationsUiState(
@@ -411,6 +412,13 @@ class MedicationsViewModel(
                 photoPath = photoByMed[med.id]?.filePath,
                 updatedAt = med.updatedAt,
                 remainingValue = inventory?.remaining,
+                daysLeft = if (inventory != null && inventory.remaining > 0 && !isExpired) {
+                    val daily = InventoryDomainService.estimateDailyConsumption(med, enabledRules).first
+                    if (daily > 0) {
+                        val days = (inventory.remaining / daily).toInt()
+                        daysUntilExpiry?.let { minOf(days, it + 1) } ?: days
+                    } else null
+                } else null,
                 selected = med.id in controls.selectedIds
             )
         }
