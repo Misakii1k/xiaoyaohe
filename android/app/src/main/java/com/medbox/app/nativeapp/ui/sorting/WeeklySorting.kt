@@ -3,6 +3,7 @@ package com.medbox.app.nativeapp.ui.sorting
 import androidx.room.withTransaction
 import com.medbox.app.nativeapp.NativeAppContainer
 import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
+import com.medbox.app.nativeapp.data.preferences.SortTtsRate
 import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine as Schedule
 import kotlinx.coroutines.CancellationException
@@ -153,21 +154,13 @@ internal class WeeklySorting(
         state.value = state.value.copy(draft = null, notice = "")
     }
 
-    fun speak() {
+    fun speak(rate: SortTtsRate) {
         val cur = state.value
+        if (!cur.active || cur.busy) return
         val draft = cur.draft ?: return
         val plan = cur.plan ?: return
         val card = plan.cards.getOrNull(draft.index) ?: return
-        val through = draft.ends[card.id] ?: card.limit
-        val slots = listOf("早上", "中午", "晚上", "睡前")
-        val text = card.cells.take(through + 1).withIndex().filter { it.value.amount > 0 }
-            .groupBy { it.index / 4 }.map { (day, items) ->
-                val date = LocalDate.parse(plan.dates[day])
-                "${date.monthValue}月${date.dayOfMonth}日，" + items.joinToString("，") {
-                    slots[it.index % 4] + num(it.value.amount) + card.unit
-                }
-            }.joinToString("。")
-        app.ttsController.speak("${card.name}，本次分装${num(card.quantity(through))}${card.unit}。$text")
+        app.ttsController.speak(weeklySpeech(card, plan.dates, draft.ends[card.id]), rate)
     }
 
     fun confirm() {

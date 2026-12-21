@@ -67,6 +67,7 @@ internal fun WeeklyWizard(
     onEnd: (Int) -> Unit,
     onMove: (Int) -> Unit,
     onExit: () -> Unit,
+    autoSpeak: Boolean,
     onSpeak: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier
@@ -76,6 +77,27 @@ internal fun WeeklyWizard(
     val end = card?.end(ends) ?: -1
     var adjusting by remember(card?.id) { mutableStateOf(false) }
     var showPhoto by remember(card?.id) { mutableStateOf(false) }
+    val photo = key(card?.id, card?.photo) { rememberPackagePhoto(card?.photo) }
+    var preview by remember(card?.id) { mutableStateOf(false) }
+    var inspected by remember(card?.id) { mutableStateOf(false) }
+    var spoken by remember(card?.id) { mutableStateOf(false) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val live by lifecycle.currentStateFlow.collectAsState()
+    val resumed = live == androidx.lifecycle.Lifecycle.State.RESUMED
+    val currentSpeak by rememberUpdatedState(onSpeak)
+    LaunchedEffect(card?.id, resumed, autoSpeak) {
+        if (resumed && card != null && autoSpeak && !spoken) {
+            spoken = true
+            currentSpeak()
+        }
+    }
+    LaunchedEffect(card?.id, photo, resumed, inspected) {
+        if (photo == null || !resumed || inspected) return@LaunchedEffect
+        preview = true
+        kotlinx.coroutines.delay(4000)
+        preview = false
+        inspected = true
+    }
     val reduced = MedboxThemeTokens.reducedMotion
     val motion = com.medbox.app.nativeapp.ui.theme.medboxSpatialSlow<Float>()
     val gentle = MedboxThemeTokens.gentleMotion
@@ -116,7 +138,7 @@ internal fun WeeklyWizard(
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
             )
             if (card == null) Spacer(Modifier.width(MedboxThemeTokens.minTouchTarget))
-            else MedboxIconButton(Icons.Rounded.Replay, "重听用量", onSpeak, enabled = !busy)
+            else MedboxIconButton(Icons.Rounded.Replay, "重听用量", { spoken = true; onSpeak() }, enabled = !busy)
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             val steps = count.coerceIn(1, 32)
@@ -145,10 +167,10 @@ internal fun WeeklyWizard(
                 Summary(plan, ends, busy, onMove, moving)
             } else {
                 val hero: @Composable () -> Unit = {
-                    MedicineHeader(card, end, size, wide, photoMotion, { showPhoto = true })
+                    MedicineHeader(card, photo, end, size, wide, photoMotion) { inspected = true; showPhoto = true }
                     Spacer(Modifier.height(4.dp))
                     MedboxButton(
-                        text = if (end < 0) "本盒暂不分" else "分到 ${dayLabel(plan.dates[end / 4])} · ${slots[end % 4]}",
+                        text = if (end < 0) "本盒暂不分" else "分到 ${weekdayLabel(plan.dates[end / 4])} · ${slots[end % 4]}",
                         onClick = { adjusting = true },
                         leadingIcon = Icons.Rounded.ExpandMore,
                         enabled = !busy && card.quantity(card.limit) > 0.0,
@@ -159,7 +181,7 @@ internal fun WeeklyWizard(
                 val board: @Composable () -> Unit = {
                     DoseGrid(plan.dates, card, end, rowHeight, moving)
                 }
-                val scroll = Modifier.verticalScroll(rememberScrollState())
+                val scroll = Modifier.verticalScroll(key(card.id) { rememberScrollState() })
                 if (wide) {
                     Row(scroll, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(.4f)) { hero() }
@@ -169,6 +191,14 @@ internal fun WeeklyWizard(
                     Column(scroll) {
                         hero()
                         board()
+                    }
+                }
+                if (photo != null) {
+                    key(card.id) {
+                        PackageSpotlight(card, photo, preview, wide, size, maxHeight, maxWidth) {
+                            inspected = true
+                            preview = false
+                        }
                     }
                 }
             }
@@ -207,16 +237,16 @@ internal fun WeeklyWizard(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(card.name, style = MaterialTheme.typography.titleMedium)
                 Text(card.spec, style = MaterialTheme.typography.bodyMedium)
-                MedicineImage(card, Modifier.fillMaxWidth().height(300.dp))
+                MedicineImage(card, photo, Modifier.fillMaxWidth().height(300.dp))
             }
         }
     }
 }
 
 @Composable
-private fun MedicineImage(card: WeeklyCard, modifier: Modifier) = key(card.id, card.photo) {
-    val photo by produceState<ImageBitmap?>(null) {
-        val path = card.photo ?: return@produceState
+private fun rememberPackagePhoto(path: String?): ImageBitmap? {
+    val photo by produceState<ImageBitmap?>(null, path) {
+        if (path == null) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
@@ -227,6 +257,11 @@ private fun MedicineImage(card: WeeklyCard, modifier: Modifier) = key(card.id, c
             }.getOrNull()
         }
     }
+    return photo
+}
+
+@Composable
+private fun MedicineImage(card: WeeklyCard, photo: ImageBitmap?, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
         val bitmap = photo
         if (bitmap == null) {
@@ -240,7 +275,7 @@ private fun MedicineImage(card: WeeklyCard, modifier: Modifier) = key(card.id, c
 
 @Composable
 private fun MedicineHeader(
-    card: WeeklyCard, end: Int, size: Dp, wide: Boolean, moving: Modifier, onClick: () -> Unit
+    card: WeeklyCard, photo: ImageBitmap?, end: Int, size: Dp, wide: Boolean, moving: Modifier, onClick: () -> Unit
 ) {
     val qty = card.quantity(end)
     val missing = (card.needed - qty).coerceAtLeast(0.0)
@@ -261,14 +296,64 @@ private fun MedicineHeader(
         shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         if (wide) {
             Column(moving.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                MedicineImage(card, Modifier.fillMaxWidth().height(size))
+                MedicineImage(card, photo, Modifier.fillMaxWidth().height(size))
                 info()
             }
         } else {
             Row(moving.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                MedicineImage(card, Modifier.size(size))
+                MedicineImage(card, photo, Modifier.size(size))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) { info() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackageSpotlight(
+    card: WeeklyCard, photo: ImageBitmap, expanded: Boolean, wide: Boolean,
+    thumb: Dp, height: Dp, width: Dp, dismiss: () -> Unit
+) {
+    val motion = com.medbox.app.nativeapp.ui.theme.medboxSpatialSlow<Float>()
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        if (expanded) 1f else 0f, motion, label = "packageSpotlight"
+    )
+    if (progress <= 0f || height < 156.dp) return
+    val p = progress.coerceIn(0f, 1f)
+    val colors = MaterialTheme.colorScheme
+    val baseWidth = if (wide) (width - 12.dp) * .4f else width
+    val baseHeight = if (wide) thumb + 104.dp else thumb + 16.dp
+    val targetHeight = minOf(height, width * 1.2f + 92.dp)
+    val imageWidth = if (wide) baseWidth - 20.dp else thumb
+    val inset = (if (wide) 10.dp else 8.dp) + 5.dp * p
+    val labelHeight = minOf(92.dp, targetHeight * .28f)
+    // Overlay the stationary grid. Only the frame and the single decoded package image grow.
+    Surface(
+        onClick = dismiss, shape = RoundedCornerShape(24.dp + 10.dp * p),
+        color = colors.primary, contentColor = colors.onPrimary,
+        modifier = Modifier.width(baseWidth + (width - baseWidth) * p)
+            .height(baseHeight + (targetHeight - baseHeight) * p)
+            .graphicsLayer { alpha = (p * 3.5f).coerceAtMost(1f) }
+            .testTag("weekly_photo_spotlight")
+    ) {
+        Box(Modifier.padding(inset)) {
+            val imageH = thumb + (targetHeight - labelHeight - inset * 2 - thumb) * p
+            Image(photo, "核对${card.name}药盒，点按收起", contentScale = ContentScale.Fit,
+                modifier = Modifier.align(Alignment.TopStart)
+                    .width(imageWidth + (width - inset * 2 - imageWidth) * p)
+                    .height(imageH.coerceAtLeast(1.dp))
+                    .clip(RoundedCornerShape(18.dp + 6.dp * p)).background(colors.surface))
+            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(labelHeight)
+                .graphicsLayer { alpha = ((p - .77f) / .23f).coerceIn(0f, 1f) }
+                .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(card.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        maxLines = if (card.spec.isBlank()) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    if (card.spec.isNotBlank()) Text(card.spec, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                androidx.compose.material3.Icon(Icons.Rounded.ExpandMore, "收起药盒",
+                    Modifier.graphicsLayer { rotationZ = 180f })
             }
         }
     }
@@ -279,7 +364,7 @@ private fun DoseGrid(dates: List<String>, card: WeeklyCard, end: Int, rowHeight:
     val palette = MedboxThemeTokens.extendedColors
     val colors = MaterialTheme.colorScheme
     val regular = palette.ok.copy(fg = colors.onPrimaryContainer, bg = colors.primaryContainer)
-    val labels = remember(dates) { dates.map(::dayLabel) }
+    val labels = remember(dates) { dates.map(::weekdayLabel) }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -359,7 +444,7 @@ private fun CutoffSheet(
             dates.forEachIndexed { day, iso ->
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(dayLabel(iso), Modifier.weight(1.42f), style = MaterialTheme.typography.labelMedium)
+                    Text(weekdayLabel(iso), Modifier.weight(1.42f), style = MaterialTheme.typography.labelMedium)
                     slots.forEachIndexed { i, name ->
                         val pos = day * 4 + i
                         val amount = card.cells[pos].amount

@@ -160,7 +160,8 @@ fun SortingScreen(
             onEnd = { weekly.move(draft.index, draft.index, it) },
             onMove = { weekly.move(draft.index, it) },
             onExit = weekly::exit,
-            onSpeak = weekly::speak,
+            autoSpeak = state.ttsEnabled && !state.loading,
+            onSpeak = { weekly.speak(state.ttsRate) },
             onConfirm = weekly::confirm,
             modifier = modifier.padding(bottom = 86.dp)
         )
