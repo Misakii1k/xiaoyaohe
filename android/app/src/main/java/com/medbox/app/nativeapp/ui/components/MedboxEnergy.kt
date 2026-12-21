@@ -189,6 +189,7 @@ fun MedboxGradientIconBadge(
 
 /**
  * Material 3 Expressive wavy linear progress indicator with spring progression & gradient energy.
+ * Track renders only on the remaining uncompleted segment with a clean rounded gap (never poking under the wave).
  */
 @Composable
 fun MedboxWavyLinearProgress(
@@ -204,7 +205,8 @@ fun MedboxWavyLinearProgress(
         animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.74f, stiffness = 320f),
         label = "wavyLinearProgress"
     )
-    val phase = if (animatedProgress > 0.01f) workPhase(1800) else null
+    val isActiveWave = animatedProgress in 0.02f..0.985f
+    val phase = if (isActiveWave) workPhase(1800) else null
     val brush = remember(colors) { Brush.horizontalGradient(colors) }
 
     Canvas(
@@ -216,16 +218,25 @@ fun MedboxWavyLinearProgress(
         val cy = size.height / 2f
         val startX = strokePx / 2f
         val maxEndX = size.width - strokePx / 2f
-        drawLine(
-            color = trackColor,
-            start = Offset(startX, cy),
-            end = Offset(maxEndX, cy),
-            strokeWidth = strokePx,
-            cap = StrokeCap.Round
-        )
-        val endX = startX + (maxEndX - startX) * animatedProgress
+        val span = (maxEndX - startX).coerceAtLeast(0f)
+        val endX = startX + span * animatedProgress
+        val gapPx = 6.dp.toPx()
+
+        // Remaining track only (clean M3 Expressive split track)
+        val trackStart = if (animatedProgress <= 0.005f) startX else (endX + gapPx)
+        if (trackStart < maxEndX) {
+            drawLine(
+                color = trackColor,
+                start = Offset(trackStart, cy),
+                end = Offset(maxEndX, cy),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
+        }
+
         if (endX > startX + 2f) {
-            val amplitude = (size.height - strokePx) * 0.30f
+            val taper = sin(PI * animatedProgress.toDouble()).toFloat().coerceIn(0f, 1f)
+            val amplitude = (size.height - strokePx) * 0.24f * taper
             val wavelength = 24.dp.toPx()
             val phaseRad = (phase?.value ?: 0f) * (2.0 * PI).toFloat()
             val path = Path()
@@ -241,10 +252,11 @@ fun MedboxWavyLinearProgress(
                 }
                 x += 3f
             }
+            path.lineTo(endX, cy + amplitude * sin((endX / wavelength) * 2.0 * PI - phaseRad).toFloat())
             drawPath(
                 path = path,
                 brush = brush,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                style = Stroke(width = strokePx, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
             )
         }
     }
@@ -252,6 +264,8 @@ fun MedboxWavyLinearProgress(
 
 /**
  * Material 3 Expressive wavy circular progress ring (for Today hero adherence ring).
+ * - Remaining track draws only on the uncompleted arc with clean rounded gap (never overlaps behind wave).
+ * - Wave amplitude smoothly tapers to 0 at 0% and 100%, forming a crisp full celebratory ring at 100%.
  */
 @Composable
 fun MedboxWavyCircularProgress(
@@ -267,41 +281,77 @@ fun MedboxWavyCircularProgress(
         animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.76f, stiffness = 300f),
         label = "wavyCircularProgress"
     )
-    val phase = if (animatedProgress > 0.01f) workPhase(2600) else null
+    val isActiveWave = animatedProgress in 0.02f..0.985f
+    val phase = if (isActiveWave) workPhase(2600) else null
     val brush = remember(colors) { Brush.linearGradient(colors) }
 
     Canvas(modifier = modifier) {
         val strokePx = strokeWidth.toPx()
-        val amplitude = 2.2.dp.toPx()
-        val baseRadius = (size.minDimension / 2f) - strokePx / 2f - amplitude
+        val maxAmp = 1.6.dp.toPx()
+        val baseRadius = (size.minDimension / 2f) - strokePx / 2f - maxAmp
         val cx = size.width / 2f
         val cy = size.height / 2f
-        drawCircle(
-            color = trackColor,
-            radius = baseRadius,
-            center = Offset(cx, cy),
-            style = Stroke(width = strokePx)
-        )
-        if (animatedProgress > 0.005f) {
-            val totalAngle = 2.0 * PI * animatedProgress
-            val startAngle = -PI / 2.0
-            val waves = 8.0
-            val phaseRad = (phase?.value ?: 0f) * (2.0 * PI).toFloat()
-            val steps = (120 * animatedProgress).toInt().coerceAtLeast(16)
-            val path = Path()
-            for (i in 0..steps) {
-                val frac = i.toDouble() / steps.toDouble()
-                val angle = startAngle + totalAngle * frac
-                val r = baseRadius + amplitude * sin(waves * (angle - startAngle) - phaseRad).toFloat()
-                val x = cx + (r * cos(angle)).toFloat()
-                val y = cy + (r * sin(angle)).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(
-                path = path,
+        val arcTopLeft = Offset(cx - baseRadius, cy - baseRadius)
+        val arcSize = Size(baseRadius * 2f, baseRadius * 2f)
+
+        if (animatedProgress <= 0.005f) {
+            drawCircle(
+                color = trackColor,
+                radius = baseRadius,
+                center = Offset(cx, cy),
+                style = Stroke(width = strokePx)
+            )
+            return@Canvas
+        }
+
+        if (animatedProgress >= 0.992f) {
+            drawCircle(
                 brush = brush,
+                radius = baseRadius,
+                center = Offset(cx, cy),
+                style = Stroke(width = strokePx)
+            )
+            return@Canvas
+        }
+
+        // Clean split track only on remaining arc with rounded gap
+        val sweepDeg = 360f * animatedProgress
+        val gapDeg = 12f
+        val remainingSweep = (360f - sweepDeg - gapDeg * 2f).coerceAtLeast(0f)
+        if (remainingSweep > 2f) {
+            drawArc(
+                color = trackColor,
+                startAngle = -90f + sweepDeg + gapDeg,
+                sweepAngle = remainingSweep,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
         }
+
+        // Smooth wavy active arc with tapered amplitude
+        val taper = sin(PI * animatedProgress.toDouble()).toFloat().coerceIn(0f, 1f)
+        val amplitude = maxAmp * taper
+        val totalAngle = 2.0 * PI * animatedProgress
+        val startAngle = -PI / 2.0
+        val waves = 6.0
+        val phaseRad = (phase?.value ?: 0f) * (2.0 * PI).toFloat()
+        val steps = (120 * animatedProgress).toInt().coerceAtLeast(24)
+        val path = Path()
+        for (i in 0..steps) {
+            val frac = i.toDouble() / steps.toDouble()
+            val angle = startAngle + totalAngle * frac
+            val edgeTaper = sin(PI * frac).toFloat().coerceIn(0f, 1f)
+            val r = baseRadius + amplitude * edgeTaper * sin(waves * (angle - startAngle) - phaseRad).toFloat()
+            val x = cx + (r * cos(angle)).toFloat()
+            val y = cy + (r * sin(angle)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(
+            path = path,
+            brush = brush,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        )
     }
 }

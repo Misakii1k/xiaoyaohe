@@ -2,8 +2,15 @@
 
 Updated: 2026-12-21
 Integration branch: main / workspace/gpt
-Product version: 1.5.6 (versionCode 118)
-Latest integration tag: v1.5.6
+Product version: 1.5.7 (versionCode 119)
+Latest integration tag: v1.5.7
+
+## Release v1.5.7 (versionCode 119, workspace/gpt)
+
+- **药品照片云同步与今日页缩略图**：`CloudSyncCoordinator` 补齐 `photos` 双向同步（自动从头回填历史云端药盒照片、支持上传本地照片），`TodayViewModel`/`TodayScreen` 待服药品行直接展示药盒缩略图。
+- **修复首页百分比波浪圆环与波浪进度条**：`MedboxWavyCircularProgress`/`MedboxWavyLinearProgress` 改为 M3 Expressive 分段底轨与端点波幅平滑收口，消除波浪下方底轨重影，并移除 `TodayProgressCard` 双重弹簧动画。
+- **AI 助手 Markdown 与多类型 Intelligent UI 卡片**：新增原生 `AssistantMarkdownContent`（标题、加粗/斜体/行内代码/删除线/链接、无序/有序列表、引用、代码块、表格与分隔线），并为用药安排、服药统计、库存状态、参考来源、提示与导航等多种智能卡片升级顶部渐变色带、图标徽章与连体圆角行。
+- **发布说明**：`docs/releases/1.5.7.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.5.6 (versionCode 118, workspace/gpt)
 

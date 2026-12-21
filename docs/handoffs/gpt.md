@@ -3,8 +3,14 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
-Status: 已发布纯原生 Android 修复版 v1.5.6 (versionCode 118)。
-Latest implementation commit: 0c62e48
+Status: 已发布纯原生 Android 正式版 v1.5.7 (versionCode 119)。
+Latest implementation commit: 49c2b24
+
+## 2026-12-21 Release v1.5.7 (versionCode 119)
+
+- 补齐 `CloudSyncCoordinator` 药盒照片 `photos` 双向同步（本地无图时自动从游标 0 回填），并在今日页待服药品行展示真实药品缩略图。
+- 修复 `MedboxWavyCircularProgress`/`MedboxWavyLinearProgress` 波浪下底轨重叠问题，按 M3 Expressive 规范拆分剩余轨道并在 0%/100% 平滑收口。
+- 新增 `AssistantMarkdown.kt` 原生富文本 Markdown 渲染，并全面升级 `AssistantStructuredCard` 适配多种 Intelligent UI 卡片（顶部渐变色带、渐变图标徽章、连体圆角行与原位打卡）。
 
 ## 2026-12-21 Release v1.5.6 (versionCode 118)
 

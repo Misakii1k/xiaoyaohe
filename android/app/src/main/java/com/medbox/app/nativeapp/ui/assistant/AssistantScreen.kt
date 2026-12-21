@@ -39,13 +39,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -615,7 +619,11 @@ private fun AssistantMessageBubble(
                             }
                         }
                     }
-                    Text(text = message.content, style = MaterialTheme.typography.bodyLarge)
+                    if (isUser) {
+                        Text(text = message.content, style = MaterialTheme.typography.bodyLarge)
+                    } else {
+                        AssistantMarkdownContent(markdown = message.content)
+                    }
                 }
             }
 
@@ -644,6 +652,14 @@ private fun AssistantStructuredCard(
     onNavigateRoute: (String) -> Unit
 ) {
     val (stateEnter, stateExit) = medboxStateTransitions()
+    val (accentColors, headerIcon) = when (block.type) {
+        "schedule" -> MedboxAccents.todayGradient to Icons.Rounded.Schedule
+        "adherence" -> MedboxAccents.intelligence to Icons.Rounded.BarChart
+        "stock", "inventory" -> MedboxAccents.inventoryGradient to Icons.Rounded.Inventory2
+        "search_refs", "citations" -> MedboxAccents.medsGradient to Icons.Rounded.AutoAwesome
+        "tips", "warning", "alert" -> MedboxAccents.sortingGradient to Icons.Rounded.Info
+        else -> MedboxAccents.intelligence to Icons.Rounded.Medication
+    }
     Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -651,20 +667,45 @@ private fun AssistantStructuredCard(
             .fillMaxWidth()
             .testTag("assistant_card_${block.type}")
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-            modifier = Modifier.padding(MedboxSpacing.Space4)
-        ) {
-            if (block.title.isNotBlank()) {
-                Text(text = block.title, style = MaterialTheme.typography.titleMedium)
-            }
-            if (block.subtitle.isNotBlank()) {
-                Text(
-                    text = block.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            com.medbox.app.nativeapp.ui.components.MedboxEnergyAccentBar(
+                colors = accentColors,
+                height = 3.5.dp
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+                modifier = Modifier.padding(MedboxSpacing.Space4)
+            ) {
+                if (block.title.isNotBlank() || block.subtitle.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        com.medbox.app.nativeapp.ui.components.MedboxGradientIconBadge(
+                            icon = headerIcon,
+                            colors = accentColors,
+                            size = 34.dp,
+                            iconSize = 18.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (block.title.isNotBlank()) {
+                                Text(
+                                    text = block.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (block.subtitle.isNotBlank()) {
+                                Text(
+                                    text = block.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
 
             when (block.type) {
                 "schedule" -> {
@@ -774,54 +815,82 @@ private fun AssistantStructuredCard(
                     }
                 }
 
-                "stock" -> {
-                    block.stockItems.forEach { st ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(text = st.medName, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = st.remainingText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                "stock", "inventory" -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        block.stockItems.forEachIndexed { idx, st ->
+                            Surface(
+                                shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(
+                                    index = idx,
+                                    totalCount = block.stockItems.size,
+                                    outerRadius = 18.dp,
+                                    innerRadius = 6.dp
+                                ),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = st.medName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = st.remainingText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    val tone = when (st.tone) {
+                                        "ok" -> MedboxStatusTone.Ok
+                                        "warn" -> MedboxStatusTone.Warn
+                                        "danger" -> MedboxStatusTone.Danger
+                                        else -> MedboxStatusTone.Muted
+                                    }
+                                    MedboxStatusBadge(label = st.statusLabel, tone = tone)
+                                }
                             }
-                            val tone = when (st.tone) {
-                                "ok" -> MedboxStatusTone.Ok
-                                "warn" -> MedboxStatusTone.Warn
-                                "danger" -> MedboxStatusTone.Danger
-                                else -> MedboxStatusTone.Muted
-                            }
-                            MedboxStatusBadge(label = st.statusLabel, tone = tone)
                         }
                     }
                 }
 
-                "search_refs" -> {
+                "search_refs", "citations" -> {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                         verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
                     ) {
                         block.searchRefs.forEach { ref ->
-                            MedboxStatusBadge(label = ref.title, tone = MedboxStatusTone.Info)
+                            MedboxStatusBadge(
+                                label = ref.title,
+                                tone = MedboxStatusTone.Info,
+                                icon = Icons.Rounded.AutoAwesome
+                            )
                         }
                     }
                 }
 
-                "nav" -> {
+                "nav", "action" -> {
                     val route = block.navRoute
                     if (!route.isNullOrBlank()) {
                         MedboxButton(
                             text = block.navLabel ?: "前往查看",
                             onClick = { onNavigateRoute(route) },
                             variant = MedboxButtonVariant.Tonal,
+                            leadingIcon = Icons.Rounded.ChevronRight,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
+            }
             }
         }
     }

@@ -12,6 +12,9 @@ import com.medbox.app.nativeapp.data.entity.ScheduleRevisionEntity
 import com.medbox.app.nativeapp.data.preferences.NativePreferencesStore
 import com.medbox.app.nativeapp.data.preferences.ThemePreference
 import com.medbox.app.nativeapp.data.repository.MedboxJson
+import com.medbox.app.nativeapp.data.repository.PhotoStorageRepository
+import java.io.File
+import java.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import org.json.JSONArray
@@ -44,6 +47,7 @@ class CloudSyncCoordinator(
     private val db: MedboxDatabase,
     private val preferencesStore: NativePreferencesStore,
     private val client: CloudSyncClient,
+    private val photoStorageRepository: PhotoStorageRepository? = null,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
     suspend fun synchronize(): CloudSyncSummary {
@@ -65,6 +69,12 @@ class CloudSyncCoordinator(
             val baseMap = parseStringMap(savedState?.baseJson)
             val localHashes = parseStringMap(savedState?.localHashesJson)
 
+            // Backfill cloud photos once from cursor 0 if upgrading from a build without photo sync
+            if (round == 1 && photoStorageRepository != null && cursor > 0L && db.photoDao().listAll().isEmpty()) {
+                cursor = 0L
+                skipRevs.clear()
+            }
+
             // 1. Paginated pull
             val pulledItems = mutableListOf<CloudSyncPullEntry>()
             var hasMore = true
@@ -80,6 +90,7 @@ class CloudSyncCoordinator(
             // 2. Decrypt remote entries
             val remoteMedsById = LinkedHashMap<String, CloudMedicineBundle>()
             val remotePeriodsBySlot = LinkedHashMap<String, ReminderPeriodEntity>()
+            val remotePhotosById = LinkedHashMap<String, JSONObject>()
             var remoteProfileName: String? = null
             var remoteAppearance: Pair<ThemePreference?, Boolean?>? = null
 
@@ -106,6 +117,12 @@ class CloudSyncCoordinator(
                         val period = decodeWebReminderPeriod(value)
                         if (period != null) {
                             remotePeriodsBySlot[period.slot] = period
+                        }
+                    }
+                    "photos" -> {
+                        val photoId = docId.ifBlank { value.optString("id") }
+                        if (photoId.isNotBlank() && value.optString("medId").isNotBlank() && value.optString("blob").isNotBlank()) {
+                            remotePhotosById[photoId] = value
                         }
                     }
                     "profile" -> {
@@ -178,6 +195,36 @@ class CloudSyncCoordinator(
             }
             totalMergedMeds += appliedMeds.size
             totalMergedPeriods += appliedPeriods.size
+
+            // Persist synced medication photos (decoded from Web `<mime>,<base64>` wire format)
+            val photoRepo = photoStorageRepository
+            if (photoRepo != null && remotePhotosById.isNotEmpty()) {
+                val existingPhotosByMed = db.photoDao().listAll().groupBy { it.medId }
+                for ((photoId, photoVal) in remotePhotosById) {
+                    val medId = photoVal.optString("medId").trim()
+                    if (medId.isEmpty()) continue
+                    val remoteAt = photoVal.optLong("at", clock())
+                    val existing = existingPhotosByMed[medId]?.maxByOrNull { it.at }
+                    val fileExists = existing != null && File(existing.filePath).isFile
+                    if (existing != null && fileExists && existing.at > remoteAt) {
+                        continue
+                    }
+                    val mainDecoded = decodeCloudPhotoBlob(photoVal.optString("blob")) ?: continue
+                    val origDecoded = photoVal.optString("originalBlob").takeIf { it.isNotBlank() }?.let { decodeCloudPhotoBlob(it) }
+                    val photoKind = photoVal.optString("kind").ifBlank { "original" }
+                    runCatching {
+                        photoRepo.saveReplacementPhoto(
+                            photoId = photoId,
+                            medId = medId,
+                            bytes = mainDecoded.second,
+                            mimeType = mainDecoded.first,
+                            kind = photoKind,
+                            originalBytes = origDecoded?.second,
+                            atMillis = remoteAt
+                        )
+                    }
+                }
+            }
 
             // Apply synced profile / appearance preferences if present
             if (!remoteProfileName.isNullOrBlank()) {
@@ -331,7 +378,49 @@ class CloudSyncCoordinator(
             out[recordId] = LocalSyncDocSpec(payload.toString(), null)
         }
 
+        val pushPhotoRepo = photoStorageRepository
+        if (pushPhotoRepo != null) {
+            val localPhotos = db.photoDao().listAll()
+            for (photo in localPhotos) {
+                val bytes = runCatching { pushPhotoRepo.readPhotoBytes(photo) }.getOrNull() ?: continue
+                if (bytes.isEmpty()) continue
+                val mime = photo.mimeType.ifBlank { "image/jpeg" }
+                val encodedBlob = "$mime,${Base64.getEncoder().encodeToString(bytes)}"
+                val valueObj = JSONObject().apply {
+                    put("id", photo.id)
+                    put("medId", photo.medId)
+                    put("kind", photo.kind.ifBlank { "original" })
+                    put("at", photo.at)
+                    put("blob", encodedBlob)
+                }
+                val docObj = JSONObject().apply {
+                    put("kind", "photos")
+                    put("id", photo.id)
+                    put("value", valueObj)
+                }
+                val payload = JSONObject().apply {
+                    put("kind", "photos")
+                    put("doc", docObj)
+                    put("updatedAt", photo.at)
+                }
+                val recordId = CloudCrypto.computeCloudRecordId("photos", photo.id)
+                out[recordId] = LocalSyncDocSpec(payload.toString(), null)
+            }
+        }
+
         return out
+    }
+
+    private fun decodeCloudPhotoBlob(raw: String): Pair<String, ByteArray>? {
+        val comma = raw.indexOf(',')
+        if (comma <= 0 || comma >= raw.lastIndex) return null
+        val header = raw.substring(0, comma).trim()
+        val mime = header.removePrefix("data:").substringBefore(';').trim().lowercase()
+        if (!mime.startsWith("image/")) return null
+        val b64 = raw.substring(comma + 1).trim().replace('-', '+').replace('_', '/')
+        val bytes = runCatching { Base64.getDecoder().decode(b64) }.getOrNull() ?: return null
+        if (bytes.isEmpty()) return null
+        return mime to bytes
     }
 
     private data class LocalSnapshotTuple(

@@ -45,7 +45,8 @@ data class TodayDoseItemUi(
     val isLowStock: Boolean,
     val status: TodayDoseStatus,
     val actedAtMillis: Long?,
-    val preDeducted: Boolean
+    val preDeducted: Boolean,
+    val photoPath: String? = null
 )
 
 data class TodaySlotGroupUi(
@@ -121,14 +122,21 @@ class TodayViewModel(
         container.intakeAndInventoryRepository.observeIntakeLogs(start, end)
     }
 
-    private val dataSourcesFlow = combine(
+    private val baseDataFlow = combine(
         container.medicationRepository.observeActiveMedications(),
         container.medicationRepository.observeActiveRules(),
         container.medicationRepository.observeScheduleRevisions(),
         container.medicationRepository.observeReminderPeriods(),
         dayLogsFlow
     ) { meds, rules, revisions, periods, logs ->
-        TodayDataBundle(meds, rules, revisions, periods, logs)
+        TodayDataBundle(meds, rules, revisions, periods, logs, emptyList())
+    }
+
+    private val dataSourcesFlow = combine(
+        baseDataFlow,
+        container.photoStorageRepository.observeAllPhotos()
+    ) { base, photos ->
+        base.copy(photos = photos)
     }
 
     val uiState: StateFlow<TodayUiState> = combine(
@@ -279,6 +287,10 @@ class TodayViewModel(
         )
         val projections = MedicationScheduleEngine.projectScheduleDate(revisions, selectedDate, zone)
 
+        val photoByMed = bundle.photos
+            .groupBy { it.medId }
+            .mapValues { (_, list) -> list.maxByOrNull { it.at }?.filePath }
+
         val doseItems = projections.mapNotNull { proj ->
             val occ = proj.occurrence ?: return@mapNotNull null
             val med = medsById[occ.medId] ?: return@mapNotNull null
@@ -329,7 +341,8 @@ class TodayViewModel(
                 isLowStock = isLowStock,
                 status = status,
                 actedAtMillis = log?.actedAt,
-                preDeducted = log?.preDeducted ?: IntakeAndInventoryRepository.isOccurrencePreDeducted(med, occ.id, selectedDate)
+                preDeducted = log?.preDeducted ?: IntakeAndInventoryRepository.isOccurrencePreDeducted(med, occ.id, selectedDate),
+                photoPath = photoByMed[med.id]
             )
         }
 
@@ -450,7 +463,8 @@ class TodayViewModel(
         val rules: List<ReminderRuleEntity>,
         val revisions: List<ScheduleRevisionEntity>,
         val periods: List<ReminderPeriodEntity>,
-        val logs: List<IntakeLogEntity>
+        val logs: List<IntakeLogEntity>,
+        val photos: List<com.medbox.app.nativeapp.data.entity.PhotoEntity> = emptyList()
     )
 
     companion object {

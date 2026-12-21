@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -514,11 +515,6 @@ private fun TodayProgressCard(
     modifier: Modifier = Modifier
 ) {
     val total = state.totalCount
-    val progress by animateFloatAsState(
-        targetValue = state.progressFraction.coerceIn(0f, 1f),
-        animationSpec = medboxSpatial(),
-        label = "todayProgress"
-    )
     val percent = (state.progressFraction * 100).toInt()
     val (riseEnter, riseExit) = medboxRiseTransitions()
 
@@ -573,10 +569,6 @@ private fun TodayProgressCard(
             }
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize)) {
                 val track = MaterialTheme.colorScheme.surface
-                val primary = MaterialTheme.colorScheme.primary
-                val brush = remember(primary) {
-                    Brush.linearGradient(MedboxAccents.intelligence)
-                }
                 // Skipped doses count towards handled progress, but never celebrate them as taken.
                 val allTaken = state.isSelectedToday && total > 0 && state.takenCount == total
                 val pulse = remember(state.selectedDate) { Animatable(1f) }
@@ -592,7 +584,7 @@ private fun TodayProgressCard(
                     } else pulse.snapTo(1f)
                 }
                 com.medbox.app.nativeapp.ui.components.MedboxWavyCircularProgress(
-                    progress = progress,
+                    progress = state.progressFraction,
                     colors = MedboxAccents.intelligence,
                     trackColor = track,
                     strokeWidth = 6.5.dp,
@@ -817,20 +809,46 @@ private fun TodayDoseCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
+            val thumbBitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                initialValue = null,
+                item.photoPath
+            ) {
+                value = item.photoPath?.let { path ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val f = java.io.File(path)
+                        if (f.isFile) {
+                            runCatching {
+                                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                                android.graphics.BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+                            }.getOrNull()
+                        } else null
+                    }
+                }
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .alpha(contentAlpha)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Medication,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
+                val bmp = thumbBitmap
+                if (bmp != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = bmp,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Medication,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f).alpha(contentAlpha)) {
