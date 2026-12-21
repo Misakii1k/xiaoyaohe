@@ -1,9 +1,16 @@
 # Current Integration State
 
-Updated: 2026-12-17
-Integration branch: main (同步自 workspace/claude)
-Product version: 1.4.3 (versionCode 111)
-Latest integration tag: v1.4.3
+Updated: 2026-12-21
+Integration branch: main / workspace/gpt
+Product version: 1.5.5 (versionCode 117)
+Latest integration tag: v1.5.5
+
+## Release v1.5.5 (versionCode 117, workspace/gpt)
+
+- **纯原生 Android 正式版与 Material 3 Expressive 全站重塑**：取消底部贴底导航与右下角独立 AI 快捷钮，启用纯净 5 项悬浮大胶囊导航（今日/药品/分药/库存/我的）；全站去除 1px 硬灰描边，升级连体圆角色阶卡片、波浪线性/环形进度条、三段弹性形变筛选控件、无硬框填充输入框与有 Z 轴纵深的页面/AI 助手弹出动效，并修复预测式返回叠加与 AI 对话页输入法双倍顶起问题。
+- **提醒、扫码与全站拍照**：闹钟铃声全面切换为 Android 系统原声并接入系统铃声选择器；扫码关闭闹钟支持扫描生活中任意现成二维码/条形码绑定；拍照数药片、AI 助手、添加/编辑药品与个人头像均支持直接拍照。
+- **云端 E2EE 双向同步与 AI 协议闭环**：补齐与网页版 100% 互通的云端 E2EE 双向同步编排器、Responses API 多图与工具协议、以及对话数药片闭环；全量原生单测与发布包校验通过。
+- **发布说明**：`docs/releases/1.5.5.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.4.3 (versionCode 111, workspace/claude)
 

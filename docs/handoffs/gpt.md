@@ -2,9 +2,16 @@
 
 Tool: GPT/Codex
 Branch: `workspace/gpt`
-Updated: 2026-12-20
-Status: 原生界面调整，未发版。workspace/gpt 从 6e8d133 快进到原生迁移 74602e7。
-Latest implementation commit: 70cbe7f
+Updated: 2026-12-21
+Status: 已发布纯原生 Android 正式版 v1.5.5 (versionCode 117)。
+Latest implementation commit: 0c62e48
+
+## 2026-12-21 Release v1.5.5 (versionCode 117)
+
+- 0c62e48 补齐纯原生 Android 云端 E2EE 双向同步（`CloudCrypto`/`CloudSyncClient`/`CloudSyncCoordinator`）、AI Responses API 与对话数药片工具闭环，修复预测式返回叠加与 AI 助手输入法顶起问题。
+- 闹钟铃声全面改为系统原声并接入系统铃声选择器；扫码关闭闹钟支持扫描任意生活二维码/条形码绑定；全站 4 处图片入口补齐直接拍照。
+- 完成全站 Material 3 Expressive 视觉重塑：纯净 5 项悬浮胶囊底栏（取消右下角独立 AI 钮）、连体圆角色阶卡片、波浪进度条、三段弹性形变筛选栏、无硬框填充输入框与共享组件去硬框。
+- 保留 2 处既有设计图片删除未提交。
 
 ## 2026-12-20 原生提醒、扫码与视觉反馈
 
