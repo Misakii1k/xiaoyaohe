@@ -4,7 +4,13 @@ Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
 Status: 已发布纯原生 Android 正式版 v1.5.7 (versionCode 119)。
-Latest implementation commit: 49c2b24
+Latest implementation commit: 57380b7
+
+## 2026-12-21 原生体验核对及分药交互访谈
+
+- 基线 v1.4.3 与 v1.5.7。见 `docs/audits/2026-12-21-native-experience.md`，记录五轮选择、代码证据与待验证场景。先让用户体验一周分药，再继续其他页面的访谈。
+- 仅更新核对记录和本交接。对话内原型独立于产品，用示例数据演示，未访问真实药箱。静态核对 23 处文档引用。原型通过脚本检查和 Chromium 320、390、614、736、960 宽度的六盒日期、格位与按钮位置检查，另测缺药调整、暂存继续、汇总、再次体验、深色和减少动态效果。
+- 未改应用，无需产品构建或版本变更。未做真机验证，优先复核旧版 timeLocal 导入、过期药显示和多日预扣。保留两项既有设计图删除，未推送。
 
 ## 2026-12-21 Release v1.5.7 (versionCode 119)
 
