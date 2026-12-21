@@ -12,6 +12,17 @@ class PeriodTimesTest {
         extraTimesJson = """["07:30","07:00","07:30","24:00","03:60"]"""
     )
 
+    @Test fun importedLabelsAndProfileIdsAreReadable() {
+        listOf("morning" to "早上", "noon" to "中午", "evening" to "晚上", "bedtime" to "睡前").forEach { (key, label) ->
+            assertEquals(label, period.copy(slot = key, name = null).displayLabel())
+            assertEquals(label, period.copy(slot = key, name = key).displayLabel())
+        }
+        assertEquals("午休后", reminderSlotLabel("custom_1", "午休后"))
+        assertEquals(17, profileAvatars.distinctBy { it.id }.size)
+        assertEquals("盒宝", profileAvatar("hebao_mascot").name)
+        assertEquals("grandma_glasses", profileAvatar("custom_local").id)
+    }
+
     @Test fun extraTimesRoundTripWithoutChangingPrimaryOrMode() {
         assertEquals(listOf("07:00", "07:30"), period.times())
         val edited = period.withTimes(listOf("07:10", "07:45", "07:20"))

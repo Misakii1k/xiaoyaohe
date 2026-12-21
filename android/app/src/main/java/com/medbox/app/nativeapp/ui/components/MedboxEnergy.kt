@@ -69,7 +69,7 @@ internal fun AssistantMark(phase: AssistantPhase) {
         AssistantPhase.Responding -> workPhase(1050)
         else -> null
     }
-    val brush = remember { Brush.linearGradient(MedboxAccents.intelligence) }
+    val brush = MaterialTheme.colorScheme.primary
     Canvas(Modifier.size(24.dp).semantics { contentDescription = phase.description }) {
         val unit = size.minDimension / 24
         val width = 5 * unit

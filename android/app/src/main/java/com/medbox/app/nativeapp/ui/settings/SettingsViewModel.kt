@@ -188,29 +188,9 @@ class SettingsViewModel(
 
     // ─── Profile & Avatar ────────────────────────────────────────────────────────
 
-    fun updateProfileName(name: String) {
+    fun updateProfile(name: String, avatarId: String) {
         viewModelScope.launch {
-            val currentAvatar = uiState.value.prefs.userAvatarId
-            container.preferencesStore.setUserProfile(name, currentAvatar)
-            _events.emit(SettingsEvent.ShowMessage("昵称已更新"))
-        }
-    }
-
-    fun saveCustomAvatar(jpegBytes: ByteArray) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { securityService.saveAvatarBytes(jpegBytes) }
-            container.preferencesStore.setUserProfile(uiState.value.prefs.userProfileName, "custom_local")
-            refreshSystemStatus()
-            _events.emit(SettingsEvent.ShowMessage("本机头像已更新"))
-        }
-    }
-
-    fun clearCustomAvatar() {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { securityService.clearAvatar() }
-            container.preferencesStore.setUserProfile(uiState.value.prefs.userProfileName, "")
-            refreshSystemStatus()
-            _events.emit(SettingsEvent.ShowMessage("已恢复默认头像"))
+            container.preferencesStore.setUserProfile(name.trim(), profileAvatar(avatarId).id)
         }
     }
 
@@ -352,7 +332,7 @@ class SettingsViewModel(
 
     fun updateReminderPeriod(period: ReminderPeriodEntity) = viewModelScope.launch {
         container.medicationRepository.upsertReminderPeriod(period.copy(updatedAt = clock()))
-        reportPeriodUpdate("已更新「${period.name ?: period.slot}」提醒")
+        reportPeriodUpdate("已更新「${period.displayLabel()}」提醒")
     }
 
     fun addCustomReminderPeriod(name: String, time: String) = viewModelScope.launch {

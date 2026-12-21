@@ -78,6 +78,7 @@ data class InventoryUiState(
     val loading: Boolean = true,
     val todayDate: String = "",
     val totalMedCount: Int = 0,
+    val scheduledCount: Int = 0,
     val trackedCount: Int = 0,
     val lowOrEmptyCount: Int = 0,
     val expiringOrExpiredCount: Int = 0,
@@ -394,6 +395,7 @@ class InventoryViewModel(
             loading = false,
             todayDate = today,
             totalMedCount = cards.size,
+            scheduledCount = bundle.rules.filter { it.enabled && !it.deleted && it.medId in medsById }.distinctBy { it.medId }.size,
             trackedCount = cards.count { it.remaining != null },
             lowOrEmptyCount = cards.count {
                 it.status in setOf(StockHealthStatus.Empty, StockHealthStatus.Low, StockHealthStatus.DaysLow)

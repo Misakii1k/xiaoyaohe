@@ -3,6 +3,10 @@ package com.medbox.app.nativeapp.ui.medications
 import android.graphics.BitmapFactory
 import android.content.Context
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.ViewList
@@ -494,32 +498,13 @@ fun MedicationsScreen(
                     enabled = amount > 0 && !state.busy, modifier = Modifier.fillMaxWidth())
             }
             else -> MedboxBottomSheet(card.name, onDismissRequest = close) {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (action == "detail") {
-                        val image by produceState<ImageBitmap?>(null, card.photoPath) {
-                            value = card.photoPath?.let { withContext(Dispatchers.IO) { decodeSampledBitmap(it, 860) } }
-                        }
-                        image?.let { Image(it, card.name, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit) }
-                        Text(listOf(card.dosageText, card.doseLabel).filter { it.isNotBlank() }.joinToString(" · "))
-                        Text(if (card.reminderEnabled) card.slotLabels.joinToString(" · ") else "提醒已关")
-                        if (card.instructions.isNotBlank()) Text(card.instructions)
-                        Text(listOfNotNull(card.stockSummary, card.expiryLocalDate?.let { "有效期至 $it" }).joinToString(" · "),
-                            color = if (card.stockBadgeState == MedStockBadgeState.Expired) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
-                        val history by produceState<List<com.medbox.app.nativeapp.data.entity.IntakeLogEntity>>(emptyList(), card.id) {
-                            value = viewModel.recentDoses(card.id)
-                        }
-                        if (history.isNotEmpty()) {
-                            Text("最近用药", style = MaterialTheme.typography.titleSmall)
-                            val format = java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm")
-                            history.forEach { log ->
-                                val at = java.time.Instant.ofEpochMilli(log.actedAt ?: log.dueAt).atZone(java.time.ZoneId.systemDefault())
-                                Text("${at.format(format)}    ${if (log.status == "taken") "已服" else "跳过"}",
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (action == "detail") {
+                    MedicationDetails(card, viewModel, Modifier.weight(1f, fill = false))
+                }
+                val controls = if (action == "detail") Modifier.padding(top = 16.dp)
+                    else Modifier.verticalScroll(rememberScrollState())
+                Column(controls, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MedboxButton("编辑", edit, Modifier.weight(1f))
                         MedboxButton("补货", { if (card.stockUnit.isBlank()) edit() else action = "stock" },
                             Modifier.weight(1f), variant = MedboxButtonVariant.Tonal)
@@ -567,6 +552,160 @@ fun MedicationsScreen(
             },
             onDismiss = { showBatchDeleteConfirm = false }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MedicationDetails(card: MedicationCardUi, viewModel: MedicationsViewModel, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val expired = card.stockBadgeState == MedStockBadgeState.Expired
+    val image by produceState<ImageBitmap?>(null, card.photoPath) {
+        value = card.photoPath?.let { withContext(Dispatchers.IO) { decodeSampledBitmap(it, 1000) } }
+    }
+    val history by produceState<List<com.medbox.app.nativeapp.data.entity.IntakeLogEntity>>(emptyList(), card.id) {
+        value = viewModel.recentDoses(card.id)
+    }
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("med_detail_${card.id}"),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                image?.let { bitmap ->
+                    var expanded by remember(card.id) { mutableStateOf(false) }
+                    val height by animateDpAsState(
+                        if (expanded) 310.dp else 140.dp, medboxSpatial(), label = "packageHeight"
+                    )
+                    Surface(
+                        onClick = { expanded = !expanded },
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.surface,
+                        modifier = Modifier.fillMaxWidth().testTag("med_detail_photo")
+                    ) {
+                        Box(Modifier.height(height), contentAlignment = Alignment.Center) {
+                            Image(bitmap, card.name, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp), color = colors.primaryContainer,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                            ) {
+                                Icon(
+                                    if (expanded) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                                    if (expanded) "收起药盒" else "放大药盒",
+                                    Modifier.padding(7.dp).size(16.dp), tint = colors.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (card.photoPath == null) {
+                        Image(
+                            androidx.compose.ui.res.painterResource(com.medbox.app.R.drawable.med_bottle_3d),
+                            contentDescription = null, modifier = Modifier.size(58.dp)
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (expired) Text("已过期", style = type.titleMedium, color = colors.error)
+                        Text(card.doseLabel, style = type.headlineSmall, color = if (expired) colors.onSurfaceVariant else colors.primary)
+                        if (card.dosageText.isNotBlank() && card.dosageText != card.doseLabel) {
+                            Text(card.dosageText, style = type.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (card.reminderEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                        contentDescription = "提醒", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp)
+                    )
+                    if (!card.reminderEnabled || card.slotLabels.isEmpty()) {
+                        Text(if (card.slots.isEmpty()) "无定时提醒" else "提醒已关", style = type.bodyMedium, color = colors.onSurfaceVariant)
+                    } else {
+                        card.slots.zip(card.slotLabels).sortedBy { slotOrder[it.first] ?: Int.MAX_VALUE }.forEach { (_, label) ->
+                            Surface(shape = RoundedCornerShape(12.dp), color = colors.primaryContainer) {
+                                Text(label, Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = type.labelLarge, color = colors.onPrimaryContainer)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (card.stockSummary != null || !card.expiryLocalDate.isNullOrBlank()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            ) {
+                if (card.stockSummary != null && !expired) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("库存", style = type.labelMedium, color = colors.onSurfaceVariant)
+                        val low = card.stockBadgeState == MedStockBadgeState.Low || card.stockBadgeState == MedStockBadgeState.Empty
+                        Text(card.stockSummary.removePrefix("余 "), style = type.titleLarge,
+                            color = if (low) colors.error else colors.onSurface)
+                        if (card.stockBadgeState == MedStockBadgeState.Low) {
+                            Text("库存不足", style = type.labelMedium, color = colors.error)
+                        }
+                    }
+                }
+                card.daysLeft?.let { days ->
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("预计可用", style = type.labelMedium, color = colors.onSurfaceVariant)
+                        Text(if (days == 0) "不足 1 天" else "$days 天", style = type.titleLarge)
+                    }
+                }
+                card.expiryLocalDate?.takeIf { it.isNotBlank() }?.let { date ->
+                    val soon = card.stockBadgeState == MedStockBadgeState.Expiring
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(if (soon) "即将到期" else "有效期至", style = type.labelMedium, color = colors.onSurfaceVariant)
+                        Text(date, style = type.titleMedium, color = if (expired || soon) colors.error else colors.onSurface)
+                    }
+                }
+            }
+        }
+        if (card.instructions.isNotBlank()) {
+            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("备注", style = type.labelMedium, color = colors.onSurfaceVariant)
+                Text(card.instructions, style = type.bodyMedium)
+            }
+        }
+        if (history.isNotEmpty()) {
+            val format = remember { java.time.format.DateTimeFormatter.ofPattern("M月d日") }
+            val clock = remember { java.time.format.DateTimeFormatter.ofPattern("HH:mm") }
+            Column(Modifier.padding(horizontal = 4.dp)) {
+                HorizontalDivider(color = colors.outlineVariant)
+                Text("最近用药", Modifier.padding(top = 16.dp, bottom = 6.dp), style = type.titleMedium)
+                history.forEach { log ->
+                    val at = java.time.Instant.ofEpochMilli(log.actedAt ?: log.dueAt).atZone(java.time.ZoneId.systemDefault())
+                    val status = when (log.status) {
+                        "taken" -> "已服"
+                        "skipped" -> "跳过"
+                        "missed" -> "漏服"
+                        else -> "待核对"
+                    }
+                    val tint = when (log.status) {
+                        "taken" -> colors.primary
+                        "missed" -> colors.error
+                        else -> colors.onSurfaceVariant
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(Modifier.size(7.dp), shape = RoundedCornerShape(4.dp), color = tint) {}
+                        Text(at.format(format), Modifier.weight(1f), style = type.bodyMedium)
+                        Text(at.format(clock), Modifier.weight(1f), style = type.bodyMedium, color = colors.onSurfaceVariant)
+                        Text(status, style = type.labelLarge, color = tint)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -36,6 +36,10 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 119
         versionName "1.5.7"
+        // Supply the same offline release notes as the settings page in the web app.
+        def notesFile = rootProject.file("../docs/releases/${versionName}.md")
+        def notes = notesFile.isFile() ? notesFile.getText("UTF-8").replaceAll(/(?s)<!--.*?-->/, "").trim() : ""
+        buildConfigField "String", "RELEASE_NOTES", groovy.json.JsonOutput.toJson(notes)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:*.apk'

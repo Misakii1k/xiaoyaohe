@@ -1,18 +1,19 @@
 package com.medbox.app.nativeapp.ui.inventory
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Schedule
+import com.medbox.app.nativeapp.ui.components.MedboxSelectSheet
+import com.medbox.app.nativeapp.ui.components.MedboxSelectOption
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
-import com.medbox.app.nativeapp.ui.theme.medboxSpatial
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material3.LinearProgressIndicator
-import com.medbox.app.nativeapp.ui.theme.medboxEffects
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -135,16 +136,25 @@ fun InventoryScreen(
         }
     }
 
+    var operations by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var timing by remember { mutableStateOf(false) }
+    var filters by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val motion = inventoryMotion(state.filterTab, list, !state.loading && state.totalMedCount > 0) { filters = true; viewModel.selectFilter(it) }
+    Box(modifier.fillMaxSize()) {
     LazyColumn(
+        state = list,
         contentPadding = PaddingValues(
             start = MedboxSpacing.Space4,
             end = MedboxSpacing.Space4,
             top = MedboxSpacing.Space3,
-            bottom = 96.dp
+            bottom = 158.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = modifier
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+        modifier = Modifier
             .fillMaxSize()
+            .then(motion.swipe)
             .testTag("inventory_screen")
     ) {
         item(key = "inv_header") {
@@ -163,14 +173,8 @@ fun InventoryScreen(
                     )
                 }
                 if (state.totalMedCount > 0) {
-                    MedboxIconButton(Icons.Rounded.DocumentScanner, "拍药单或粘贴文字", { scan = true })
-                    MedboxIconButton(Icons.Rounded.QrCodeScanner, "扫码入库", { barcode = true })
-                    MedboxIconButton(
-                        icon = Icons.Rounded.History,
-                        contentDescriptionText = "库存记录与撤销",
-                        onClick = { showAuditLogSheet = true },
-                        modifier = Modifier.testTag("inventory_audit_log_btn")
-                    )
+                    MedboxIconButton(Icons.Rounded.MoreHoriz, "更多操作", { operations = true },
+                        modifier = Modifier.testTag("inventory_more"))
                 }
                 MedboxTopbarPill(
                     label = "AI 助手",
@@ -196,32 +200,16 @@ fun InventoryScreen(
             }
         } else if (!state.loading) {
             item(key = "inv_overview_hero") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).testTag("inventory_overview_card")
-                ) {
-                    MedboxButton(
-                        text = "购药单",
-                        onClick = { showRestockReceiptSheet = true },
-                        leadingIcon = Icons.Rounded.ReceiptLong,
-                        modifier = Modifier.weight(1f).testTag("inventory_restock_plan_btn")
-                    )
-                    MedboxButton(
-                        text = "批量补货",
-                        onClick = { showBatchRestockSheet = true },
-                        variant = MedboxButtonVariant.Tonal,
-                        leadingIcon = Icons.Rounded.PlaylistAdd,
-                        modifier = Modifier.weight(1f).testTag("inventory_batch_restock_btn")
-                    )
-                }
+                InventoryOverview(state) { operations = true }
             }
 
             // Search input
             item(key = "inv_search") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::updateSearch,
-                    placeholder = { Text("搜索药品") },
+                    placeholder = { Text("搜索药品名称") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = if (state.searchQuery.isNotEmpty()) {
                         {
@@ -235,51 +223,22 @@ fun InventoryScreen(
                     singleLine = true,
                     shape = com.medbox.app.nativeapp.ui.theme.MedboxPillShape,
                     colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
-                    modifier = medboxAnimateItem()
-                        .fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 )
+                Surface(shape = RoundedCornerShape(18.dp), color = if (filters) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                    MedboxIconButton(Icons.Rounded.FilterList, "筛选", {
+                        filters = !filters
+                        if (!filters) viewModel.selectFilter(InventoryFilterTab.All)
+                    }, modifier = Modifier.testTag("inventory_filters_toggle"))
+                }
+                }
             }
 
-            item(key = "inv_filters") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = medboxAnimateItem().fillMaxWidth().padding(vertical = 5.dp)
-                ) {
-                    InventoryFilterTab.entries.forEachIndexed { i, tab ->
-                        val count = state.filterCounts[tab] ?: 0
-                        val active = state.filterTab == tab
-                        val colors = MaterialTheme.colorScheme
-                        val warning = count > 0 && tab in listOf(InventoryFilterTab.Empty, InventoryFilterTab.Expiring)
-                        val background by animateColorAsState(
-                            if (active) colors.primary else if (warning) colors.errorContainer else colors.surfaceContainerHigh,
-                            medboxEffects(), label = "inventoryFilterColor"
-                        )
-                        val radius by animateDpAsState(if (active) 24.dp else 8.dp, medboxSpatial(), label = "inventoryFilterRadius")
-                        Surface(
-                            selected = active,
-                            onClick = { viewModel.selectFilter(tab) },
-                            shape = RoundedCornerShape(
-                                topStart = if (i == 0) 24.dp else radius, bottomStart = if (i == 0) 24.dp else radius,
-                                topEnd = if (i == InventoryFilterTab.entries.lastIndex) 24.dp else radius,
-                                bottomEnd = if (i == InventoryFilterTab.entries.lastIndex) 24.dp else radius
-                            ),
-                            color = background,
-                            contentColor = if (active) colors.onPrimary else if (warning) colors.onErrorContainer else colors.onSurface,
-                            modifier = Modifier.weight(1f).testTag("inv_filter_$tab")
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 7.dp)) {
-                                Text("$count", style = MaterialTheme.typography.titleLarge)
-                                Text(when (tab) {
-                                    InventoryFilterTab.Low -> "偏低"
-                                    InventoryFilterTab.Empty -> "耗尽"
-                                    InventoryFilterTab.Expiring -> "效期"
-                                    InventoryFilterTab.Unset -> "未设"
-                                    InventoryFilterTab.All -> "全部"
-                                }, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
+            if (filters || state.filterTab != InventoryFilterTab.All) item(key = "inv_filters") {
+                InventoryFilters(
+                    state.filterTab, state.filterCounts, motion.position, viewModel::selectFilter,
+                    modifier = medboxAnimateItem().padding(vertical = 5.dp)
+                )
             }
 
             if (state.items.isEmpty()) {
@@ -293,7 +252,7 @@ fun InventoryScreen(
                             viewModel.updateSearch("")
                             viewModel.selectFilter(InventoryFilterTab.All)
                         },
-                        modifier = medboxAnimateItem()
+                        modifier = medboxAnimateItem().then(motion.content)
                     )
                 }
             } else {
@@ -301,15 +260,74 @@ fun InventoryScreen(
                     val card = state.items[idx]
                     InventoryMedCard(
                         card = card,
-                        shape = com.medbox.app.nativeapp.ui.components.medboxExpressiveItemShape(idx, state.items.size),
+                        shape = RoundedCornerShape(18.dp),
                         onAdjust = { adjustCard = card },
-                        modifier = medboxAnimateItem()
+                        modifier = medboxAnimateItem().then(motion.content)
                     )
                 }
             }
         }
     }
 
+    if (state.totalMedCount > 0) MedboxButton(
+        text = "添加库存", onClick = { picking = true }, leadingIcon = Icons.Rounded.Add,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 92.dp).testTag("inventory_add")
+    )
+    }
+    if (operations) MedboxBottomSheet("库存操作", onDismissRequest = { operations = false }) {
+        val actions = listOf(
+            Triple("拍照录入", Icons.Rounded.DocumentScanner, "inventory_scan"),
+            Triple("扫码入库", Icons.Rounded.QrCodeScanner, "inventory_barcode"),
+            Triple("历史操作", Icons.Rounded.History, "inventory_audit_log_btn"),
+            Triple("批量补货", Icons.Rounded.PlaylistAdd, "inventory_batch_restock_btn"),
+            Triple("购药单", Icons.Rounded.ReceiptLong, "inventory_restock_plan_btn"),
+            Triple("扣库存时机", Icons.Rounded.Schedule, "inventory_timing")
+        )
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            actions.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { (label, icon, tag) ->
+                        Surface(onClick = {
+                            operations = false
+                            when (tag) {
+                                "inventory_scan" -> scan = true
+                                "inventory_barcode" -> barcode = true
+                                "inventory_audit_log_btn" -> showAuditLogSheet = true
+                                "inventory_batch_restock_btn" -> showBatchRestockSheet = true
+                                "inventory_restock_plan_btn" -> showRestockReceiptSheet = true
+                                "inventory_timing" -> timing = true
+                            }
+                        }, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(20.dp), modifier = Modifier.weight(1f).testTag(tag)) {
+                            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(label, style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (timing) MedboxSelectSheet("扣库存时机", listOf(
+        MedboxSelectOption(InventoryDeductionMode.Sort, "分药后扣库存"),
+        MedboxSelectOption(InventoryDeductionMode.Intake, "服药后扣库存")
+    ), state.deductionMode, { viewModel.setDeductionMode(it); timing = false }, onDismiss = { timing = false })
+    if (picking) MedboxBottomSheet("添加库存", onDismissRequest = { picking = false }) {
+        var query by remember { mutableStateOf("") }
+        OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+            placeholder = { Text("搜索药品名称") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth())
+        MedboxButton("新增药品", { picking = false; onAddMedication() }, variant = MedboxButtonVariant.Text)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val results = state.allCards.filter { it.medName.contains(query.trim(), true) || it.dosageText.contains(query.trim(), true) }
+            if (results.isEmpty()) item { Text("未找到药品") }
+            items(results, key = { it.medId }) { card ->
+                InventoryMedCard(card, onAdjust = { picking = false; adjustCard = card })
+            }
+        }
+    }
     if (barcode) NativeBarcodeScannerSheet(
         title = "扫码入库",
         onCodeDetected = { code ->
@@ -408,6 +426,8 @@ private fun InventoryMedCard(
     }
     Surface(
         shape = shape,
+        border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp,
         color = MaterialTheme.colorScheme.surface,
         modifier = modifier
             .fillMaxWidth()
@@ -417,7 +437,7 @@ private fun InventoryMedCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             modifier = Modifier.combinedClickable(onClick = onAdjust, onLongClick = onAdjust)
-                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                .testTag("inventory_adjust_btn_${card.medId}").padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             androidx.compose.runtime.key(card.photoPath) {
                 val photo by produceState<ImageBitmap?>(null) {
@@ -434,37 +454,28 @@ private fun InventoryMedCard(
                     }
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                         val image = photo
                         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                        else Icon(Icons.Rounded.Medication, null, tint = MaterialTheme.colorScheme.primary)
+                        else Image(androidx.compose.ui.res.painterResource(com.medbox.app.R.drawable.med_bottle_3d), null, Modifier.size(46.dp))
                     }
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(card.medName, style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (card.statusLabel != "充足") MedboxStatusBadge(label = card.statusLabel, tone = tone)
-                    if (card.remaining != null) {
-                        Text(card.stockSummaryText.removePrefix("已过期 · "), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (card.expiryAlert) {
-                    Text("有效期至 ${card.expiryLocalDate}", color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                if (card.dosageText.isNotBlank()) {
-                    Text(card.dosageText, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                val spec = listOfNotNull(card.dosageText.takeIf { it.isNotBlank() },
+                    card.packageQuantity?.takeIf { it > 0 }?.let {
+                        "${it.toBigDecimal().stripTrailingZeros().toPlainString()}${card.unit}/${card.packageUnit}"
+                    }).distinct().joinToString(" · ")
+                if (spec.isNotBlank()) Text(spec, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(card.stockSummaryText.removePrefix("已过期 · "), style = MaterialTheme.typography.bodySmall)
+                if (card.expiryAlert) Text("有效期至 ${card.expiryLocalDate}",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            MedboxIconButton(
-                icon = Icons.Rounded.Add,
-                contentDescriptionText = "补货或盘点 ${card.medName}",
-                onClick = onAdjust,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.testTag("inventory_adjust_btn_${card.medId}")
-            )
+            val expiring = card.expiryAlert && card.status != StockHealthStatus.Expired && card.status != StockHealthStatus.Empty
+            MedboxStatusBadge(label = if (expiring) "临期" else card.statusLabel,
+                tone = if (expiring) MedboxStatusTone.Warn else tone)
         }
     }
 }

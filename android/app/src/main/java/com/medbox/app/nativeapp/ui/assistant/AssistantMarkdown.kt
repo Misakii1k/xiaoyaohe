@@ -65,7 +65,7 @@ fun AssistantMarkdownContent(
     val codeFg = MaterialTheme.colorScheme.onSurface
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         blocks.forEach { block ->
@@ -88,7 +88,7 @@ fun AssistantMarkdownContent(
                 is MdBlock.Paragraph -> {
                     Text(
                         text = buildInlineMarkdown(block.text, primaryColor, codeBg, codeFg),
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 27.sp),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -108,7 +108,7 @@ fun AssistantMarkdownContent(
                         )
                         Text(
                             text = buildInlineMarkdown(block.text, primaryColor, codeBg, codeFg),
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 27.sp),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
@@ -136,7 +136,7 @@ fun AssistantMarkdownContent(
                         }
                         Text(
                             text = buildInlineMarkdown(block.text, primaryColor, codeBg, codeFg),
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 27.sp),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
@@ -212,7 +212,7 @@ fun AssistantMarkdownContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 block.headers.forEach { h ->
@@ -233,7 +233,7 @@ fun AssistantMarkdownContent(
                                             if (rowIdx % 2 == 1) MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
                                             else Color.Transparent
                                         )
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     val cols = block.headers.size.coerceAtLeast(cells.size)

@@ -47,8 +47,6 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 private val slots = listOf("早", "中", "晚", "睡前")
-private val pine = Color(0xFF124C40)
-private val mint = Color(0xFFB9F6D1)
 
 private fun dayLabel(iso: String): String {
     val d = LocalDate.parse(iso)
@@ -79,8 +77,9 @@ internal fun WeeklyWizard(
     var adjusting by remember(card?.id) { mutableStateOf(false) }
     var showPhoto by remember(card?.id) { mutableStateOf(false) }
     val reduced = MedboxThemeTokens.reducedMotion
-    val motion = medboxSpatial<Float>()
-    var previous by remember { mutableIntStateOf(index) }
+    val motion = com.medbox.app.nativeapp.ui.theme.medboxSpatialSlow<Float>()
+    val gentle = MedboxThemeTokens.gentleMotion
+    var previous by remember { mutableIntStateOf(-1) }
     // One clock for every changing layer. The underlying date / slot grid never travels.
     val offset = remember(index, reduced) {
         Animatable(if (reduced || previous == index) 0f else if (index > previous) 1f else -1f)
@@ -90,8 +89,15 @@ internal fun WeeklyWizard(
         offset.animateTo(0f, motion)
     }
     val moving = Modifier.graphicsLayer {
-        translationX = offset.value * 14.dp.toPx()
+        translationX = offset.value * (if (gentle) 8.dp else 28.dp).toPx()
         alpha = (1f - kotlin.math.abs(offset.value)).coerceIn(0f, 1f)
+    }
+    val photoMotion = Modifier.graphicsLayer {
+        val fraction = kotlin.math.abs(offset.value).coerceIn(0f, 1f)
+        scaleX = 1f - fraction * .08f
+        scaleY = scaleX
+        translationX = offset.value * (if (gentle) 8.dp else 28.dp).toPx()
+        alpha = 1f - fraction
     }
     var lastPress by remember { mutableLongStateOf(0L) }
     fun step(action: () -> Unit) {
@@ -103,7 +109,7 @@ internal fun WeeklyWizard(
 
     Column(modifier.fillMaxSize().padding(horizontal = 14.dp).testTag("weekly_wizard")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MedboxIconButton(Icons.Rounded.Close, "暂存并退出", onExit, enabled = !busy)
+            MedboxIconButton(Icons.Rounded.Close, "暂存并退出", onExit, enabled = !busy, modifier = Modifier.testTag("weekly_exit"))
             Text(
                 if (card == null) "分药汇总" else "第 ${index + 1} / $count 盒",
                 Modifier.weight(1f), textAlign = TextAlign.Center,
@@ -114,13 +120,18 @@ internal fun WeeklyWizard(
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             val steps = count.coerceIn(1, 32)
+            val focus = (index.toLong() * steps / count.coerceAtLeast(1)).toInt()
             repeat(steps) { i ->
                 val active = i * count < (index + 1) * steps
                 val color by animateColorAsState(
                     if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                     animationSpec = medboxEffects(), label = "weekly_progress"
                 )
-                Spacer(Modifier.weight(1f).height(3.dp).background(color, RoundedCornerShape(2.dp)))
+                val width by androidx.compose.animation.core.animateFloatAsState(
+                    if (i == focus && steps > 1) 1.85f else 1f,
+                    medboxSpatial(), label = "activeBox"
+                )
+                Spacer(Modifier.weight(width.coerceAtLeast(.5f)).height(5.dp).background(color, RoundedCornerShape(3.dp)))
             }
         }
 
@@ -134,7 +145,7 @@ internal fun WeeklyWizard(
                 Summary(plan, ends, busy, onMove, moving)
             } else {
                 val hero: @Composable () -> Unit = {
-                    MedicineHeader(card, end, size, wide, moving, { showPhoto = true })
+                    MedicineHeader(card, end, size, wide, photoMotion, { showPhoto = true })
                     Spacer(Modifier.height(4.dp))
                     MedboxButton(
                         text = if (end < 0) "本盒暂不分" else "分到 ${dayLabel(plan.dates[end / 4])} · ${slots[end % 4]}",
@@ -216,10 +227,10 @@ private fun MedicineImage(card: WeeklyCard, modifier: Modifier) = key(card.id, c
             }.getOrNull()
         }
     }
-    Box(modifier.clip(RoundedCornerShape(18.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
         val bitmap = photo
         if (bitmap == null) {
-            Text(if (card.photo == null) "暂无照片" else "药盒照片", color = pine,
+            Text(if (card.photo == null) "暂无照片" else "药盒照片", color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelMedium)
         } else {
             Image(bitmap, "${card.name}药盒", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -237,16 +248,16 @@ private fun MedicineHeader(
     val info: @Composable () -> Unit = {
         Text(card.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             maxLines = if (large || wide) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-        if (card.spec.isNotBlank()) Text(card.spec, color = mint, style = MaterialTheme.typography.bodySmall,
+        if (card.spec.isNotBlank()) Text(card.spec, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .86f), style = MaterialTheme.typography.bodySmall,
             maxLines = if (large || wide) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
         val stock = card.remaining?.let { "余 ${num(it)}${card.unit}" } ?: "库存待核"
         Text("本次 ${num(qty)}${card.unit} · $stock", style = MaterialTheme.typography.labelLarge)
         if (missing > 0.00001) {
-            Text("待补 ${num(missing)}${card.unit}", color = Color(0xFFFFD499),
+            Text("待补 ${num(missing)}${card.unit}", color = MaterialTheme.colorScheme.onPrimary,
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         }
     }
-    Surface(onClick = onClick, color = pine, contentColor = Color.White,
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
         shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         if (wide) {
             Column(moving.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -266,7 +277,8 @@ private fun MedicineHeader(
 @Composable
 private fun DoseGrid(dates: List<String>, card: WeeklyCard, end: Int, rowHeight: Dp, moving: Modifier) {
     val palette = MedboxThemeTokens.extendedColors
-    val tones = listOf(palette.morning, palette.noon, palette.evening, palette.bedtime)
+    val colors = MaterialTheme.colorScheme
+    val regular = palette.ok.copy(fg = colors.onPrimaryContainer, bg = colors.primaryContainer)
     val labels = remember(dates) { dates.map(::dayLabel) }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically,
@@ -274,7 +286,7 @@ private fun DoseGrid(dates: List<String>, card: WeeklyCard, end: Int, rowHeight:
             Text("单位 · ${card.unit}", Modifier.weight(1.42f).then(moving),
                 style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
             slots.forEachIndexed { i, name ->
-                Text(name, Modifier.weight(1f), color = tones[i].fg, fontWeight = FontWeight.Bold,
+                Text(name, Modifier.weight(1f), color = colors.primary, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
             }
         }
@@ -305,7 +317,7 @@ private fun DoseGrid(dates: List<String>, card: WeeklyCard, end: Int, rowHeight:
                         val tone = when {
                             warning -> palette.danger
                             active && (changed || cell.note.isNotEmpty()) -> palette.warn
-                            active -> palette.ok
+                            active -> regular
                             else -> palette.muted
                         }
                         val label = when {
@@ -313,10 +325,11 @@ private fun DoseGrid(dates: List<String>, card: WeeklyCard, end: Int, rowHeight:
                             active -> cell.note + num(cell.amount)
                             else -> cell.note.ifBlank { "—" }
                         }
+                        val cellColor by animateColorAsState(tone.bg, medboxEffects(), label = "doseTint")
                         val spoken = if (active && !deferred) label + card.unit else label
                         Box(
                             Modifier.weight(1f).heightIn(min = rowHeight)
-                                .background(tone.bg, RoundedCornerShape(10.dp))
+                                .background(cellColor, RoundedCornerShape(10.dp))
                                 .clearAndSetSemantics { contentDescription = "$date $name $spoken" },
                             contentAlignment = Alignment.Center
                         ) {
@@ -388,9 +401,9 @@ private fun Summary(plan: WeeklyPlan, ends: Map<String, Int>, busy: Boolean, onM
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).then(moving),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Surface(color = pine, contentColor = Color.White, shape = RoundedCornerShape(22.dp)) {
+        Surface(color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(range, color = mint, style = MaterialTheme.typography.labelLarge)
+                Text(range, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .86f), style = MaterialTheme.typography.labelLarge)
                 Text("本次分装 $count 种", style = MaterialTheme.typography.titleLarge)
                 Text(when {
                     count == 0 -> "没有可确认的用量，请返回核对。"

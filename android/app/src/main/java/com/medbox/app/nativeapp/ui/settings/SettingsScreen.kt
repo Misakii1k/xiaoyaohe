@@ -3,8 +3,6 @@
 package com.medbox.app.nativeapp.ui.settings
 
 import android.Manifest
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,8 +48,6 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
@@ -71,17 +67,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -112,7 +104,6 @@ import com.medbox.app.nativeapp.sync.cloud.CloudAutoSync
 import com.medbox.app.nativeapp.sync.cloud.FamilyPanel
 import com.medbox.app.nativeapp.ui.theme.accentScheme
 import com.medbox.app.lansync.ResumableHttpDownloader
-import com.medbox.app.nativeapp.platform.media.rememberCameraCaptureLauncher
 import com.medbox.app.nativeapp.platform.power.NativePowerSettings
 import com.medbox.app.nativeapp.platform.scanner.NativeBarcodeScannerSheet
 import com.medbox.app.nativeapp.platform.security.NativeSecurityAndStorageService
@@ -149,8 +140,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.File
 
 @Composable
 fun SettingsHomeScreen(
@@ -160,8 +149,6 @@ fun SettingsHomeScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var showProfileSheet by remember { mutableStateOf(false) }
     val syncStatus by CloudAutoSync.status.collectAsStateWithLifecycle()
@@ -187,41 +174,6 @@ fun SettingsHomeScreen(
             }
         }
     }
-
-    val avatarBitmap by produceState<ImageBitmap?>(initialValue = null, state.system.avatarPath) {
-        value = state.system.avatarPath?.let { path ->
-            withContext(Dispatchers.IO) {
-                if (File(path).isFile) BitmapFactory.decodeFile(path)?.asImageBitmap() else null
-            }
-        }
-    }
-
-    val handleAvatarUri: (android.net.Uri) -> Unit = { uri ->
-        scope.launch {
-            val bytes = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val bmp = BitmapFactory.decodeStream(stream) ?: return@use null
-                        val maxSide = 512
-                        val scaled = if (bmp.width > maxSide || bmp.height > maxSide) {
-                            val ratio = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
-                            Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt().coerceAtLeast(1), (bmp.height * ratio).toInt().coerceAtLeast(1), true)
-                        } else bmp
-                        val out = ByteArrayOutputStream()
-                        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
-                        if (scaled !== bmp) scaled.recycle()
-                        bmp.recycle()
-                        out.toByteArray()
-                    }
-                }.getOrNull()
-            }
-            if (bytes != null) viewModel.saveCustomAvatar(bytes)
-        }
-    }
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) handleAvatarUri(uri)
-    }
-    val avatarCameraLauncher = rememberCameraCaptureLauncher(onPhotoCaptured = handleAvatarUri)
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -257,12 +209,8 @@ fun SettingsHomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val avatar = Modifier.size(38.dp).clip(MedboxPillShape)
-                        val bitmap = avatarBitmap
-                        if (bitmap != null) {
-                            Image(bitmap, null, avatar, contentScale = ContentScale.Crop)
-                        } else {
-                            Image(androidx.compose.ui.res.painterResource(com.medbox.app.R.drawable.user_avatar_3d), null, avatar)
-                        }
+                        val selected = profileAvatar(state.prefs.userAvatarId)
+                        Image(androidx.compose.ui.res.painterResource(selected.image), selected.name, avatar)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 state.prefs.userProfileName.ifBlank { "小药盒用户" },
@@ -415,8 +363,11 @@ fun SettingsHomeScreen(
 
     if (showProfileSheet) {
         var nameInput by remember(state.prefs.userProfileName) { mutableStateOf(state.prefs.userProfileName) }
+        var avatarId by androidx.compose.runtime.saveable.rememberSaveable(state.prefs.userAvatarId) {
+            mutableStateOf(profileAvatar(state.prefs.userAvatarId).id)
+        }
         MedboxBottomSheet(title = "编辑个人资料", onDismissRequest = { showProfileSheet = false }) {
-            Column(verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3)) {
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it.take(24) },
@@ -428,34 +379,11 @@ fun SettingsHomeScreen(
                         .fillMaxWidth()
                         .testTag("profile_name_input")
                 )
-                SettingsActions {
-                    MedboxButton(
-                        text = "拍照",
-                        onClick = avatarCameraLauncher,
-                        variant = MedboxButtonVariant.Tonal,
-                        leadingIcon = Icons.Rounded.PhotoCamera,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MedboxButton(
-                        text = "选相册",
-                        onClick = { avatarPicker.launch("image/*") },
-                        variant = MedboxButtonVariant.Tonal,
-                        leadingIcon = Icons.Rounded.PhotoLibrary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (state.system.avatarPath != null) {
-                        MedboxButton(
-                            text = "移除头像",
-                            onClick = viewModel::clearCustomAvatar,
-                            variant = MedboxButtonVariant.Outlined,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                ProfileAvatarGrid(avatarId) { avatarId = it }
                 MedboxButton(
-                    text = "保存昵称",
+                    text = "保存",
                     onClick = {
-                        viewModel.updateProfileName(nameInput)
+                        viewModel.updateProfile(nameInput, avatarId)
                         showProfileSheet = false
                     },
                     modifier = Modifier
@@ -464,6 +392,20 @@ fun SettingsHomeScreen(
                 )
             }
         }
+    }
+}
+
+internal fun ReminderPeriodEntity.displayLabel(): String = reminderSlotLabel(slot, name)
+
+internal fun reminderSlotLabel(slot: String, name: String?): String {
+    val label = name?.trim().orEmpty()
+    if (label.isNotEmpty() && !label.equals(slot, ignoreCase = true)) return label
+    return when (slot.lowercase()) {
+        "morning" -> "早上"
+        "noon" -> "中午"
+        "evening" -> "晚上"
+        "bedtime" -> "睡前"
+        else -> "自定义"
     }
 }
 
@@ -519,7 +461,7 @@ private fun PeriodTimesEditor(
         )
         return
     }
-    MedboxBottomSheet(title = "${period.name ?: period.slot}提醒", onDismissRequest = onDismiss) {
+    MedboxBottomSheet(title = "${period.displayLabel()}提醒", onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (times.size > 1) Text("额外提醒不增加服药次数", style = MaterialTheme.typography.bodySmall)
             if (duplicate) Text("时间重复", color = MaterialTheme.colorScheme.error)
@@ -606,10 +548,10 @@ fun SettingsRemindersSubpage(
 
     SettingsSubpageScaffold(title = "提醒与时段", onBack = onBack, testTag = "subpage_reminders") {
         val pendingReview = state.periods.filter { it.needsTimeReview(state.prefs.reviewedReminderTimes) }
-        if (pendingReview.isNotEmpty()) SettingsSectionCard("核对提醒时间") {
+        if (pendingReview.isNotEmpty()) SettingsSectionCard("核对提醒时间", roomy = true) {
             pendingReview.forEach { period ->
                 MedboxButton(
-                    text = "${period.name ?: period.slot}   ${period.time}",
+                    text = "${period.displayLabel()}   ${period.time}",
                     onClick = { editingPeriod = period },
                     variant = MedboxButtonVariant.Tonal,
                     leadingIcon = Icons.Rounded.Edit,
@@ -617,7 +559,7 @@ fun SettingsRemindersSubpage(
                 )
             }
         }
-        SettingsSectionCard("提醒与库存") {
+        SettingsSectionCard("提醒与库存", roomy = true) {
             SettingsSwitchRow(
                 title = "用药提醒",
                 checked = state.prefs.notificationsEnabled,
@@ -635,7 +577,7 @@ fun SettingsRemindersSubpage(
             )
         }
 
-        SettingsSectionCard("用药强提醒") {
+        SettingsSectionCard("用药强提醒", roomy = true) {
             val permissions = state.system.permissions
             if (!permissions.notificationsEnabled) {
                 PermissionActionRow("通知权限", "允许接收用药闹钟", false, "去开启", {
@@ -668,8 +610,8 @@ fun SettingsRemindersSubpage(
             )
         }
 
-        SettingsSectionCard("服药时段") {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        SettingsSectionCard("服药时段", roomy = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 state.periods.forEachIndexed { idx, period ->
                     Surface(
                         onClick = { editingPeriod = period },
@@ -690,11 +632,11 @@ fun SettingsRemindersSubpage(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = MedboxSpacing.Space3, vertical = MedboxSpacing.Space2)
+                            .padding(horizontal = MedboxSpacing.Space3, vertical = 12.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = period.name?.ifBlank { null } ?: period.slot,
+                                text = period.displayLabel(),
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
@@ -732,7 +674,7 @@ fun SettingsRemindersSubpage(
             )
         }
 
-        SettingsSectionCard("用药闹钟") {
+        SettingsSectionCard("用药闹钟", roomy = true) {
             val currentRingtoneLabel = when {
                 state.prefs.alarmRingtoneUri == "silent" -> "静音"
                 state.prefs.alarmRingtoneTitle.isNotBlank() -> state.prefs.alarmRingtoneTitle
@@ -1061,7 +1003,7 @@ fun SettingsKeepAliveSubpage(
     }
 
     SettingsSubpageScaffold(title = "权限与后台运行", onBack = onBack, testTag = "subpage_keep_alive") {
-        SettingsSectionCard("提醒权限") {
+        SettingsSectionCard("提醒权限", roomy = true) {
             PermissionActionRow(
                 title = "通知权限",
                 explanation = "接收用药和更新通知",
@@ -1747,104 +1689,116 @@ fun SettingsUpdateSubpage(
     }
 
     SettingsSubpageScaffold(title = "软件更新", onBack = onBack, testTag = "subpage_update") {
-        SettingsSectionCard("当前版本  v${BuildConfig.VERSION_NAME}") {
-            if (!NativeAppUpdater.canRequestPackageInstalls(context)) {
-                StorageStatRow("安装权限", "安装前申请")
-            }
-            MedboxButton(
-                text = "检查新版本",
-                onClick = viewModel::checkForAppUpdate,
-                loading = u.checking,
-                enabled = !u.downloading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("update_check_btn")
-            )
-            if (!u.statusText.isNullOrBlank() && !u.checking && !u.downloading && u.checkResult?.hasUpdate != true) {
-                Text(
-                    text = u.statusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (!u.errorText.isNullOrBlank()) {
-                Text(
-                    text = u.errorText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-
-        val (riseEnter, riseExit) = medboxRiseTransitions()
-        val latest = u.checkResult?.latest
-        val showNewVersion = latest != null && u.checkResult?.hasUpdate == true
-        AnimatedVisibility(
-            visible = showNewVersion,
-            enter = riseEnter,
-            exit = riseExit
+        val latest = u.checkResult?.takeIf { it.hasUpdate }?.latest
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MedboxShapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            if (latest != null) {
-            SettingsSectionCard("发现新版本 v${latest.version}") {
-                if (latest.releaseDate.isNotBlank()) {
-                    StorageStatRow("发布日期", latest.releaseDate)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                UpdateIdentity(latest)
+                if (!u.errorText.isNullOrBlank()) {
+                    Text(u.errorText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                if (latest.fileSize != null) {
-                    StorageStatRow("安装包大小", ResumableHttpDownloader.formatBytes(latest.fileSize))
-                }
-                if (latest.releaseNotes.isNotBlank()) {
-                    Text(
-                        text = latest.releaseNotes,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                if (u.downloading) {
-                    val speedText = if (u.progress.speedBytesPerSec > 0L) {
-                        "${ResumableHttpDownloader.formatBytes(u.progress.speedBytesPerSec)}/s"
-                    } else "计算中"
-                    StorageStatRow(
-                        "下载进度",
-                        "${u.progress.percent}% · $speedText"
-                    )
-                }
-                val verified = u.verifiedApk
-                if (verified != null) {
+                if (latest == null) {
+                    if (!u.statusText.isNullOrBlank() && !u.checking) {
+                        Text(u.statusText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
                     MedboxButton(
-                        text = "立即安装 v${verified.versionName}",
-                        onClick = {
-                            runCatching {
-                                val launched = NativeAppUpdater.launchSystemInstaller(context, verified.file, latest.versionCode)
-                                if (!launched) {
+                        text = if (u.checking) "检查中…" else "检查更新",
+                        onClick = viewModel::checkForAppUpdate,
+                        loading = u.checking,
+                        enabled = !u.downloading,
+                        modifier = Modifier.fillMaxWidth().testTag("update_check_btn")
+                    )
+                } else {
+                    Text(
+                        listOf("当前版本 v${BuildConfig.VERSION_NAME}", latest.releaseDate)
+                            .filter(String::isNotBlank).joinToString("  ·  "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                UpdateNotes(latest)
+                if (latest != null) {
+                    val verified = u.verifiedApk?.takeIf {
+                        it.versionCode == latest.versionCode.toLong() &&
+                            (latest.sha256.isNullOrBlank() || it.sha256.equals(latest.sha256, ignoreCase = true))
+                    }
+                    if (u.downloading) {
+                        val progress = u.progress
+                        val percent = progress.percent.coerceIn(0, 100)
+                        val speed = progress.speedBytesPerSec.takeIf { it > 0L }
+                            ?.let { "${ResumableHttpDownloader.formatBytes(it)}/s" }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StorageStatRow("下载进度", listOfNotNull(speed, "$percent%").joinToString(" · "))
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { percent / 100f }, modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (verified != null) {
+                        MedboxButton(
+                            text = "立即安装 v${verified.versionName}",
+                            onClick = {
+                                runCatching {
+                                    val launched = NativeAppUpdater.launchSystemInstaller(context, verified.file, latest.versionCode)
+                                    if (!launched) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                MedboxSnackbarVisuals(message = "请在系统设置中允许安装，再返回重试")
+                                            )
+                                        }
+                                    }
+                                }.onFailure { err ->
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
-                                            MedboxSnackbarVisuals(message = "请在系统设置中允许安装，再返回重试")
+                                            MedboxSnackbarVisuals(message = err.message ?: "安装包安全校验未通过")
                                         )
                                     }
                                 }
-                            }.onFailure { err ->
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        MedboxSnackbarVisuals(message = err.message ?: "安装包安全校验未通过")
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("update_install_btn")
-                    )
-                } else {
-                    MedboxButton(
-                        text = if (u.downloading) "正在下载..." else "下载安装包",
-                        onClick = { viewModel.downloadAndVerifyUpdate(latest) },
-                        loading = u.downloading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("update_download_btn")
-                    )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("update_install_btn")
+                        )
+                    } else {
+                        MedboxButton(
+                            text = if (u.downloading) "下载中…" else "下载完整包",
+                            onClick = { viewModel.downloadAndVerifyUpdate(latest) },
+                            loading = u.downloading,
+                            enabled = !u.checking,
+                            modifier = Modifier.fillMaxWidth().testTag("update_download_btn")
+                        )
+                        latest.fileSize?.takeIf { it > 0L }?.let {
+                            Text(
+                                ResumableHttpDownloader.formatBytes(it),
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        MedboxButton(
+                            text = "重新检查",
+                            variant = MedboxButtonVariant.Text,
+                            loading = u.checking,
+                            enabled = !u.downloading,
+                            onClick = viewModel::checkForAppUpdate,
+                            modifier = Modifier.testTag("update_check_btn")
+                        )
+                        MedboxButton(
+                            text = "稍后再说",
+                            variant = MedboxButtonVariant.Text,
+                            onClick = onBack
+                        )
+                    }
                 }
-            }
             }
         }
     }
@@ -2053,6 +2007,7 @@ private fun SettingsRowItem(
 @Composable
 private fun SettingsSectionCard(
     title: String,
+    roomy: Boolean = false,
     content: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -2070,7 +2025,7 @@ private fun SettingsSectionCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+                verticalArrangement = Arrangement.spacedBy(if (roomy) 16.dp else MedboxSpacing.Space3),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(MedboxSpacing.Space4)

@@ -237,28 +237,27 @@ class Phase6SortingHistoryInventoryUiTest {
             }
         }
 
-        // Open Sorting tab and start wizard
-        composeRule.onNodeWithTag("nav_tab_scan").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("sorting_start_wizard_btn").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("sorting_start_wizard_btn").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("sorting_wizard_active").fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Check first slot and exit wizard -> verify recoverable draft persisted
         val today = MedicationScheduleEngine.toLocalDate(System.currentTimeMillis(), ZoneId.systemDefault())
         val firstOccId = "occurrence:rule_med_sort_1_morning:$today"
-        composeRule.onNodeWithTag("sorting_slot_cell_$firstOccId").performClick()
-        composeRule.onNodeWithTag("sorting_wizard_close_btn").performClick()
-
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("sorting_resume_draft_btn").fetchSemanticsNodes().isNotEmpty()
+        fun clickWhenReady(tag: String) {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().any {
+                    !it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
+                }
+            }
+            composeRule.onNodeWithTag(tag).performClick()
         }
-        // Resume draft and complete sorting -> stock must deduct 2 (30 -> 28)
-        composeRule.onNodeWithTag("sorting_resume_draft_btn").performClick()
-        composeRule.onNodeWithTag("sorting_wizard_confirm_btn").performClick()
+        clickWhenReady("nav_tab_scan")
+        clickWhenReady("weekly_days_1")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("1 天  ·  1 盒").fetchSemanticsNodes().isNotEmpty()
+        }
+        clickWhenReady("weekly_start")
+        clickWhenReady("weekly_next")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("weekly_confirm").fetchSemanticsNodes().isNotEmpty() }
+        clickWhenReady("weekly_exit")
+        clickWhenReady("weekly_start")
+        clickWhenReady("weekly_confirm")
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
             val m = runBlocking { db.medicationDao().getById("med_sort_1") }
@@ -302,6 +301,7 @@ class Phase6SortingHistoryInventoryUiTest {
         }
         composeRule.onNodeWithTag("inventory_card_med_empty").assertIsDisplayed()
         // Filter to low stock so med_low is cleanly at top & verifies 5-state filtering
+        composeRule.onNodeWithTag("inventory_filters_toggle").performClick()
         composeRule.onNodeWithTag("inv_filter_Low").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("inventory_adjust_btn_med_low").fetchSemanticsNodes().isNotEmpty()
@@ -322,6 +322,7 @@ class Phase6SortingHistoryInventoryUiTest {
         }
 
         // Open Audit Log sheet and undo latest op
+        composeRule.onNodeWithTag("inventory_more").performClick()
         composeRule.onNodeWithTag("inventory_audit_log_btn").performClick()
         val latestOpId = runBlocking {
             db.inventoryOperationDao().listByMedId("med_low").first().id

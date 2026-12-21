@@ -74,7 +74,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
-import com.medbox.app.nativeapp.ui.theme.MedboxAccents
 import com.medbox.app.nativeapp.ui.theme.medboxSpatialSlow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -495,98 +494,158 @@ private fun TodayProgressCard(
     val ink = Color.White
     val mint = androidx.compose.ui.graphics.lerp(primary, Color.White, 0.78f)
 
+    val reduced = MedboxThemeTokens.reducedMotion
+    val canPreview = state.isSelectedToday && state.selectedSlotFilter == null && state.slotGroups.isNotEmpty()
+    var previewed by rememberSaveable { mutableStateOf(false) }
+    var preview by remember { mutableStateOf(false) }
+    LaunchedEffect(canPreview, reduced) {
+        if (!canPreview || reduced) {
+            preview = false
+        } else if (!previewed) {
+            previewed = true
+            kotlinx.coroutines.delay(220)
+            preview = true
+        }
+    }
+    LaunchedEffect(preview) {
+        if (preview) {
+            kotlinx.coroutines.delay(2600)
+            preview = false
+        }
+    }
+    val extra by animateDpAsState(
+        if (preview) 12.dp else 0.dp, medboxSpatial(), label = "progressRingExpansion"
+    )
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(24.dp + extra * .5f),
         color = background,
         contentColor = ink,
         modifier = modifier.fillMaxWidth().padding(vertical = 5.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)
-        ) {
-            val ringSize = with(LocalDensity.current) {
-                maxOf(60.dp, MaterialTheme.typography.titleSmall.fontSize.toDp() * 4f)
-            }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize)) {
-                val track = androidx.compose.ui.graphics.lerp(background, ink, 0.17f)
-                val allTaken = state.isSelectedToday && state.allTaken
-                val pulse = remember(state.selectedDate) { Animatable(1f) }
-                var previous by remember(state.selectedDate) { mutableStateOf(state.takenCount) }
-                val motion = medboxSpatialSlow<Float>()
-                val reduced = MedboxThemeTokens.reducedMotion
-                LaunchedEffect(state.selectedDate, state.takenCount, reduced) {
-                    val increased = state.isSelectedToday && state.takenCount > previous
-                    previous = state.takenCount
-                    if (increased && !reduced) {
-                        pulse.snapTo(0f)
-                        pulse.animateTo(1f, motion)
-                    } else pulse.snapTo(1f)
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)
+            ) {
+                val ringSize = with(LocalDensity.current) {
+                    maxOf(60.dp, MaterialTheme.typography.titleSmall.fontSize.toDp() * 4f) + extra
                 }
-                com.medbox.app.nativeapp.ui.components.MedboxWavyCircularProgress(
-                    progress = state.progressFraction,
-                    colors = listOf(mint, androidx.compose.ui.graphics.lerp(primary, ink, .46f)),
-                    trackColor = track,
-                    strokeWidth = 5.dp,
-                    modifier = Modifier.size(ringSize)
-                )
-                Canvas(Modifier.size(ringSize)) {
-                    val width = 7.dp.toPx()
-                    val radius = (size.minDimension - width) / 2f
-                    val p = pulse.value.coerceIn(0f, 1f)
-                    if (p < 1f) {
-                        val spread = if (allTaken) 14.dp else 8.dp
-                        drawCircle(
-                            MedboxAccents.jade, radius + p * spread.toPx(),
-                            alpha = 1f - p, style = Stroke(3.dp.toPx())
-                        )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize).clip(CircleShape)
+                    .clickable(enabled = canPreview, onClickLabel = "查看分时进度") { preview = !preview }) {
+                    val track = androidx.compose.ui.graphics.lerp(background, ink, 0.17f)
+                    val allTaken = state.isSelectedToday && state.allTaken
+                    val pulse = remember(state.selectedDate) { Animatable(1f) }
+                    var previous by remember(state.selectedDate) { mutableStateOf(state.takenCount) }
+                    val motion = medboxSpatialSlow<Float>()
+                    LaunchedEffect(state.selectedDate, state.takenCount, reduced) {
+                        val increased = state.isSelectedToday && state.takenCount > previous
+                        previous = state.takenCount
+                        if (increased && !reduced) {
+                            pulse.snapTo(0f)
+                            pulse.animateTo(1f, motion)
+                        } else pulse.snapTo(1f)
                     }
-                }
-                Text(
-                    text = "$percent%",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ink
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text("已服  ", style = MaterialTheme.typography.labelLarge)
-                    AnimatedContent(
-                        targetState = state.takenCount,
-                        transitionSpec = { riseEnter togetherWith riseExit },
-                        contentAlignment = Alignment.BottomStart,
-                        label = "takenCount"
-                    ) { value ->
-                        Text(
-                            text = value.toString(),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = ink
-                        )
+                    com.medbox.app.nativeapp.ui.components.MedboxWavyCircularProgress(
+                        progress = state.progressFraction,
+                        colors = listOf(mint, androidx.compose.ui.graphics.lerp(primary, ink, .46f)),
+                        trackColor = track,
+                        strokeWidth = 5.dp,
+                        modifier = Modifier.size(ringSize)
+                    )
+                    Canvas(Modifier.size(ringSize)) {
+                        val width = 7.dp.toPx()
+                        val radius = (size.minDimension - width) / 2f
+                        val p = pulse.value.coerceIn(0f, 1f)
+                        if (p < 1f) {
+                            val spread = if (allTaken) 14.dp else 8.dp
+                            drawCircle(
+                                mint, radius + p * spread.toPx(),
+                                alpha = 1f - p, style = Stroke(3.dp.toPx())
+                            )
+                        }
                     }
                     Text(
-                        text = " / $total 次",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = mint,
-                        modifier = Modifier.padding(start = 2.dp)
+                        text = "$percent%",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ink
                     )
                 }
-                Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
-                Text(
-                    text = progressSummary(state),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ink
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text("已服  ", style = MaterialTheme.typography.labelLarge)
+                        AnimatedContent(
+                            targetState = state.takenCount,
+                            transitionSpec = { riseEnter togetherWith riseExit },
+                            contentAlignment = Alignment.BottomStart,
+                            label = "takenCount"
+                        ) { value ->
+                            Text(
+                                text = value.toString(),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ink
+                            )
+                        }
+                        Text(
+                            text = " / $total 次",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = mint,
+                            modifier = Modifier.padding(start = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(MedboxSpacing.Space1))
+                    Text(
+                        text = progressSummary(state),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ink
+                    )
+                }
+                if (state.slotGroups.any { it.reviewTime }) {
+                    Surface(
+                        onClick = onReviewTimes, color = mint, contentColor = background,
+                        shape = MedboxPillShape, modifier = Modifier.testTag("today_review_time")
+                    ) {
+                        Text("核对时间", style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp))
+                    }
+                }
             }
-            if (state.slotGroups.any { it.reviewTime }) {
-                Surface(
-                    onClick = onReviewTimes, color = mint, contentColor = background,
-                    shape = MedboxPillShape, modifier = Modifier.testTag("today_review_time")
-                ) {
-                    Text("核对时间", style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp))
+            AnimatedVisibility(
+                visible = preview && canPreview,
+                enter = androidx.compose.animation.expandVertically(medboxSpatial(), expandFrom = Alignment.Top) +
+                    androidx.compose.animation.fadeIn(com.medbox.app.nativeapp.ui.theme.medboxEffects()),
+                exit = androidx.compose.animation.shrinkVertically(medboxSpatial(), shrinkTowards = Alignment.Top) +
+                    androidx.compose.animation.fadeOut(com.medbox.app.nativeapp.ui.theme.medboxEffects())
+            ) {
+                val next = state.slotGroups.firstOrNull { group ->
+                    group.items.any { it.status == TodayDoseStatus.Pending }
+                }
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(ink.copy(alpha = .16f)))
+                    if (next != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val label = if (next.reviewTime) next.label else "${next.label}  ${next.timeLabel}"
+                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                                color = mint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text("待服 ${next.items.count { it.status == TodayDoseStatus.Pending }} 次", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.slotGroups.sortedBy { group -> state.availableSlots.indexOfFirst { it.first == group.slot } }.take(4).forEach { group ->
+                            val taken = group.items.count { it.status == TodayDoseStatus.Taken }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(ink.copy(alpha = .2f))) {
+                                    Box(Modifier.fillMaxWidth(taken.toFloat() / group.items.size.coerceAtLeast(1))
+                                        .height(5.dp).background(mint, CircleShape))
+                                }
+                                Text("${group.label} $taken/${group.items.size}", style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
         }

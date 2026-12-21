@@ -498,13 +498,8 @@ class TodayViewModel(
         else -> 10
     }
 
-    private fun resolveSlotLabel(slot: String, customName: String?): String = when (slot) {
-        "morning" -> customName?.takeIf { it.isNotBlank() } ?: "早上"
-        "noon" -> customName?.takeIf { it.isNotBlank() } ?: "中午"
-        "evening" -> customName?.takeIf { it.isNotBlank() } ?: "晚上"
-        "bedtime" -> customName?.takeIf { it.isNotBlank() } ?: "睡前"
-        else -> customName?.takeIf { it.isNotBlank() } ?: "自定义"
-    }
+    private fun resolveSlotLabel(slot: String, customName: String?) =
+        com.medbox.app.nativeapp.ui.settings.reminderSlotLabel(slot, customName)
 
     private fun formatMealRels(rels: List<String>): String = rels.mapNotNull {
         when (it) {

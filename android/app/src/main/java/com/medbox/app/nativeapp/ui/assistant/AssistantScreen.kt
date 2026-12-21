@@ -12,7 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Medication
@@ -69,10 +69,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Brush
+import com.medbox.app.nativeapp.ui.theme.LocalMedboxColors
 import com.medbox.app.nativeapp.ui.components.AssistantMark
 import com.medbox.app.nativeapp.ui.components.AssistantPhase
-import com.medbox.app.nativeapp.ui.theme.MedboxAccents
+import com.medbox.app.nativeapp.ui.theme.ToneColors
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -128,9 +128,14 @@ fun AssistantScreen(
         state.completedReplyId != null && state.completedReplyId == state.messages.lastOrNull()?.id -> AssistantPhase.Done
         else -> AssistantPhase.Idle
     }
-    val activeBorder = remember {
-        BorderStroke(1.5.dp, Brush.horizontalGradient(MedboxAccents.intelligence))
-    }
+    val light = rememberAssistantEnergy(state.streaming)
+    val scheme = MaterialTheme.colorScheme
+    val accent = ToneColors(scheme.onPrimaryContainer, scheme.primaryContainer, scheme.primary)
+    val tones = MedboxThemeTokens.extendedColors.copy(
+        ok = accent,
+        info = accent,
+        muted = ToneColors(scheme.onSurfaceVariant, scheme.surfaceContainerHigh, scheme.outlineVariant)
+    )
 
     val handleAssistantImageUri: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
@@ -197,6 +202,7 @@ fun AssistantScreen(
         }
     }
 
+    CompositionLocalProvider(LocalMedboxColors provides tones) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -206,16 +212,16 @@ fun AssistantScreen(
         // Solid Topbar
         Surface(
             color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().assistantHeaderLight(light)
         ) {
-            FlowRow(
-                itemVerticalAlignment = Alignment.CenterVertically,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = MedboxSpacing.Space2, vertical = MedboxSpacing.Space2)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     MedboxIconButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescriptionText = "返回",
@@ -225,13 +231,14 @@ fun AssistantScreen(
                     AssistantMark(phase)
                     Column(Modifier.padding(start = MedboxSpacing.Space2)) {
                         Text(
-                            text = "AI 助手",
+                            text = "AI 助手", maxLines = 1,
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.semantics { heading() }
                         )
-                        if (!state.hasConfiguredModel) {
+                        if (state.hasConfiguredModel && state.configuredModelName.isNotBlank()) {
                             Text(
-                                text = "本地模式",
+                                text = state.configuredModelName, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -264,8 +271,8 @@ fun AssistantScreen(
         // Messages list or dynamic local welcome
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(MedboxSpacing.Space4),
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -274,7 +281,6 @@ fun AssistantScreen(
                 item(key = "assistant_welcome") {
                     AssistantWelcomeCard(
                         hasConfiguredModel = state.hasConfiguredModel,
-                        modelName = state.configuredModelName,
                         activeMedCount = state.activeMedCount,
                         onOpenSettings = onOpenAiSettings,
                         onQuickToday = { viewModel.runQuickLocalTool("看看今天该吃什么药", "get_today_plan") },
@@ -407,10 +413,9 @@ fun AssistantScreen(
         // Solid bottom composer (IME inset is already applied by MedboxScaffold's innerPadding)
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            border = if (state.streaming) activeBorder else null,
             shape = MedboxShapes.extraLarge,
             shadowElevation = MedboxElevation.Card,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth().assistantOutline(light)
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
@@ -496,6 +501,7 @@ fun AssistantScreen(
             }
         }
     }
+    }
 
     if (showSessionsSheet) {
         MedboxBottomSheet(title = "历史对话", onDismissRequest = { showSessionsSheet = false }) {
@@ -550,7 +556,6 @@ fun AssistantScreen(
 @Composable
 private fun AssistantWelcomeCard(
     hasConfiguredModel: Boolean,
-    modelName: String,
     activeMedCount: Int,
     onOpenSettings: () -> Unit,
     onQuickToday: () -> Unit,
@@ -559,12 +564,12 @@ private fun AssistantWelcomeCard(
     modifier: Modifier = Modifier
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier.fillMaxWidth().testTag("assistant_welcome_card")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
+            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 26.dp)
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("你好，我是盒宝", style = MaterialTheme.typography.headlineSmall)
@@ -573,18 +578,15 @@ private fun AssistantWelcomeCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (hasConfiguredModel && modelName.isNotBlank()) {
-                    Text(modelName, style = MaterialTheme.typography.bodySmall)
-                }
             }
             androidx.compose.foundation.Image(
                 painter = painterResource(R.drawable.mascot_empty),
                 contentDescription = null, modifier = Modifier.size(94.dp)
             )
         }
-        QuickQuery("今天有哪些药要吃？", Icons.Rounded.Medication, onQuickToday, "assistant_quick_today_btn")
-        QuickQuery("哪些药需要补货？", Icons.Rounded.Inventory2, onQuickStock, "assistant_quick_stock_btn")
-        QuickQuery("看近 7 天服药记录", Icons.Rounded.BarChart, onQuickStats, "assistant_quick_stats_btn")
+        QuickQuery("今日用药", Icons.Rounded.Medication, onQuickToday, "assistant_quick_today_btn")
+        QuickQuery("库存与补货", Icons.Rounded.Inventory2, onQuickStock, "assistant_quick_stock_btn")
+        QuickQuery("近 7 天服药记录", Icons.Rounded.BarChart, onQuickStats, "assistant_quick_stats_btn")
         if (!hasConfiguredModel) {
             MedboxButton(
                 text = "设置对话模型",
@@ -606,12 +608,12 @@ private fun QuickQuery(label: String, icon: ImageVector, onClick: () -> Unit, ta
         modifier = Modifier.fillMaxWidth().testTag(tag)
     ) {
         Row(
-            Modifier.padding(12.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Surface(shape = MedboxPillShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                Icon(icon, null, Modifier.padding(9.dp).size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(icon, null, Modifier.padding(9.dp).size(19.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -632,7 +634,7 @@ private fun AssistantMessageBubble(
     val isUser = message.role == "user"
     Column(
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         val step = message.toolSteps.singleOrNull()
@@ -651,15 +653,15 @@ private fun AssistantMessageBubble(
                     modifier = if (isUser) Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                         else Modifier.padding(vertical = MedboxSpacing.Space2)
                 ) {
-                    if (!isUser && message.toolSteps.isNotEmpty()) {
+                    if (!isUser && message.toolSteps.any { it.status != "done" }) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
                         ) {
-                            message.toolSteps.forEach { step ->
+                            message.toolSteps.filter { it.status != "done" }.forEach { step ->
                                 MedboxStatusBadge(
                                     label = step.label,
-                                    tone = if (step.status == "done") MedboxStatusTone.Ok else MedboxStatusTone.Warn
+                                    tone = MedboxStatusTone.Warn
                                 )
                             }
                         }
@@ -697,13 +699,13 @@ private fun AssistantStructuredCard(
     onNavigateRoute: (String) -> Unit
 ) {
     val (stateEnter, stateExit) = medboxStateTransitions()
-    val (accentColors, headerIcon) = when (block.type) {
-        "schedule" -> MedboxAccents.todayGradient to Icons.Rounded.Schedule
-        "adherence" -> MedboxAccents.intelligence to Icons.Rounded.BarChart
-        "stock", "inventory" -> MedboxAccents.inventoryGradient to Icons.Rounded.Inventory2
-        "search_refs", "citations" -> MedboxAccents.medsGradient to Icons.Rounded.AutoAwesome
-        "tips", "warning", "alert" -> MedboxAccents.sortingGradient to Icons.Rounded.Info
-        else -> MedboxAccents.intelligence to Icons.Rounded.Medication
+    val headerIcon = when (block.type) {
+        "schedule" -> Icons.Rounded.Schedule
+        "adherence" -> Icons.Rounded.BarChart
+        "stock", "inventory" -> Icons.Rounded.Inventory2
+        "search_refs", "citations" -> Icons.Rounded.AutoAwesome
+        "tips", "warning", "alert" -> Icons.Rounded.Info
+        else -> Icons.Rounded.Medication
     }
     Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
@@ -712,28 +714,18 @@ private fun AssistantStructuredCard(
             .fillMaxWidth()
             .testTag("assistant_card_${block.type}")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            com.medbox.app.nativeapp.ui.components.MedboxEnergyAccentBar(
-                colors = accentColors,
-                height = 3.5.dp
-            )
-            Column(
-                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                modifier = Modifier.padding(MedboxSpacing.Space4)
-            ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+        ) {
                 if (block.title.isNotBlank() || block.subtitle.isNotBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        com.medbox.app.nativeapp.ui.components.MedboxGradientIconBadge(
-                            icon = headerIcon,
-                            colors = accentColors,
-                            size = 34.dp,
-                            iconSize = 18.dp
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Icon(headerIcon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (block.title.isNotBlank()) {
                                 Text(
                                     text = block.title,
@@ -755,7 +747,7 @@ private fun AssistantStructuredCard(
             when (block.type) {
                 "schedule" -> {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         block.scheduleItems.forEachIndexed { idx, item ->
@@ -778,7 +770,7 @@ private fun AssistantStructuredCard(
                                     .fillMaxWidth()
                                     .padding(MedboxSpacing.Space3)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(text = item.medName, style = MaterialTheme.typography.titleSmall)
                                     Text(
                                         text = "${item.slotLabel} ${item.timeLocal} · ${item.doseLabel}",
@@ -844,7 +836,7 @@ private fun AssistantStructuredCard(
                             .clip(MedboxPillShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
-                        if (block.takenCount > 0) Box(Modifier.weight(block.takenCount.toFloat() / total).fillMaxSize().background(extended.ok.fg))
+                        if (block.takenCount > 0) Box(Modifier.weight(block.takenCount.toFloat() / total).fillMaxSize().background(MaterialTheme.colorScheme.primary))
                         if (block.missedCount > 0) Box(Modifier.weight(block.missedCount.toFloat() / total).fillMaxSize().background(extended.danger.fg))
                         if (block.skippedCount > 0) Box(Modifier.weight(block.skippedCount.toFloat() / total).fillMaxSize().background(extended.muted.fg))
                     }
@@ -862,7 +854,7 @@ private fun AssistantStructuredCard(
 
                 "stock", "inventory" -> {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         block.stockItems.forEachIndexed { idx, st ->
@@ -881,9 +873,9 @@ private fun AssistantStructuredCard(
                                     horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .padding(horizontal = 12.dp, vertical = 14.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Text(
                                             text = st.medName,
                                             style = MaterialTheme.typography.titleSmall,
@@ -935,7 +927,6 @@ private fun AssistantStructuredCard(
                         )
                     }
                 }
-            }
             }
         }
     }
