@@ -4,7 +4,14 @@ Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
 Status: v1.5.7 (119) 后本地修复，未推送或发版。
-Latest implementation commit: c109432
+Latest implementation commit: b86f11a
+
+## 2026-12-21 多日分药试装
+
+- b86f11a 在分药页加入 1 至 7 天原生向导，保留单日入口。WeeklyPlan 排除已打卡、已分、过期及需核对的格子，自定义时段单独提示。WeeklySorting 负责私有草稿、重听、确认前重读。WeeklyWizard、WeeklyStart 支持大图、格位、调整截止格与汇总。日期过期、计划或可分范围改变会要求重新核对。
+- SortingLedger 和 IntakeAndInventoryRepository 在现有快照内保存多日预扣和服药扣模式的预留量。InventoryDomainService 按实际日期给库存页和助手计算采购缺口。药品页优化图片、时段图标与网格列表过渡。
+- 本地签名构建 assembleRelease、testReleaseUnitTest 101 项通过。临时 Gradle init 设 testBuildType 为 release，assembleReleaseAndroidTest 后单独运行 MedboxRepositoriesInstrumentedTest#weeklyBatchRollsBackAllMedicinesAndKeepsEveryPrepaidDayAfterUndo，真机内存库 1 项通过，测试包已移除。NX888J 覆盖安装并核验哈希，22,711,082 字节，上轮 22,645,546。观察到多日入口、库存、首盒和续分提示，未操作真实结算。未发版。
+- 后续补充旋转、平板、大字号、跨进程恢复第 4 盒、跨设备与旧端混用验证。旧客户端仅能识别单日，避免用旧版改写多日记录。继续推进拍照填表、提醒时间复核和其他页面细节。已保留两处原有设计图删除。
 
 ## 2026-12-21 首屏改版试装
 
