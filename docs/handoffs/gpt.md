@@ -4,7 +4,13 @@ Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
 Status: v1.5.7 (119) 后本地修复，未推送或发版。
-Latest implementation commit: 2a2bff0
+Latest implementation commit: 5b43b75
+
+## 2026-12-21 助手入口与换盒预览
+
+- b0e61dd 统一四个顶栏的星光入口，启动首次短暂展开。按用户视频调整助手顶部、渐变和大胶囊输入，保留三个首次查询。系统无语音输入 Activity 时使用拍照快捷键。
+- 5b43b75 多日分药换盒时照片解码后展开 4 秒，点按提前收起，表格和截止选择只列星期，汇总保留日期。前台进入每盒按设置自动读药名和合并后的相邻相同用量，保留重听。增加 5 项播报测试。
+- assembleRelease、testReleaseUnitTest 123 项、compileReleaseAndroidTestKotlin 通过。NX888J 覆盖安装后哈希一致，9,152,366 字节，前次 9,152,050。手机另有前台应用，未强行启动，动画和语音实听未核验。未发版，未改两处既有设计 PNG 删除。
 
 ## 2026-12-21 旧版布局、配色和交互
 
