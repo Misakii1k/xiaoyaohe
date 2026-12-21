@@ -2,11 +2,16 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-17
+Updated: 2026-12-20
 Status: active
-Latest version: `1.4.3` (Android `versionCode: 111`, 随 `v1.4.3` 发布上线)
+Latest version: `1.5.1` (Android `versionCode: 113`, 随 `v1.5.1` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 109. 止损 v1.5.0 预发布并发布稳定完整版 v1.5.1（`workspace/claude`，随 v1.5.1 / 113 发布）
+
+1. **止损处理**：将误发为正式版的纯原生早期骨架 `v1.5.0`（`feature/android-native-m3e`，`versionCode 112`）改为 GitHub Pre-release，避免正式用户继续升级到未完工版本。
+2. **稳定版升版发布**：基于 `workspace/claude` 稳定完整版 `v1.4.3`（`24bde3b`）递增版本号至 `1.5.1`（`versionCode 113`），保证已装 `1.5.0` 的设备可通过高 `versionCode` 直接覆盖升级恢复完整功能且不丢旧版 IndexedDB 数据。
 
 ### 108. 扫码设备去重、单向扫码确认、智能云同步与默认多线程更新下载（`workspace/claude`，随 v1.4.3 / 111 发布）
 
