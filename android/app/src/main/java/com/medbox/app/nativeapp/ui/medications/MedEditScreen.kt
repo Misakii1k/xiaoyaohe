@@ -1,6 +1,5 @@
 package com.medbox.app.nativeapp.ui.medications
 
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,7 +98,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -125,35 +123,26 @@ fun MedEditScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showIdentityFields by remember { mutableStateOf(false) }
 
+    val queue by viewModel.queue.collectAsStateWithLifecycle()
+    val existing by viewModel.existingMeds.collectAsStateWithLifecycle(initialValue = emptyList())
+    var scanning by remember { mutableStateOf(false) }
+    var scanPhoto by remember { mutableStateOf<ByteArray?>(null) }
+    var selected by remember { mutableStateOf<List<ScannedMedicine>>(emptyList()) }
+    var selectedPhoto by remember { mutableStateOf<ByteArray?>(null) }
+    fun applySelection() {
+        selectedPhoto?.let { viewModel.setPendingPhoto(it) }
+        viewModel.importScans(selected)
+        selected = emptyList()
+        selectedPhoto = null
+    }
     val handleMedPhotoUri: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             val compressed = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val decoded = BitmapFactory.decodeStream(stream) ?: return@use null
-                        val maxSide = 1024
-                        val scaled = if (decoded.width > maxSide || decoded.height > maxSide) {
-                            val ratio = maxSide.toFloat() / maxOf(decoded.width, decoded.height)
-                            Bitmap.createScaledBitmap(
-                                decoded,
-                                (decoded.width * ratio).toInt().coerceAtLeast(1),
-                                (decoded.height * ratio).toInt().coerceAtLeast(1),
-                                true
-                            )
-                        } else {
-                            decoded
-                        }
-                        val out = ByteArrayOutputStream()
-                        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
-                        if (scaled !== decoded) scaled.recycle()
-                        decoded.recycle()
-                        out.toByteArray()
-                    }
-                }.getOrNull()
+                runCatching { readMedicinePhoto(context, uri) }.getOrNull()
             }
-            if (compressed != null && compressed.isNotEmpty()) {
-                viewModel.setPendingPhoto(compressed, "image/jpeg")
-            }
+            if (compressed != null) {
+                viewModel.setPendingPhoto(compressed)
+            } else android.widget.Toast.makeText(context, "照片读取失败", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -217,12 +206,16 @@ fun MedEditScreen(
                         modifier = Modifier.testTag("med_edit_back_btn")
                     )
                     Text(
-                        text = if (state.isEditing) "编辑药品" else "添加药品",
+                        text = if (state.isEditing) "编辑药品" else if (queue.isEmpty()) "添加药品" else "药单 · 还剩 ${queue.size + 1} 种",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier
                             .weight(1f)
                             .semantics { heading() }
                     )
+                    if (queue.isNotEmpty()) {
+                        MedboxButton("跳过", onClick = viewModel::advanceScan, enabled = !state.saving,
+                            variant = MedboxButtonVariant.Text)
+                    }
                     if (state.isEditing) {
                         MedboxIconButton(
                             icon = Icons.Rounded.DeleteOutline,
@@ -282,6 +275,16 @@ fun MedEditScreen(
                             state = state,
                             showIdentityFields = showIdentityFields,
                             onToggleIdentity = { showIdentityFields = !showIdentityFields },
+                            onScan = { scanPhoto = null; scanning = true },
+                            onScanPhoto = {
+                                scope.launch {
+                                    scanPhoto = state.pendingPhotoBytes ?: withContext(Dispatchers.IO) {
+                                        state.existingPhotoPath?.let { runCatching { File(it).readBytes() }.getOrNull() }
+                                    }
+                                    scanning = true
+                                }
+                            },
+                            duplicate = existing.any { it.id != state.medId && it.name.trim() == state.name.trim() },
                             onTakePhoto = cameraCaptureLauncher,
                             onPickPhoto = { imagePicker.launch("image/*") },
                             viewModel = viewModel
@@ -354,7 +357,7 @@ fun MedEditScreen(
                         )
                     } else {
                         MedboxButton(
-                            text = if (state.isEditing) "保存" else "添加",
+                            text = if (state.isEditing) "保存" else if (queue.isNotEmpty()) "保存并继续" else "添加",
                             onClick = viewModel::save,
                             variant = MedboxButtonVariant.Filled,
                             loading = state.saving,
@@ -366,6 +369,31 @@ fun MedEditScreen(
                 }
             }
         }
+    }
+
+    if (scanning) {
+        fun choose(items: List<ScannedMedicine>) {
+            scanning = false
+            scanPhoto = null
+            selected = items
+            if (state.name.isBlank() && state.dosageText.isBlank() && state.approvalNumber.isBlank()) applySelection()
+        }
+        MedicationScanSheet(
+            onDismiss = { scanning = false; scanPhoto = null },
+            onSelect = { choose(listOf(it)) },
+            initialPhoto = scanPhoto,
+            onBatch = if (state.isEditing || queue.isNotEmpty()) null else ::choose,
+            onKeepPhoto = if (scanPhoto != null) null else { bytes -> selectedPhoto = bytes }
+        )
+    }
+    if (selected.isNotEmpty()) {
+        MedboxConfirmDialog(
+            title = "替换药品信息？",
+            message = "将用「${selected.first().name}」填表，请核对规格和用量。",
+            confirmText = "填入",
+            onConfirm = ::applySelection,
+            onDismiss = { selected = emptyList(); selectedPhoto = null }
+        )
     }
 
     if (showDoseUnitSheet) {
@@ -460,6 +488,9 @@ private fun Step1BasicProfile(
     state: MedEditFormState,
     showIdentityFields: Boolean,
     onToggleIdentity: () -> Unit,
+    onScan: () -> Unit,
+    onScanPhoto: () -> Unit,
+    duplicate: Boolean,
     onTakePhoto: () -> Unit,
     onPickPhoto: () -> Unit,
     viewModel: MedEditViewModel
@@ -480,7 +511,13 @@ private fun Step1BasicProfile(
         }
     }
 
+    MedboxButton(
+        text = "拍药盒 · 识药单 · 贴文字",
+        onClick = onScan, leadingIcon = Icons.Rounded.PhotoCamera,
+        modifier = Modifier.fillMaxWidth().testTag("med_scan_start")
+    )
     FormSectionCard(title = "药品信息") {
+        if (duplicate) Text("已有同名药，请核对规格", color = MaterialTheme.colorScheme.error)
         OutlinedTextField(
             value = state.name,
             onValueChange = viewModel::updateName,
@@ -585,6 +622,12 @@ private fun Step1BasicProfile(
                     )
                 }
                 if (previewBitmap != null) {
+                    MedboxButton(
+                        text = "识图填表",
+                        onClick = onScanPhoto,
+                        variant = MedboxButtonVariant.Tonal,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     MedboxButton(
                         text = "移除",
                         onClick = viewModel::clearPhoto,

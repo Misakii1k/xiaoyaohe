@@ -56,7 +56,8 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
@@ -93,13 +94,13 @@ dependencies {
     ksp "androidx.room:room-compiler:$roomVersion"
     // Preferences DataStore (non-sensitive prefs only; secrets stay in AndroidKeyStore NativeSecretStore)
     implementation "androidx.datastore:datastore-preferences:$datastoreVersion"
-    // CameraX + ZXing QR/barcode decoding (pure Java, zero bundled MLKit bloat)
+    // CameraX and ZXing for barcodes. Photo recognition uses the configured cloud service.
     implementation "androidx.camera:camera-core:$cameraxVersion"
     implementation "androidx.camera:camera-camera2:$cameraxVersion"
     implementation "androidx.camera:camera-lifecycle:$cameraxVersion"
     implementation "androidx.camera:camera-view:$cameraxVersion"
     implementation "com.google.zxing:core:3.5.3"
-    // Networking (cloud sync, AI SSE streaming, cloud pill count fallback, native APK updater)
+    // Networking (cloud sync, AI SSE streaming, cloud pill count, native APK updater)
     implementation "com.squareup.okhttp3:okhttp:$okhttpVersion"
 
     testImplementation "junit:junit:$junitVersion"

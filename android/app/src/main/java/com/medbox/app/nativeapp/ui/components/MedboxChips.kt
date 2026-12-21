@@ -2,6 +2,7 @@ package com.medbox.app.nativeapp.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -199,6 +200,7 @@ fun MedboxSelectableCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentDescriptionText: String? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val minTarget = MedboxThemeTokens.minTouchTarget
@@ -208,14 +210,12 @@ fun MedboxSelectableCard(
     } else null
 
     Surface(
-        onClick = onClick,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = border,
         tonalElevation = MedboxElevation.None,
         shadowElevation = MedboxElevation.None,
-        interactionSource = interactionSource,
         modifier = modifier
             .defaultMinSize(minHeight = minTarget)
             .semantics {
@@ -226,7 +226,11 @@ fun MedboxSelectableCard(
             }
     ) {
         Column(
-            modifier = Modifier.padding(MedboxSpacing.Space4),
+            modifier = Modifier.combinedClickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick, onLongClick = onLongClick
+            ).padding(MedboxSpacing.Space4),
             content = content
         )
     }

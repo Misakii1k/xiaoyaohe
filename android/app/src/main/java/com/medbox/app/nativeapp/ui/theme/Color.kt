@@ -2,6 +2,9 @@ package com.medbox.app.nativeapp.ui.theme
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.lerp
+import com.medbox.app.nativeapp.data.preferences.ThemeAccent
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import kotlin.math.max
@@ -137,6 +140,32 @@ val MedboxDarkColorScheme = darkColorScheme(
     inversePrimary = BrandPrimaryLight,
     scrim = Color(0xFF000000)
 )
+
+internal fun accentScheme(accent: ThemeAccent, dark: Boolean): ColorScheme {
+    val base = if (dark) MedboxDarkColorScheme else MedboxLightColorScheme
+    val (deep, pale) = when (accent) {
+        ThemeAccent.Forest -> return base
+        ThemeAccent.Ocean -> Color(0xFF175F91) to Color(0xFF9BD2FF)
+        ThemeAccent.Iris -> Color(0xFF6447A4) to Color(0xFFCDB8FF)
+        ThemeAccent.Rose -> Color(0xFF913C65) to Color(0xFFFFB1D0)
+    }
+    val primary = if (dark) pale else deep
+    val ink = lerp(deep, Color.Black, .62f)
+    val paper = lerp(pale, Color.White, .7f)
+    val surface = if (dark) Color(0xFF1D1E22) else Color.White
+    fun tint(amount: Float) = lerp(surface, primary, amount)
+    return base.copy(
+        primary = primary, onPrimary = if (dark) ink else Color.White,
+        primaryContainer = if (dark) ink else paper, onPrimaryContainer = if (dark) paper else ink,
+        inversePrimary = if (dark) deep else pale, surfaceTint = primary,
+        secondary = primary, onSecondary = if (dark) ink else Color.White,
+        secondaryContainer = tint(.13f), onSecondaryContainer = if (dark) paper else ink,
+        surface = surface, background = if (dark) Color(0xFF15161A) else tint(.038f),
+        surfaceVariant = tint(.09f), surfaceContainerLow = tint(.045f),
+        surfaceContainer = tint(.075f), surfaceContainerHigh = tint(.11f),
+        surfaceContainerHighest = tint(.15f), outlineVariant = tint(.19f)
+    )
+}
 
 val MedboxLightExtendedColors = MedboxExtendedColors(
     ok = ToneColors(

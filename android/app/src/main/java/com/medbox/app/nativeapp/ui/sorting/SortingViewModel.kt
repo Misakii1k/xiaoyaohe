@@ -18,13 +18,9 @@ import com.medbox.app.nativeapp.data.repository.IntakeAndInventoryRepository
 import com.medbox.app.nativeapp.data.repository.InventoryUnitRules
 import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.data.repository.PreDeductionOccurrenceItem
-import com.medbox.app.nativeapp.domain.pills.PillAppearanceCluster
-import com.medbox.app.nativeapp.domain.pills.PillCountEngineUsed
 import com.medbox.app.nativeapp.domain.pills.PillCountMode
 import com.medbox.app.nativeapp.domain.pills.PillCounterOrchestrator
-import com.medbox.app.nativeapp.domain.pills.PillDetectionEngine
 import com.medbox.app.nativeapp.domain.pills.PillPoint
-import com.medbox.app.nativeapp.domain.pills.RgbaImage
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
 import com.medbox.app.nativeapp.domain.sorting.SortWizardDraft
 import com.medbox.app.nativeapp.platform.tts.SortSpeechSlotEntry
@@ -91,15 +87,8 @@ data class SortingUiState(
 data class PillCounterState(
     val active: Boolean = false,
     val sourceBitmap: Bitmap? = null,
-    val rgbaImage: RgbaImage? = null,
-    val jpegDataUrl: String? = null,
     val mode: PillCountMode = PillCountMode.Loose,
-    val sensitivityOffset: Float = 0f,
-    val blisterRows: Int = 2,
-    val blisterCols: Int = 5,
     val points: List<PillPoint> = emptyList(),
-    val clusters: List<PillAppearanceCluster> = emptyList(),
-    val engineUsed: PillCountEngineUsed? = null,
     val degradedReason: String? = null,
     val analyzing: Boolean = false,
     val targetMedId: String? = null
@@ -359,97 +348,45 @@ class SortingViewModel(
     }
 
     fun setPillCounterMode(mode: PillCountMode) {
-        _pillCounterState.update { it.copy(mode = mode) }
-        if (_pillCounterState.value.rgbaImage != null) {
-            rerunPillDetection()
+        _pillCounterState.update {
+            if (it.analyzing || it.mode == mode) it else it.copy(mode = mode, degradedReason = null)
         }
     }
 
-    fun setPillCounterSensitivity(offset: Float) {
-        _pillCounterState.update { it.copy(sensitivityOffset = offset.coerceIn(-40f, 40f)) }
-        if (_pillCounterState.value.rgbaImage != null) {
-            rerunPillDetection()
+    fun previewPillPhoto(bitmap: Bitmap) {
+        _pillCounterState.update {
+            if (!it.active || it.analyzing) it
+            else it.copy(sourceBitmap = bitmap, points = emptyList(), degradedReason = null)
         }
     }
 
-    fun setBlisterDimensions(rows: Int, cols: Int) {
-        _pillCounterState.update { it.copy(blisterRows = rows.coerceIn(1, 12), blisterCols = cols.coerceIn(1, 12)) }
-        if (_pillCounterState.value.rgbaImage != null && _pillCounterState.value.mode == PillCountMode.Blister) {
-            rerunPillDetection()
-        }
-    }
-
-    fun analyzePillPhoto(bitmap: Bitmap, allowCloud: Boolean = false) {
-        viewModelScope.launch {
-            _pillCounterState.update { it.copy(analyzing = true, degradedReason = null) }
-            try {
-                val prepared = withContext(Dispatchers.Default) {
-                    val scaled = PillCounterOrchestrator.scaleBitmapForDetection(bitmap)
-                    val rgba = PillCounterOrchestrator.bitmapToRgbaImage(scaled)
-                    val jpeg = if (allowCloud) PillCounterOrchestrator.bitmapToJpegDataUrl(scaled) else null
-                    Triple(scaled, rgba, jpeg)
-                }
-                _pillCounterState.update {
-                    it.copy(
-                        sourceBitmap = prepared.first,
-                        rgbaImage = prepared.second,
-                        jpegDataUrl = prepared.third
-                    )
-                }
-                rerunPillDetection(allowCloud = allowCloud)
-            } catch (err: Throwable) {
-                _pillCounterState.update { it.copy(analyzing = false, degradedReason = err.message ?: "图片分析失败") }
-            }
-        }
-    }
-
-    fun rerunPillDetection(allowCloud: Boolean = false) {
+    fun uploadPillPhoto(confirmedPhoto: Bitmap) {
         val state = _pillCounterState.value
-        val rgba = state.rgbaImage ?: return
+        if (!state.active || state.analyzing || state.sourceBitmap !== confirmedPhoto) return
+        _pillCounterState.value = state.copy(analyzing = true, degradedReason = null)
         viewModelScope.launch {
-            _pillCounterState.update { it.copy(analyzing = true) }
             try {
-                if (state.mode == PillCountMode.Blister) {
-                    val (_, pts) = withContext(Dispatchers.Default) {
-                        PillDetectionEngine.evaluateBlisterGrid(
-                            image = rgba,
-                            rows = state.blisterRows,
-                            cols = state.blisterCols,
-                            sensitivityOffset = state.sensitivityOffset.toDouble()
-                        )
-                    }
-                    val clusters = withContext(Dispatchers.Default) {
-                        PillDetectionEngine.clusterPillAppearances(rgba, pts)
-                    }
-                    _pillCounterState.update {
-                        it.copy(
-                            points = pts,
-                            clusters = clusters,
-                            engineUsed = PillCountEngineUsed.HeuristicLocal,
-                            degradedReason = null,
-                            analyzing = false
-                        )
-                    }
-                } else {
-                    val outcome = container.pillCounterOrchestrator.detect(
-                        image = rgba,
-                        jpegDataUrl = state.jpegDataUrl,
-                        mode = state.mode,
-                        sensitivityOffset = state.sensitivityOffset.toDouble(),
-                        allowCloud = allowCloud
-                    )
-                    _pillCounterState.update {
-                        it.copy(
-                            points = outcome.points,
-                            clusters = outcome.clusters,
-                            engineUsed = outcome.engine,
-                            degradedReason = outcome.degradedReason,
-                            analyzing = false
-                        )
-                    }
+                val jpeg = withContext(Dispatchers.Default) {
+                    PillCounterOrchestrator.bitmapToJpegDataUrl(confirmedPhoto)
                 }
-            } catch (err: Throwable) {
-                _pillCounterState.update { it.copy(analyzing = false, degradedReason = err.message ?: "数药片失败") }
+                if (_pillCounterState.value.sourceBitmap !== confirmedPhoto) return@launch
+                val outcome = container.pillCounterOrchestrator.detect(
+                    confirmedPhoto.width, confirmedPhoto.height, jpeg, state.mode, allowCloud = true
+                )
+                _pillCounterState.update {
+                    if (it.sourceBitmap !== confirmedPhoto) it else it.copy(
+                        points = outcome.points.ifEmpty { it.points },
+                        degradedReason = outcome.degradedReason,
+                        analyzing = false
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _pillCounterState.update {
+                    if (it.sourceBitmap !== confirmedPhoto) it
+                    else it.copy(analyzing = false, degradedReason = "数药失败，请重试")
+                }
             }
         }
     }
@@ -459,7 +396,8 @@ class SortingViewModel(
      */
     fun toggleManualMarkerAt(imageX: Float, imageY: Float) {
         val cur = _pillCounterState.value
-        val img = cur.rgbaImage ?: return
+        if (cur.analyzing) return
+        val img = cur.sourceBitmap ?: return
         val hitRadius = (minOf(img.width, img.height) * 0.045f).coerceAtLeast(18f)
         val existingIdx = cur.points.indexOfFirst { pt ->
             hypot((pt.x - imageX).toDouble(), (pt.y - imageY).toDouble()) <= hitRadius
@@ -475,11 +413,13 @@ class SortingViewModel(
             )
         }.mapIndexed { idx, pt -> pt.copy(id = idx + 1) }
 
-        _pillCounterState.update { it.copy(points = updatedPoints) }
+        _pillCounterState.update { it.copy(points = updatedPoints, degradedReason = null) }
     }
 
     fun applyPillCountToMedication(medId: String) {
-        val count = _pillCounterState.value.points.size
+        val state = _pillCounterState.value
+        if (!state.active || state.analyzing || state.points.isEmpty()) return
+        val count = state.points.size
         viewModelScope.launch {
             try {
                 val med = container.medicationRepository.getMedication(medId)

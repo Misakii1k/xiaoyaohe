@@ -445,6 +445,7 @@ private fun MedboxNavHost(
                         snackbarHostState = snackbarHostState,
                         onAddMedication = { navController.navigate(SecondaryRoutes.MED_CREATE) },
                         onOpenHistory = { navController.navigate(SecondaryRoutes.HISTORY) },
+                        onReviewTimes = { navController.navigate(SecondaryRoutes.SETTINGS_REMINDERS) },
                         onOpenAssistant = { navController.navigate(SecondaryRoutes.ASSISTANT) },
                         modifier = opaquePageModifier
                     )

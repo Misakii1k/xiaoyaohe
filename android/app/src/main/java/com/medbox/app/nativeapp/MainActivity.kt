@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.medbox.app.nativeapp.data.preferences.NativeUserPreferences
 import com.medbox.app.nativeapp.data.preferences.ThemePreference
 import com.medbox.app.nativeapp.migration.LegacyMigrationState
@@ -85,7 +86,8 @@ class MainActivity : ComponentActivity() {
             MedboxTheme(
                 darkTheme = darkTheme,
                 dynamicColor = prefs.dynamicColorEnabled,
-                careMode = prefs.careModeEnabled
+                careMode = prefs.careModeEnabled,
+                appearance = prefs.appearance
             ) {
                 if (migrationGateChecked && showAutoMigration) {
                     val scope = rememberCoroutineScope()
@@ -111,6 +113,13 @@ class MainActivity : ComponentActivity() {
                         onContinue = { showAutoMigration = false }
                     )
                 } else {
+                    if (migrationGateChecked) {
+                        LaunchedEffect(container) {
+                            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                                com.medbox.app.nativeapp.sync.cloud.CloudAutoSync.run(applicationContext, container)
+                            }
+                        }
+                    }
                     MedboxApp(container = container)
                 }
             }

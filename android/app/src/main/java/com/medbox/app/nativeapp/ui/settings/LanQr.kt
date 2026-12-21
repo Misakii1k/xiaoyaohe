@@ -100,7 +100,7 @@ internal fun LanQrPanel(viewModel: SettingsViewModel) {
         }
     }
 
-    Text("两台原生版设备连接同一 Wi-Fi 即可同步药品、提醒和打卡。双方都开启同步库存时才共享库存。不传照片和账号。", style = MaterialTheme.typography.bodyMedium)
+    Text("需连接同一 Wi-Fi。双方都允许时才同步库存。", style = MaterialTheme.typography.bodyMedium)
     MedboxButton("生成同步码", { begin(null) }, Modifier.fillMaxWidth().testTag("lan_qr_host"), enabled = job == null)
     MedboxButton("扫码同步", { scan = true }, Modifier.fillMaxWidth().testTag("lan_qr_scan"),
         variant = MedboxButtonVariant.Tonal, enabled = job == null)

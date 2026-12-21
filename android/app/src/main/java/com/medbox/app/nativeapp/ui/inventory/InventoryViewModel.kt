@@ -1,6 +1,9 @@
 package com.medbox.app.nativeapp.ui.inventory
 
 import androidx.lifecycle.ViewModel
+import androidx.room.withTransaction
+import com.medbox.app.nativeapp.data.entity.MedicationIdentityData
+import com.medbox.app.nativeapp.data.repository.MedboxJson
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.medbox.app.nativeapp.NativeAppContainer
@@ -71,6 +74,7 @@ data class InventoryOperationRowUi(
 )
 
 data class InventoryUiState(
+    val allCards: List<InventoryMedCardUi> = emptyList(),
     val loading: Boolean = true,
     val todayDate: String = "",
     val totalMedCount: Int = 0,
@@ -211,18 +215,35 @@ class InventoryViewModel(
         }
     }
 
+    suspend fun byBarcode(value: String): InventoryMedCardUi? {
+        val code = value.trim().ifEmpty { return null }
+        val med = container.medicationRepository.listActiveMedications().singleOrNull { med ->
+            val raw = med.identityJson ?: return@singleOrNull false
+            val id = runCatching { MedboxJson.decodeFromString<MedicationIdentityData>(raw) }.getOrNull()
+            id != null && (code in id.gtins || code in id.rawCodes || id.approvalNumber == code)
+        } ?: return null
+        return uiState.value.allCards.find { it.medId == med.id }
+    }
+
     fun batchRestock(entries: List<Pair<String, Double>>) {
-        if (entries.isEmpty()) return
+        if (entries.isEmpty() || busyFlow.value) return
+        val seen = uiState.value.allCards.associateBy { it.medId }
         viewModelScope.launch {
             busyFlow.value = true
             try {
                 val now = clock()
-                var count = 0
-                for ((medId, addQty) in entries) {
-                    if (addQty <= 0.0) continue
-                    val med = container.medicationRepository.getMedication(medId) ?: continue
+                container.database.withTransaction {
+                  require(entries.distinctBy { it.first }.size == entries.size) { "请合并重复药品" }
+                  for ((medId, addQty) in entries) {
+                    require(addQty.isFinite() && addQty > 0.0) { "请核对数量" }
+                    val med = container.medicationRepository.getMedication(medId)?.takeUnless { it.deleted }
+                        ?: error("药品已移除")
                     val inv = IntakeAndInventoryRepository.decodeInventory(med.inventoryJson)
                     val unit = inv?.unit ?: med.doseUnit ?: "片"
+                    val preview = seen[medId]
+                    check(preview != null && preview.unit == unit && preview.medName == med.name &&
+                        preview.dosageText == med.dosageText && preview.packageQuantity == inv?.packageQuantity
+                    ) { "药品已变化，请核对" }
                     container.intakeAndInventoryRepository.adjustInventory(
                         medId = medId,
                         action = "add",
@@ -233,9 +254,9 @@ class InventoryViewModel(
                         canUndo = true,
                         nowMillis = now
                     )
-                    count++
+                  }
                 }
-                _events.emit(InventoryEvent.ShowMessage("已完成 $count 款药品批量补货"))
+                _events.emit(InventoryEvent.ShowMessage("已补货 ${entries.size} 种"))
             } catch (err: Throwable) {
                 _events.emit(InventoryEvent.ShowMessage(err.message ?: "批量补货失败"))
             } finally {
@@ -369,6 +390,7 @@ class InventoryViewModel(
         }
 
         return InventoryUiState(
+            allCards = cards,
             loading = false,
             todayDate = today,
             totalMedCount = cards.size,

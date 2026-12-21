@@ -339,7 +339,7 @@ private fun CutoffSheet(
 ) {
     MedboxBottomSheet("实际分到哪一格", onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${card.name} · 选择最后放好的一格，后面留待补分。", style = MaterialTheme.typography.bodyMedium)
+            Text(card.name, style = MaterialTheme.typography.bodyMedium)
             MedboxButton("这盒暂不分", onClick = { onSelect(-1) },
                 variant = if (end == -1) MedboxButtonVariant.Filled else MedboxButtonVariant.Outlined,
                 modifier = Modifier.fillMaxWidth())
@@ -394,8 +394,8 @@ private fun Summary(plan: WeeklyPlan, ends: Map<String, Int>, busy: Boolean, onM
                 Text("本次分装 $count 种", style = MaterialTheme.typography.titleLarge)
                 Text(when {
                     count == 0 -> "没有可确认的用量，请返回核对。"
-                    plan.deduct -> "确认后一次扣除已分用量，待补部分不扣。"
-                    else -> "确认后保留分药记录，服药时再扣库存。"
+                    plan.deduct -> "仅扣已分用量"
+                    else -> "服药时扣库存"
                 }, style = MaterialTheme.typography.bodyMedium)
             }
         }

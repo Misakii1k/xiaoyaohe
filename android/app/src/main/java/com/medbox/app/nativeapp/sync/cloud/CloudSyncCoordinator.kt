@@ -1,6 +1,13 @@
 package com.medbox.app.nativeapp.sync.cloud
 
+import android.content.Context
 import androidx.room.withTransaction
+import com.medbox.app.nativeapp.platform.reminders.AlarmScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import com.medbox.app.nativeapp.data.MedboxDatabase
 import com.medbox.app.nativeapp.data.readReminderTime
 import com.medbox.app.nativeapp.data.entity.CloudSyncStateEntity
@@ -32,7 +39,8 @@ data class CloudSyncSummary(
 @Serializable
 private data class SyncStateRevs(
     val revs: Map<String, Long> = emptyMap(),
-    val pushedRevs: List<Long> = emptyList()
+    val pushedRevs: List<Long> = emptyList(),
+    val photoBackfillComplete: Boolean = false
 )
 
 /**
@@ -49,10 +57,23 @@ class CloudSyncCoordinator(
     private val preferencesStore: NativePreferencesStore,
     private val client: CloudSyncClient,
     private val photoStorageRepository: PhotoStorageRepository? = null,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val alarmScheduler: AlarmScheduler? = null,
+    private val appContext: Context? = null
 ) {
-    suspend fun synchronize(): CloudSyncSummary {
+    private val syncLock = Mutex()
+
+    suspend fun synchronize(): CloudSyncSummary = withContext(Dispatchers.IO) {
+        syncLock.withLock { syncLocked() }
+    }
+
+    private suspend fun syncLocked(): CloudSyncSummary {
         val session = client.getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
+        suspend fun checkOwner() {
+            if (session.id.isBlank() || session.id != preferencesStore.snapshot().cloudOwnerId ||
+                session != client.getStoredSession()) throw CloudApiException(401, "请重新登录原账号")
+        }
+        checkOwner()
         var totalPulled = 0
         var totalMergedMeds = 0
         var totalMergedPeriods = 0
@@ -71,7 +92,8 @@ class CloudSyncCoordinator(
             val localHashes = parseStringMap(savedState?.localHashesJson)
 
             // Backfill cloud photos once from cursor 0 if upgrading from a build without photo sync
-            if (round == 1 && photoStorageRepository != null && cursor > 0L && db.photoDao().listAll().isEmpty()) {
+            if (round == 1 && !stateMeta.photoBackfillComplete && photoStorageRepository != null &&
+                cursor > 0L && db.photoDao().listAll().isEmpty()) {
                 cursor = 0L
                 skipRevs.clear()
             }
@@ -80,10 +102,11 @@ class CloudSyncCoordinator(
             val pulledItems = mutableListOf<CloudSyncPullEntry>()
             var hasMore = true
             while (hasMore) {
-                val page = client.pull(cursor = cursor, skipRevs = skipRevs)
+                val page = client.pull(cursor = cursor, skipRevs = skipRevs, expected = session)
                 pulledItems.addAll(page.entries)
+                check(!page.hasMore || page.cursor > cursor) { "同步进度异常" }
                 if (page.cursor > cursor) cursor = page.cursor
-                hasMore = page.hasMore && page.entries.isNotEmpty()
+                hasMore = page.hasMore
             }
             totalPulled += pulledItems.size
             finalCursor = cursor
@@ -97,10 +120,8 @@ class CloudSyncCoordinator(
 
             for (entry in pulledItems) {
                 remoteRevs[entry.key] = entry.rev
-                val plain = runCatching {
-                    CloudCrypto.openSyncRecord(session.key, session.id, entry.key, entry.ciphertext)
-                }.getOrNull() ?: continue
-                val payload = runCatching { JSONObject(plain) }.getOrNull() ?: continue
+                val plain = CloudCrypto.openSyncRecord(session.key, session.id, entry.key, entry.ciphertext)
+                val payload = JSONObject(plain)
                 val kind = payload.optString("kind")
                 val doc = payload.optJSONObject("doc") ?: continue
                 val value = doc.optJSONObject("value") ?: continue
@@ -147,7 +168,9 @@ class CloudSyncCoordinator(
             }
 
             // 3. Merge remote changes into Room atomically
+            checkOwner()
             val appliedMeds = mutableSetOf<String>()
+            val finished = mutableListOf<IntakeLogEntity>()
             val appliedPeriods = mutableSetOf<String>()
             if (remoteMedsById.isNotEmpty() || remotePeriodsBySlot.isNotEmpty()) {
                 db.withTransaction {
@@ -169,28 +192,64 @@ class CloudSyncCoordinator(
                             inventoryLogs = localInvOps.filter { it.medId == medId },
                             scheduleRevisions = localRevs.filter { it.medId == medId }
                         )
+                        if (hasPlanConflict(baseBundle, localBundle, remoteBundle)) {
+                            throw CloudApiException(409, "两台设备修改了同一份计划，请核对")
+                        }
                         val merged = CloudThreeWayMerger.mergeBundle(baseBundle, localBundle, remoteBundle)
                         merged.meds.forEach { db.medicationDao().upsert(it) }
                         merged.rules.forEach { db.reminderRuleDao().upsert(it) }
-                        merged.logs.forEach { db.intakeLogDao().upsert(it) }
+                        val prior = localBundle.logs.associateBy { it.id }
+                        merged.logs.forEach {
+                            if (prior[it.id] != it) {
+                                db.intakeLogDao().upsert(it)
+                                if (!it.deleted && it.status in setOf("taken", "skipped")) finished += it
+                            }
+                        }
+                        // A losing duplicate check-in must not reappear in the next outgoing snapshot.
+                        val kept = merged.inventoryLogs.mapTo(hashSetOf()) { it.id }
+                        val replaced = merged.logs.mapNotNull { log ->
+                            val original = prior[log.id] ?: return@mapNotNull null
+                            original.inventoryOperationLogId?.takeIf {
+                                log.inventoryOperationLogId != null && it != log.inventoryOperationLogId &&
+                                    original.medId == log.medId && original.dueAt == log.dueAt &&
+                                    original.status == "taken" && log.status == "taken"
+                            }
+                        }.toSet()
+                        localBundle.inventoryLogs.filter { it.id in replaced && it.id !in kept && it.source == "intake" }
+                            .forEach { op ->
+                                db.openHelper.writableDatabase.execSQL(
+                                    "DELETE FROM inventory_operations WHERE id = ? AND med_id = ? AND source = 'intake'",
+                                    arrayOf(op.id, medId)
+                                )
+                            }
                         if (merged.inventoryLogs.isNotEmpty()) {
                             db.inventoryOperationDao().upsertAll(merged.inventoryLogs)
                         }
                         merged.scheduleRevisions.forEach { db.scheduleRevisionDao().insertIfAbsent(it) }
-                        baseMap[recordId] = encodeWebMedicineBundle(merged).toString()
+                        baseMap[recordId] = encodeWebMedicineBundle(remoteBundle).toString()
                         appliedMeds.add(medId)
                     }
 
                     val existingPeriods = db.reminderPeriodDao().listAll().associateBy { it.slot }
                     for ((slot, remotePeriod) in remotePeriodsBySlot) {
                         val localPeriod = existingPeriods[slot]
-                        val winner = if (localPeriod == null || remotePeriod.updatedAt >= localPeriod.updatedAt) {
-                            remotePeriod
-                        } else {
-                            localPeriod
+                        baseMap[CloudCrypto.computeCloudRecordId("periods", slot)] =
+                            encodeWebReminderPeriod(remotePeriod).toString()
+                        val winner = mergePeriod(localPeriod, remotePeriod)
+                        if (winner != localPeriod) {
+                            db.reminderPeriodDao().upsert(winner)
+                            appliedPeriods.add(slot)
                         }
-                        db.reminderPeriodDao().upsert(winner)
-                        appliedPeriods.add(slot)
+                    }
+                }
+                // Rebuild alarms immediately even if a subsequent photo upload fails.
+                withContext(NonCancellable) {
+                    try {
+                        if (appContext != null && finished.isNotEmpty()) {
+                            cancelCompletedNotifications(appContext, db, finished, clock())
+                        }
+                    } finally {
+                        alarmScheduler?.reconcileFromDatabase(clock())
                     }
                 }
             }
@@ -207,23 +266,23 @@ class CloudSyncCoordinator(
                     val remoteAt = photoVal.optLong("at", clock())
                     val existing = existingPhotosByMed[medId]?.maxByOrNull { it.at }
                     val fileExists = existing != null && File(existing.filePath).isFile
-                    if (existing != null && fileExists && existing.at > remoteAt) {
+                    if (existing != null && fileExists &&
+                        (existing.at > remoteAt || existing.at == remoteAt && existing.id == photoId)) {
                         continue
                     }
                     val mainDecoded = decodeCloudPhotoBlob(photoVal.optString("blob")) ?: continue
                     val origDecoded = photoVal.optString("originalBlob").takeIf { it.isNotBlank() }?.let { decodeCloudPhotoBlob(it) }
                     val photoKind = photoVal.optString("kind").ifBlank { "original" }
-                    runCatching {
-                        photoRepo.saveReplacementPhoto(
-                            photoId = photoId,
-                            medId = medId,
-                            bytes = mainDecoded.second,
-                            mimeType = mainDecoded.first,
-                            kind = photoKind,
-                            originalBytes = origDecoded?.second,
-                            atMillis = remoteAt
-                        )
-                    }
+                    checkOwner()
+                    photoRepo.saveReplacementPhoto(
+                        photoId = photoId,
+                        medId = medId,
+                        bytes = mainDecoded.second,
+                        mimeType = mainDecoded.first,
+                        kind = photoKind,
+                        originalBytes = origDecoded?.second,
+                        atMillis = remoteAt
+                    )
                 }
             }
 
@@ -240,18 +299,19 @@ class CloudSyncCoordinator(
             }
 
             // 4. Collect local documents & push changed records
-            val pushCandidates = collectLocalDocuments()
+            val pushCandidates = collectLocalDocuments(baseMap, localHashes)
             val pushedThisRound = mutableListOf<Long>()
             var hadConflict = false
 
             for ((recordId, docSpec) in pushCandidates) {
-                val canonicalHash = CloudCrypto.sha256Base64Url(docSpec.payloadJson)
+                val canonicalHash = docSpec.fingerprint ?: CloudCrypto.sha256Base64Url(docSpec.payloadJson)
                 if (localHashes[recordId] == canonicalHash && remoteRevs.containsKey(recordId)) {
                     continue
                 }
                 val baseRev = remoteRevs[recordId] ?: 0L
                 val sealed = CloudCrypto.sealSyncRecord(session.key, session.id, recordId, docSpec.payloadJson)
-                val pushRes = client.pushRecord(recordId, baseRev, sealed)
+                checkOwner()
+                val pushRes = client.pushRecord(recordId, baseRev, sealed, session)
                 if (pushRes.conflict) {
                     hadConflict = true
                 } else {
@@ -274,7 +334,10 @@ class CloudSyncCoordinator(
                     remoteJson = "{}",
                     baseJson = JSONObject(baseMap as Map<*, *>).toString(),
                     localHashesJson = JSONObject(localHashes as Map<*, *>).toString(),
-                    pushedRevsJson = MedboxJson.encodeToString(SyncStateRevs(revs = remoteRevs, pushedRevs = updatedSkip)),
+                    pushedRevsJson = MedboxJson.encodeToString(SyncStateRevs(
+                        revs = remoteRevs, pushedRevs = updatedSkip,
+                        photoBackfillComplete = photoStorageRepository != null || stateMeta.photoBackfillComplete
+                    )),
                     updatedAt = clock()
                 )
             )
@@ -296,12 +359,14 @@ class CloudSyncCoordinator(
 
     private data class LocalSyncDocSpec(
         val payloadJson: String,
-        val baseValueJson: String?
+        val baseValueJson: String?,
+        val fingerprint: String? = null
     )
 
-    private suspend fun collectLocalDocuments(): Map<String, LocalSyncDocSpec> {
+    private suspend fun collectLocalDocuments(
+        bases: Map<String, String>, hashes: Map<String, String>
+    ): Map<String, LocalSyncDocSpec> {
         val out = LinkedHashMap<String, LocalSyncDocSpec>()
-        val now = clock()
         val (meds, rules, logs, invOps, revisions, periods) = db.withTransaction {
             LocalSnapshotTuple(
                 meds = db.medicationDao().listAll(),
@@ -337,14 +402,19 @@ class CloudSyncCoordinator(
             val payload = JSONObject().apply {
                 put("kind", "medicine")
                 put("doc", docObj)
-                put("updatedAt", if (updatedAt > 0L) updatedAt else now)
+                put("updatedAt", updatedAt)
             }
             val recordId = CloudCrypto.computeCloudRecordId("medicine", medId)
             out[recordId] = LocalSyncDocSpec(payload.toString(), valueObj.toString())
         }
 
         for (period in periods) {
-            val valueObj = encodeWebReminderPeriod(period)
+            val recordId = CloudCrypto.computeCloudRecordId("periods", period.slot)
+            val remote = bases[recordId]?.let { decodeWebReminderPeriod(JSONObject(it)) }
+            val valueObj = encodeWebReminderPeriod(period.copy(
+                enabled = remote?.enabled ?: true, mode = remote?.mode ?: "strong",
+                escalateJson = remote?.escalateJson
+            ))
             val docObj = JSONObject().apply {
                 put("kind", "periods")
                 put("id", period.slot)
@@ -355,8 +425,7 @@ class CloudSyncCoordinator(
                 put("doc", docObj)
                 put("updatedAt", period.updatedAt)
             }
-            val recordId = CloudCrypto.computeCloudRecordId("periods", period.slot)
-            out[recordId] = LocalSyncDocSpec(payload.toString(), null)
+            out[recordId] = LocalSyncDocSpec(payload.toString(), valueObj.toString())
         }
 
         val prefs = preferencesStore.snapshot()
@@ -373,16 +442,19 @@ class CloudSyncCoordinator(
             val payload = JSONObject().apply {
                 put("kind", "profile")
                 put("doc", docObj)
-                put("updatedAt", now)
+                put("updatedAt", clock())
             }
             val recordId = CloudCrypto.computeCloudRecordId("profile", "self")
-            out[recordId] = LocalSyncDocSpec(payload.toString(), null)
+            out[recordId] = LocalSyncDocSpec(payload.toString(), null, CloudCrypto.sha256Base64Url(valueObj.toString()))
         }
 
         val pushPhotoRepo = photoStorageRepository
         if (pushPhotoRepo != null) {
             val localPhotos = db.photoDao().listAll()
             for (photo in localPhotos) {
+                val recordId = CloudCrypto.computeCloudRecordId("photos", photo.id)
+                val fingerprint = CloudCrypto.sha256Base64Url("${photo.medId}|${photo.kind}|${photo.at}|${photo.sha256}")
+                if (hashes[recordId] == fingerprint) continue
                 val bytes = runCatching { pushPhotoRepo.readPhotoBytes(photo) }.getOrNull() ?: continue
                 if (bytes.isEmpty()) continue
                 val mime = photo.mimeType.ifBlank { "image/jpeg" }
@@ -404,8 +476,7 @@ class CloudSyncCoordinator(
                     put("doc", docObj)
                     put("updatedAt", photo.at)
                 }
-                val recordId = CloudCrypto.computeCloudRecordId("photos", photo.id)
-                out[recordId] = LocalSyncDocSpec(payload.toString(), null)
+                out[recordId] = LocalSyncDocSpec(payload.toString(), null, fingerprint)
             }
         }
 
@@ -446,6 +517,41 @@ class CloudSyncCoordinator(
     }
 
     companion object {
+        // A background refresh must not silently pick a dosage or a multi-day stock ledger by timestamp.
+        internal fun hasPlanConflict(
+            base: CloudMedicineBundle?, local: CloudMedicineBundle, remote: CloudMedicineBundle
+        ): Boolean {
+            if (base == null) return false
+            val left = local.meds.singleOrNull() ?: return false
+            val right = remote.meds.singleOrNull() ?: return false
+            val original = base.meds.singleOrNull() ?: return false
+            fun dosage(med: MedicationEntity) = listOf(
+                med.doseQuantity, med.doseUnit, med.amountPerDose, med.doseReviewRequired, med.deleted
+            )
+            fun <T> conflicts(before: T, a: T, b: T) = before != a && before != b && a != b
+            if (conflicts(dosage(original), dosage(left), dosage(right))) return true
+            if (conflicts(original.preDeductionJson, left.preDeductionJson, right.preDeductionJson)) return true
+            val l = local.rules.associateBy { it.id }
+            val r = remote.rules.associateBy { it.id }
+            return base.rules.any { rule ->
+                val localRule = l[rule.id] ?: return@any false
+                val remoteRule = r[rule.id] ?: return@any false
+                fun schedule(row: ReminderRuleEntity) = listOf(
+                    row.slot, row.time, row.daysOfWeekJson, row.cycleActiveDays, row.cycleRestDays,
+                    row.cycleStartDate, row.enabled, row.deleted
+                )
+                conflicts(schedule(rule), schedule(localRule), schedule(remoteRule))
+            }
+        }
+
+        internal fun mergePeriod(local: ReminderPeriodEntity?, remote: ReminderPeriodEntity): ReminderPeriodEntity {
+            if (local != null && local.updatedAt > remote.updatedAt) return local
+            return remote.copy(
+                enabled = local?.enabled ?: true,
+                mode = local?.mode ?: "strong",
+                escalateJson = local?.escalateJson
+            )
+        }
         private const val MAX_SYNC_ROUNDS = 3
 
         internal fun encodeWebMedicineBundle(bundle: CloudMedicineBundle): JSONObject {

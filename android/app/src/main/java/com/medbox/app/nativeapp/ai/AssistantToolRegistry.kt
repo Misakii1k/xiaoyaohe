@@ -2,9 +2,9 @@ package com.medbox.app.nativeapp.ai
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.room.withTransaction
 import com.medbox.app.BuildConfig
 import com.medbox.app.nativeapp.NativeAppContainer
-import com.medbox.app.nativeapp.domain.pills.PillCountEngineUsed
 import com.medbox.app.nativeapp.domain.pills.PillCountMode
 import com.medbox.app.nativeapp.domain.pills.PillCounterOrchestrator
 import com.medbox.app.nativeapp.data.entity.MedicationEntity
@@ -46,8 +46,75 @@ data class AssistantToolSpec(
 
 private data class SessionUndoEntry(
     val label: String,
+    val id: String,
     val undoAction: suspend () -> String
 )
+
+internal data class ImportRow(
+    val index: Int,
+    val name: String,
+    val strength: String,
+    val dose: Double?,
+    val unit: String,
+    val remaining: Double?,
+    val slots: List<String>,
+    val conflict: String?,
+    val differentStrength: Boolean
+) {
+    val details: String get() = listOfNotNull(
+        strength.ifBlank { null },
+        dose?.let { "每次" + it.toBigDecimal().stripTrailingZeros().toPlainString() + unit },
+        if (slots.isEmpty()) "常备" else slots.joinToString("、") { importSlots.getValue(it) },
+        remaining?.let { "余" + it.toBigDecimal().stripTrailingZeros().toPlainString() + unit },
+        conflict ?: if (differentStrength) "同名，请核对规格" else null
+    ).joinToString(" · ")
+}
+
+private val importSlots = mapOf("morning" to "早", "noon" to "中", "evening" to "晚", "bedtime" to "睡前")
+
+internal fun previewMedicineImport(args: JSONObject, existing: List<MedicationEntity>): List<ImportRow> {
+    val items = args.optJSONArray("medications") ?: return emptyList()
+    fun normalized(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+        .replace(Regex("""\s+"""), "").replace('*', '×').lowercase()
+    val known = existing.filterNot { it.deleted }.map { normalized(it.name) to normalized(it.dosageText) }.toSet()
+    val seen = mutableSetOf<Pair<String, String>>()
+    val names = (0 until items.length()).map { items.optJSONObject(it)?.opt("name") as? String ?: "" }
+    val counts = names.groupingBy { normalized(it) }.eachCount()
+    return names.mapIndexed { i, rawName ->
+        val item = items.optJSONObject(i) ?: JSONObject()
+        val name = rawName.trim()
+        val strength = (item.opt("dosageText") as? String).orEmpty().trim()
+        val key = normalized(name) to normalized(strength)
+        val dose = if (item.isNull("doseQuantity")) null else item.optDouble("doseQuantity", Double.NaN)
+        val unit = (item.opt("doseUnit") as? String).orEmpty().trim()
+        val remaining = if (item.isNull("remaining")) null else item.optDouble("remaining", Double.NaN)
+        val times = item.optJSONArray("slots")
+        val slots = (0 until (times?.length() ?: 0)).map { times!!.optString(it) }.distinct()
+        val sameName = known.any { it.first == key.first }
+        val problem = when {
+            name.isBlank() || name.length > 100 || strength.length > 100 -> "药名或规格无效"
+            key in known -> "药箱已有"
+            key in seen -> "清单重复"
+            sameName && strength.isBlank() -> "同名，缺少规格"
+            !item.isNull("slots") && times == null || slots.any { it !in importSlots } -> "时段无效"
+            slots.isNotEmpty() && dose == null -> "缺少剂量"
+            dose != null && (!dose.isFinite() || dose <= 0 || dose > 500) -> "剂量无效"
+            remaining != null && (!remaining.isFinite() || remaining < 0) -> "余量无效"
+            (dose != null || remaining != null) && unit !in setOf("片", "粒", "颗", "丸", "袋", "支", "ml", "mg", "g", "滴", "喷") -> "请核对单位"
+            else -> null
+        }
+        if (problem == null) seen.add(key)
+        ImportRow(i, name, strength, dose?.takeIf { it.isFinite() }, unit, remaining?.takeIf { it.isFinite() },
+            slots.filter { it in importSlots }, problem, sameName || (counts[key.first] ?: 0) > 1)
+    }
+}
+
+internal fun selectMedicineImports(args: JSONObject, indices: Set<Int>): JSONObject {
+    val items = args.optJSONArray("medications") ?: return JSONObject()
+    val selected = JSONArray()
+    indices.sorted().forEach { i -> items.optJSONObject(i)?.let { selected.put(it) } }
+    return JSONObject().put("medications", selected)
+}
 
 /**
  * Complete 100% parity Kotlin implementation of ALL 31 AI Assistant tools from `src/ai/assistantTools.ts`.
@@ -107,6 +174,13 @@ class AssistantToolRegistry(
         val spec = findTool(toolName)
             ?: return AssistantToolExecutionResult(false, "未找到工具：$toolName")
 
+        if (toolName == "count_pills" && attachedImageDataUrls.any { it.isNotBlank() } && !userConfirmed) {
+            return AssistantToolExecutionResult(
+                ok = false,
+                summary = "上传本次第一张照片到 xiaoyaohe.pages.dev 数药？",
+                requiresConfirmation = true
+            )
+        }
         when (evaluatePermission(spec, permissionMode)) {
             PermissionDecision.Deny -> {
                 return AssistantToolExecutionResult(
@@ -655,13 +729,78 @@ class AssistantToolRegistry(
     }
 
     private suspend fun executeBatchImportMedications(args: JSONObject, today: String, now: Long): AssistantToolExecutionResult {
-        val arr = args.optJSONArray("medications") ?: return AssistantToolExecutionResult(false, "缺少待导入药品列表 medications。")
-        var count = 0
-        for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            if (executeAddMedication(item, today, now).ok) count++
+        val saved = mutableListOf<Pair<MedicationEntity, List<ReminderRuleEntity>>>()
+        val rejected = mutableListOf<String>()
+        var saving = ""
+        try {
+            container.database.withTransaction {
+                val repo = container.medicationRepository
+                val rows = previewMedicineImport(args, repo.listActiveMedications())
+                val periods = repo.listReminderPeriods().associateBy { it.slot }
+                for (row in rows) {
+                    saving = row.name.ifBlank { "第 ${row.index + 1} 项" }
+                    if (row.conflict != null) {
+                        rejected.add("$saving · ${row.conflict}")
+                        continue
+                    }
+                    val med = MedicationEntity(
+                        id = "med_${UUID.randomUUID()}", name = row.name, dosageText = row.strength,
+                        amountPerDose = row.dose?.let { formatNum(it) + row.unit }.orEmpty(),
+                        doseQuantity = row.dose, doseUnit = row.unit.takeIf { row.dose != null },
+                        doseReviewRequired = row.dose == null, slotsJson = MedboxJson.encodeToString(row.slots),
+                        inventoryJson = row.remaining?.let {
+                            MedboxJson.encodeToString(MedicationInventoryData(remaining = it, unit = row.unit, updatedAt = now))
+                        },
+                        createdAt = now, updatedAt = now
+                    )
+                    val rules = row.slots.map { slot ->
+                        ReminderRuleEntity(
+                            id = "rule_${UUID.randomUUID()}", medId = med.id, slot = slot,
+                            time = periods[slot]?.time ?: defaultSlotTime(slot), createdAt = now, updatedAt = now
+                        )
+                    }
+                    repo.saveMedicationWithRules(med, rules, today, now)
+                    saved.add(med to rules)
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return AssistantToolExecutionResult(false, "「$saving」保存失败，本批未导入")
         }
-        return AssistantToolExecutionResult(count > 0, "已批量导入 $count 款药品到药箱。")
+        if (saved.isEmpty()) return AssistantToolExecutionResult(false, rejected.joinToString("\n").ifBlank { "没有可导入的药品" })
+        val token = pushUndo("批量导入") {
+            val at = clock()
+            val date = MedicationScheduleEngine.toLocalDate(at, zoneProvider())
+            container.database.withTransaction {
+                val db = container.database
+                for ((med, rules) in saved) {
+                    check(db.medicationDao().getById(med.id) == med &&
+                        db.reminderRuleDao().listByMedIdIncludingDeleted(med.id).toSet() == rules.toSet() &&
+                        db.intakeLogDao().listByMedId(med.id).isEmpty() &&
+                        db.inventoryOperationDao().listByMedId(med.id).isEmpty() &&
+                        db.photoDao().listByMedId(med.id).isEmpty()
+                    ) { "「${med.name}」已有变动，本批未撤销" }
+                    check(container.medicationRepository.softDeleteMedication(med.id, date, at))
+                }
+            }
+            runCatching { container.alarmScheduler.reconcileFromDatabase(at) }
+            "已撤销本批 ${saved.size} 种药品"
+        }
+        val scheduled = runCatching { container.alarmScheduler.reconcileFromDatabase(now) }.isSuccess
+        val summary = buildString {
+            append("已导入 ${saved.size} 种药品")
+            if (!scheduled) append("，请检查提醒权限")
+            rejected.forEach { append("\n跳过 $it") }
+        }
+        return AssistantToolExecutionResult(true, summary, dataJson = JSONObject().put("undoBatchId", token).toString())
+    }
+
+    internal suspend fun undoMedicineImport(id: String): String {
+        if (container.preferencesStore.snapshot().assistantPermissionMode == AssistantPermissionMode.Readonly) return "当前仅可查询"
+        val entry = undoStack.lastOrNull { it.id == id } ?: return "已撤销或操作已过期"
+        undoStack.remove(entry)
+        return entry.undoAction()
     }
 
     private suspend fun executeCheckDrugInteractions(args: JSONObject): AssistantToolExecutionResult {
@@ -839,21 +978,14 @@ class AssistantToolRegistry(
         )
 
         val scaled = PillCounterOrchestrator.scaleBitmapForDetection(bitmap)
-        val rgba = PillCounterOrchestrator.bitmapToRgbaImage(scaled)
-        val jpegDataUrl = PillCounterOrchestrator.bitmapToJpegDataUrl(scaled)
-        val allowCloud = runCatching {
-            val consent = JSONObject(container.preferencesStore.snapshot().aiConsentJson.ifBlank { "{}" })
-            consent.optBoolean("cloudPill", false) || consent.optBoolean("pillCloud", false)
-        }.getOrDefault(false)
         val outcome = container.pillCounterOrchestrator.detect(
-            image = rgba,
-            jpegDataUrl = jpegDataUrl,
-            mode = mode,
-            allowCloud = allowCloud
+            scaled.width, scaled.height, PillCounterOrchestrator.bitmapToJpegDataUrl(scaled),
+            mode, allowCloud = true
         )
-        val engineLabel = if (outcome.engine == PillCountEngineUsed.Cloud) "云端识别" else "本地视觉识别"
-        val note = outcome.degradedReason?.let { "（$it）" }.orEmpty()
-        val summary = "共清点出 ${outcome.count} 粒（${mode.label} · $engineLabel）$note。"
+        val count = outcome.count ?: return AssistantToolExecutionResult(
+            ok = false, summary = outcome.degradedReason ?: "请重新拍照或手动核对"
+        )
+        val summary = "云端识别到 $count 粒，请核对。"
         return AssistantToolExecutionResult(
             ok = true,
             summary = summary,
@@ -861,7 +993,7 @@ class AssistantToolRegistry(
                 AssistantCardBlock(
                     type = "nav",
                     title = "数药片结果：${outcome.count} 粒",
-                    subtitle = "${mode.label} · $engineLabel，点按可前往分药台人工微调并记入库存",
+                    subtitle = "${mode.label} · 云端识别",
                     navRoute = PrimaryDestination.Sorting.route,
                     navLabel = "去核对并记入库存"
                 )
@@ -869,14 +1001,16 @@ class AssistantToolRegistry(
             dataJson = JSONObject().apply {
                 put("count", outcome.count)
                 put("mode", mode.wireName)
-                put("engine", outcome.engine.name)
+                put("engine", "Cloud")
             }.toString()
         )
     }
 
-    private fun pushUndo(label: String, action: suspend () -> String) {
+    private fun pushUndo(label: String, action: suspend () -> String): String {
         if (undoStack.size >= 10) undoStack.removeFirst()
-        undoStack.addLast(SessionUndoEntry(label, action))
+        val id = UUID.randomUUID().toString()
+        undoStack.addLast(SessionUndoEntry(label, id, action))
+        return id
     }
 
     private fun resolveSlotLabel(slot: String, custom: String?): String = when (slot) {
@@ -933,7 +1067,8 @@ class AssistantToolRegistry(
             AssistantToolSpec("undo_inventory_operation", "撤销库存变动", "回滚最近一次可撤销库存操作", ToolRiskLevel.LowWrite),
             AssistantToolSpec("batch_deduct_inventory", "批量扣减库存", "批量扣减多款药品库存余量", ToolRiskLevel.HighWrite),
             AssistantToolSpec("check_drug_interactions", "联合用药排查", "排查在用药品常见联合用药风险提示", ToolRiskLevel.Read),
-            AssistantToolSpec("batch_import_medications", "批量导入药品", "从处方或清单一次性导入多款药品", ToolRiskLevel.HighWrite),
+            AssistantToolSpec("batch_import_medications", "批量导入药品", "从处方或清单导入药品。仅录入明确提供的字段，不推测剂量、频次和库存。", ToolRiskLevel.HighWrite,
+                """{"type":"object","required":["medications"],"properties":{"medications":{"type":"array","items":{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"dosageText":{"type":"string"},"doseQuantity":{"type":"number"},"doseUnit":{"type":"string"},"remaining":{"type":"number"},"slots":{"type":"array","items":{"type":"string","enum":["morning","noon","evening","bedtime"]}}}}}}}"""),
             AssistantToolSpec("count_pills", "拍照数药片", "拉起原生拍照数药片清点工具", ToolRiskLevel.Read)
         )
     }

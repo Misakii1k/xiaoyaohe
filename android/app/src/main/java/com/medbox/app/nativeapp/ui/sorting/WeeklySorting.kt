@@ -37,11 +37,11 @@ internal data class WeekState(
 internal class WeeklySorting(
     private val app: NativeAppContainer, private val scope: CoroutineScope,
     private val clock: () -> Long, private val zone: () -> ZoneId,
+    private val file: android.util.AtomicFile = app.weeklyDraft,
     private val notify: (String) -> Unit
 ) {
     private val state = MutableStateFlow(WeekState())
     val ui = state.asStateFlow()
-    private val file = app.weeklyDraft
     private var loaded = false
     private fun today() = Schedule.toLocalDate(clock(), zone())
 
@@ -87,7 +87,7 @@ internal class WeeklySorting(
                 val changed = saved != null && prior == null
                 val active = open && plan.cards.isNotEmpty() && !changed && plan == old.plan
                 val draft = prior ?: if (active) WeekDraft(dates, 0, emptyMap(), plan.signature()) else null
-                if (active && draft != null) write(draft)
+                if (active && draft != null) withContext(Dispatchers.IO) { write(draft) }
                 if (changed) file.delete()
                 state.value = WeekState(plan, draft, active, notice = when {
                     changed -> "原草稿已失效，请对照已放的药重新核对，避免重复分装"

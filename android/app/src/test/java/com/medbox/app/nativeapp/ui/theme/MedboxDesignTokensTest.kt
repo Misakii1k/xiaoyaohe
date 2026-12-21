@@ -2,12 +2,27 @@ package com.medbox.app.nativeapp.ui.theme
 
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.medbox.app.nativeapp.data.preferences.ThemeAccent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MedboxDesignTokensTest {
+
+    @Test
+    fun manualAccentsKeepThemedControlsReadableInBothModes() {
+        for (dark in listOf(false, true)) {
+            val schemes = ThemeAccent.entries.map { accentScheme(it, dark) }
+            assertEquals(ThemeAccent.entries.size, schemes.map { it.primary }.distinct().size)
+            for (scheme in schemes) with(scheme) {
+                assertTrue(contrastRatio(primary, onPrimary) >= 4.5)
+                assertTrue(contrastRatio(primaryContainer, onPrimaryContainer) >= 4.5)
+                assertTrue(contrastRatio(secondaryContainer, onSecondaryContainer) >= 4.5)
+                assertTrue(contrastRatio(surfaceContainer, onSurfaceVariant) >= 4.5)
+            }
+        }
+    }
 
     @Test
     fun lightAndDarkBrandColorPairsMeetWcagAaContrast() {

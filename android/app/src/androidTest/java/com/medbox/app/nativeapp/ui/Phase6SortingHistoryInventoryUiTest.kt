@@ -33,7 +33,7 @@ import com.medbox.app.nativeapp.data.repository.IntakeAndInventoryRepository
 import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.domain.inventory.InventoryDomainService
 import com.medbox.app.nativeapp.domain.inventory.RestockReceiptRenderer
-import com.medbox.app.nativeapp.domain.pills.PillCounterOrchestrator
+import com.medbox.app.nativeapp.domain.pills.*
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
 import com.medbox.app.nativeapp.domain.schedule.ScheduledReminderAlarm
 import com.medbox.app.nativeapp.platform.reminders.AlarmPlatformAdapter
@@ -404,13 +404,26 @@ class Phase6SortingHistoryInventoryUiTest {
             canvas.drawCircle(cx, cy, 12f, pillPaint)
         }
 
-        val rgba = PillCounterOrchestrator.bitmapToRgbaImage(bmp)
-        val outcome = container.pillCounterOrchestrator.detect(rgba, jpegDataUrl = null, allowCloud = false)
+        val mockCloud = object : CloudPillCounterClient {
+            override suspend fun countPills(jpegDataUrl: String, mode: PillCountMode, width: Int, height: Int): CloudPillResponse {
+                assertTrue(jpegDataUrl.startsWith("data:image/jpeg;base64,"))
+                assertEquals(bmp.width, width)
+                assertEquals(bmp.height, height)
+                return CloudPillResponse.Success(centers.mapIndexed { i, (x, y) -> PillPoint(i + 1, x.toInt(), y.toInt()) })
+            }
+        }
+        val outcome = PillCounterOrchestrator(mockCloud).detect(
+            bmp.width, bmp.height, PillCounterOrchestrator.bitmapToJpegDataUrl(bmp),
+            PillCountMode.Loose, allowCloud = true
+        )
         assertEquals(4, outcome.count)
 
         val overlay = PillCounterOrchestrator.renderPillOverlayBitmap(bmp, outcome.points)
         assertEquals(bmp.width, overlay.width)
         assertEquals(bmp.height, overlay.height)
+        centers.forEach { (x, y) ->
+            assertTrue(overlay.getPixel(x.toInt(), y.toInt()) != bmp.getPixel(x.toInt(), y.toInt()))
+        }
         overlay.recycle()
         bmp.recycle()
     }

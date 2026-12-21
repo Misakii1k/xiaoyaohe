@@ -3,6 +3,8 @@ package com.medbox.app.nativeapp.ui.today
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
+import com.medbox.app.nativeapp.ui.settings.needsTimeReview
 import com.medbox.app.nativeapp.NativeAppContainer
 import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
 import com.medbox.app.nativeapp.data.entity.MedicationEntity
@@ -46,7 +48,8 @@ data class TodayDoseItemUi(
     val status: TodayDoseStatus,
     val actedAtMillis: Long?,
     val preDeducted: Boolean,
-    val photoPath: String? = null
+    val photoPath: String? = null,
+    val recordedAt: Long? = null
 )
 
 data class TodaySlotGroupUi(
@@ -56,7 +59,8 @@ data class TodaySlotGroupUi(
     val items: List<TodayDoseItemUi>,
     val pendingCount: Int,
     val isNextFocus: Boolean,
-    val allCompleted: Boolean
+    val allCompleted: Boolean,
+    val reviewTime: Boolean = false
 )
 
 data class TodayDayPillUi(
@@ -149,9 +153,10 @@ class TodayViewModel(
 
     private val dataSourcesFlow = combine(
         baseDataFlow,
-        container.photoStorageRepository.observeAllPhotos()
-    ) { base, photos ->
-        base.copy(photos = photos)
+        container.photoStorageRepository.observeAllPhotos(),
+        container.preferencesStore.preferencesFlow
+    ) { base, photos, prefs ->
+        base.copy(photos = photos, reviewed = prefs.reviewedReminderTimes)
     }
 
     val uiState: StateFlow<TodayUiState> = combine(
@@ -264,6 +269,36 @@ class TodayViewModel(
         }
     }
 
+    fun correct(item: TodayDoseItemUi) {
+        val occ = item.occurrence
+        val expected = when (item.status) {
+            TodayDoseStatus.Taken -> "taken"
+            TodayDoseStatus.Skipped -> "skipped"
+            else -> return
+        }
+        if (occ.id in busyIdsFlow.value || occ.localDate != MedicationScheduleEngine.toLocalDate(clock(), zoneProvider())) return
+        viewModelScope.launch {
+            busyIdsFlow.value += occ.id
+            try {
+                val now = clock()
+                container.database.withTransaction {
+                    val log = container.database.intakeLogDao().findForOccurrence(occ.id, occ.legacyLogId)
+                    check(log != null && log.status == expected && log.updatedAt == item.recordedAt) { "记录已变化，请重新核对" }
+                    val result = container.intakeAndInventoryRepository.undoIntake(occ.id, occ.legacyLogId, now)
+                    check(log.preDeducted || (log.inventoryDelta ?: 0.0) <= 0 || result.restoredStock) {
+                        "库存已变动，未撤销。请先核对库存记录"
+                    }
+                }
+                val ok = runCatching { container.alarmScheduler.reconcileFromDatabase(now) }.isSuccess
+                _events.emit(TodayEvent.ShowMessage(if (ok) "已撤销" else "已撤销，请检查提醒权限"))
+            } catch (e: IllegalStateException) {
+                _events.emit(TodayEvent.ShowMessage(e.message ?: "未撤销"))
+            } finally {
+                busyIdsFlow.value -= occ.id
+            }
+        }
+    }
+
     fun undoTokens(tokens: List<IntakeUndoToken>) {
         if (tokens.isEmpty()) return
         viewModelScope.launch {
@@ -317,12 +352,16 @@ class TodayViewModel(
             val expiry = inventory?.expiryLocalDate ?: med.expiryLocalDate
             val expired = InventoryUnitRules.isExpiredOn(expiry, selectedDate)
 
+            val review = period?.needsTimeReview(bundle.reviewed) == true
+            val scheduled = period?.time?.takeUnless { review }?.let {
+                MedicationScheduleEngine.localDateAtTime(selectedDate, it, zone)
+            } ?: occ.dueAt
             val status = when {
                 log?.status == "taken" -> TodayDoseStatus.Taken
                 log?.status == "skipped" -> TodayDoseStatus.Skipped
                 expired -> TodayDoseStatus.Expired
                 !isToday && selectedDate < todayDate -> TodayDoseStatus.Missed
-                isToday && occ.dueAt < now - 60 * 60_000L -> TodayDoseStatus.Missed
+                isToday && !review && scheduled < now - 60 * 60_000L -> TodayDoseStatus.Missed
                 else -> TodayDoseStatus.Pending
             }
 
@@ -357,7 +396,8 @@ class TodayViewModel(
                 status = status,
                 actedAtMillis = log?.actedAt,
                 preDeducted = log?.preDeducted ?: IntakeAndInventoryRepository.isOccurrencePreDeducted(med, occ.id, selectedDate),
-                photoPath = photoByMed[med.id]
+                photoPath = photoByMed[med.id],
+                recordedAt = log?.updatedAt
             )
         }
 
@@ -380,7 +420,8 @@ class TodayViewModel(
                 items = items.sortedBy { it.occurrence.dueAt },
                 pendingCount = slotPending,
                 isNextFocus = false,
-                allCompleted = slotPending == 0 && items.isNotEmpty()
+                allCompleted = slotPending == 0 && items.isNotEmpty(),
+                reviewTime = period?.needsTimeReview(bundle.reviewed) == true
             )
         }
 
@@ -481,7 +522,8 @@ class TodayViewModel(
         val revisions: List<ScheduleRevisionEntity>,
         val periods: List<ReminderPeriodEntity>,
         val logs: List<IntakeLogEntity>,
-        val photos: List<com.medbox.app.nativeapp.data.entity.PhotoEntity> = emptyList()
+        val photos: List<com.medbox.app.nativeapp.data.entity.PhotoEntity> = emptyList(),
+        val reviewed: Set<String> = emptySet()
     )
 
     companion object {

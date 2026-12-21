@@ -11,6 +11,10 @@ import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
 import com.medbox.app.nativeapp.data.preferences.NativeUserPreferences
 import com.medbox.app.nativeapp.data.preferences.SortTtsRate
 import com.medbox.app.nativeapp.data.preferences.ThemePreference
+import com.medbox.app.nativeapp.data.preferences.ThemeAccent
+import com.medbox.app.nativeapp.data.preferences.LayoutDensity
+import com.medbox.app.nativeapp.data.preferences.TextScale
+import com.medbox.app.nativeapp.data.preferences.MotionLevel
 import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.platform.power.NativeDeviceInfo
 import com.medbox.app.nativeapp.platform.power.NativePowerSettings
@@ -188,7 +192,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val currentAvatar = uiState.value.prefs.userAvatarId
             container.preferencesStore.setUserProfile(name, currentAvatar)
-            _events.emit(SettingsEvent.ShowMessage("已更新个人称呼"))
+            _events.emit(SettingsEvent.ShowMessage("昵称已更新"))
         }
     }
 
@@ -197,7 +201,7 @@ class SettingsViewModel(
             withContext(Dispatchers.IO) { securityService.saveAvatarBytes(jpegBytes) }
             container.preferencesStore.setUserProfile(uiState.value.prefs.userProfileName, "custom_local")
             refreshSystemStatus()
-            _events.emit(SettingsEvent.ShowMessage("头像已更新并保存在本机"))
+            _events.emit(SettingsEvent.ShowMessage("本机头像已更新"))
         }
     }
 
@@ -220,8 +224,24 @@ class SettingsViewModel(
         container.preferencesStore.setDynamicColorEnabled(enabled)
     }
 
-    fun setCareMode(enabled: Boolean) = viewModelScope.launch {
-        container.preferencesStore.setCareModeEnabled(enabled)
+    fun setAccent(accent: ThemeAccent) = viewModelScope.launch {
+        container.preferencesStore.setAccent(accent)
+    }
+
+    fun setDensity(density: LayoutDensity) = viewModelScope.launch {
+        container.preferencesStore.setLayoutDensity(density)
+    }
+
+    fun setTextScale(text: TextScale) = viewModelScope.launch {
+        container.preferencesStore.setTextScale(text)
+    }
+
+    fun setMotion(motion: MotionLevel) = viewModelScope.launch {
+        container.preferencesStore.setMotionLevel(motion)
+    }
+
+    fun acknowledgeTime(period: ReminderPeriodEntity) = viewModelScope.launch {
+        container.preferencesStore.acknowledgeTime(period.slot, period.time)
     }
 
     fun setSortTts(enabled: Boolean, rate: SortTtsRate) = viewModelScope.launch {
@@ -375,7 +395,6 @@ class SettingsViewModel(
 
     fun setAssistantPermissionMode(mode: AssistantPermissionMode) = viewModelScope.launch {
         container.preferencesStore.setAssistantPermissionMode(mode)
-        _events.emit(SettingsEvent.ShowMessage("已更新 AI 工具权限档位"))
     }
 
     fun saveAiModelConfig(provider: String, baseUrl: String, model: String, apiKeyInput: String) {
@@ -431,7 +450,6 @@ class SettingsViewModel(
             extraPhotos = extraPhotos,
             extraApiConfig = extraApiConfig
         )
-        _events.emit(SettingsEvent.ShowMessage("局域网同步偏好已保存"))
     }
 
     // ─── Cloud Sync Operations ───────────────────────────────────────────────────
@@ -445,14 +463,12 @@ class SettingsViewModel(
             busyFlow.value = true
             try {
                 val deviceName = NativePowerSettings.getDeviceInfo().model.ifBlank { "Android 设备" }
-                val session = container.cloudSyncClient.login(username, password, deviceName)
-                statusPairFlow.value = "已登录 ${session.username}" to statusPairFlow.value.second
+                container.cloudSyncClient.login(username, password, deviceName)
+                statusPairFlow.value = null to statusPairFlow.value.second
                 refreshSystemStatus()
-                _events.emit(SettingsEvent.ShowMessage("云端登录成功：${session.username}"))
             } catch (err: Throwable) {
                 val msg = err.message ?: "云端登录失败，请检查账号密码或网络"
                 statusPairFlow.value = msg to statusPairFlow.value.second
-                _events.emit(SettingsEvent.ShowMessage(msg))
             } finally {
                 busyFlow.value = false
             }
@@ -464,9 +480,8 @@ class SettingsViewModel(
             busyFlow.value = true
             try {
                 container.cloudSyncClient.logout()
-                statusPairFlow.value = "已退出登录，仅本机使用" to statusPairFlow.value.second
+                statusPairFlow.value = null to statusPairFlow.value.second
                 refreshSystemStatus()
-                _events.emit(SettingsEvent.ShowMessage("已退出云端登录"))
             } finally {
                 busyFlow.value = false
             }
@@ -477,20 +492,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             busyFlow.value = true
             try {
-                val res = container.cloudSyncCoordinator.synchronize()
+                container.cloudSyncCoordinator.synchronize()
                 runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
                 refreshSystemStatus()
-                val msg = when {
-                    res.mergedMedCount == 0 && res.mergedPeriodCount == 0 && res.pushedCount == 0 ->
-                        "云端与本机已是最新一致"
-                    else ->
-                        "同步完成：合入 ${res.mergedMedCount} 种药 / ${res.mergedPeriodCount} 个时段，上传 ${res.pushedCount} 项"
-                }
-                statusPairFlow.value = msg to statusPairFlow.value.second
-                _events.emit(SettingsEvent.ShowMessage(msg))
+                statusPairFlow.value = null to statusPairFlow.value.second
+                _events.emit(SettingsEvent.ShowMessage("同步完成"))
             } catch (err: Throwable) {
                 val msg = err.message ?: "同步失败，本机数据不受影响"
-                statusPairFlow.value = msg to statusPairFlow.value.second
+                statusPairFlow.value = null to statusPairFlow.value.second
                 _events.emit(SettingsEvent.ShowMessage(msg))
             } finally {
                 busyFlow.value = false
@@ -544,7 +553,6 @@ class SettingsViewModel(
                 val ips = container.lanSyncManager.broadcastDiscoveryProbe(localId)
                 val msg = if (ips.isEmpty()) "没有发现设备，请确认对方已打开接收" else "发现局域网设备：${ips.joinToString("、")}"
                 statusPairFlow.value = statusPairFlow.value.first to msg
-                _events.emit(SettingsEvent.ShowMessage(msg))
             } finally {
                 busyFlow.value = false
             }
@@ -567,13 +575,11 @@ class SettingsViewModel(
                     localDeviceName = deviceName
                 )
                 runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
-                val msg = "已与「${summary.peerName}」同步完成（药品 ${summary.mergedMedCount} / 打卡 ${summary.mergedLogCount}）"
+                val msg = "已同步 · 药品 ${summary.mergedMedCount} · 打卡 ${summary.mergedLogCount}"
                 statusPairFlow.value = statusPairFlow.value.first to msg
-                _events.emit(SettingsEvent.ShowMessage(msg))
             } catch (err: Throwable) {
                 val msg = err.message ?: "连接失败，请确认两台设备在同一 Wi-Fi"
                 statusPairFlow.value = statusPairFlow.value.first to msg
-                _events.emit(SettingsEvent.ShowMessage(msg))
             } finally {
                 busyFlow.value = false
             }
@@ -623,7 +629,7 @@ class SettingsViewModel(
                 val status = if (res.hasUpdate && res.latest != null) {
                     "发现新版本 v${res.latest.version}"
                 } else {
-                    "当前已是最新版本 v${res.currentVersion}"
+                    "已是最新版本"
                 }
                 updateStateFlow.value = updateStateFlow.value.copy(
                     checking = false,
@@ -631,11 +637,9 @@ class SettingsViewModel(
                     statusText = status,
                     errorText = null
                 )
-                _events.emit(SettingsEvent.ShowMessage(status))
             } catch (err: Throwable) {
                 val msg = err.message ?: "检查更新失败，请检查网络连接"
                 updateStateFlow.value = updateStateFlow.value.copy(checking = false, errorText = msg, statusText = null)
-                _events.emit(SettingsEvent.ShowMessage(msg))
             }
         }
     }
@@ -657,11 +661,9 @@ class SettingsViewModel(
                     statusText = msg,
                     errorText = null
                 )
-                _events.emit(SettingsEvent.ShowMessage(msg))
             } catch (err: Throwable) {
                 val msg = err.message ?: "下载失败，再次点击可继续下载"
                 updateStateFlow.value = updateStateFlow.value.copy(downloading = false, errorText = msg, statusText = null)
-                _events.emit(SettingsEvent.ShowMessage(msg))
             }
         }
     }

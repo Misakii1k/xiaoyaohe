@@ -56,10 +56,6 @@ internal fun WeeklyStart(state: WeekState, weekly: WeeklySorting) {
                 if (plan.cards.isEmpty()) {
                     Text(if (plan.warnings.isEmpty()) "这段时间没有待分装的药" else "请先核对上面的药品")
                 } else {
-                    Text(
-                        if (plan.deduct) "逐盒暂存，最后核对实际分装量再扣库存" else "逐盒暂存，确认服药时再扣库存",
-                        style = MaterialTheme.typography.bodySmall
-                    )
                     MedboxButton(
                         text = when {
                             draft == null -> "开始分 ${plan.dates.size} 天 · ${plan.cards.size} 盒"

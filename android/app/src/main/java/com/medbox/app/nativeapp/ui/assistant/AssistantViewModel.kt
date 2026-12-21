@@ -10,6 +10,8 @@ import com.medbox.app.nativeapp.ai.LlmChatMessage
 import com.medbox.app.nativeapp.ai.LlmStreamEvent
 import com.medbox.app.nativeapp.ai.PendingToolConfirmation
 import com.medbox.app.nativeapp.ai.ScheduleCardItem
+import com.medbox.app.nativeapp.ai.selectMedicineImports
+import org.json.JSONObject
 import com.medbox.app.nativeapp.data.entity.AssistantMessageEntity
 import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
 import com.medbox.app.nativeapp.data.preferences.AssistantPermissionMode
@@ -73,6 +75,7 @@ data class AssistantUiState(
 )
 
 sealed interface AssistantEvent {
+    data class UndoImport(val id: String, val message: String) : AssistantEvent
     data class ShowUndoSnackbar(val message: String, val token: IntakeUndoToken) : AssistantEvent
     data class ShowMessage(val message: String) : AssistantEvent
     data class NavigateRoute(val route: String) : AssistantEvent
@@ -93,6 +96,7 @@ class AssistantViewModel(
     private var activeRunJob: Job? = null
 
     private val _events = MutableSharedFlow<AssistantEvent>(extraBufferCapacity = 8)
+    internal val importMeds = container.medicationRepository.observeActiveMedications()
     val events = _events.asSharedFlow()
 
     init {
@@ -449,7 +453,8 @@ class AssistantViewModel(
                                     toolName = tc.name,
                                     displayLabel = label,
                                     description = toolRes.summary,
-                                    argsJson = tc.argumentsJson
+                                    argsJson = tc.argumentsJson,
+                                    pillPhoto = if (tc.name == "count_pills") attachments.firstOrNull { it.isNotBlank() } else null
                                 )
                             )
                         }
@@ -497,7 +502,20 @@ class AssistantViewModel(
         }
     }
 
-    fun confirmPendingTool(approve: Boolean) {
+    fun undoImport(id: String) {
+        viewModelScope.launch {
+            val message = try {
+                container.assistantToolRegistry.undoMedicineImport(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                error.message ?: "撤销失败"
+            }
+            _events.emit(AssistantEvent.ShowMessage(message))
+        }
+    }
+
+    fun confirmPendingTool(approve: Boolean, selection: Set<Int> = emptySet()) {
         val pending = streamingStateFlow.value.pendingConfirmation ?: return
         val sessionId = currentSessionIdFlow.value
         streamingStateFlow.update { it.copy(pendingConfirmation = null) }
@@ -516,11 +534,16 @@ class AssistantViewModel(
             return
         }
         viewModelScope.launch {
+            val args = if (pending.toolName == "batch_import_medications") {
+                val original = runCatching { JSONObject(pending.argsJson) }.getOrDefault(JSONObject())
+                selectMedicineImports(original, selection).toString()
+            } else pending.argsJson
             val res = container.assistantToolRegistry.execute(
                 toolName = pending.toolName,
-                argsJson = pending.argsJson,
-                permissionMode = uiState.value.permissionMode,
-                userConfirmed = true
+                argsJson = args,
+                permissionMode = container.preferencesStore.snapshot().assistantPermissionMode,
+                userConfirmed = true,
+                attachedImageDataUrls = listOfNotNull(pending.pillPhoto)
             )
             val step = AssistantToolStep(pending.toolName, pending.displayLabel, if (res.ok) "done" else "error", res.summary)
             container.assistantRepository.appendMessage(
@@ -534,6 +557,10 @@ class AssistantViewModel(
                     createdAt = clock()
                 )
             )
+            if (res.ok && pending.toolName == "batch_import_medications") {
+                val token = JSONObject(res.dataJson).optString("undoBatchId")
+                if (token.isNotEmpty()) _events.emit(AssistantEvent.UndoImport(token, "已导入药品"))
+            }
         }
     }
 

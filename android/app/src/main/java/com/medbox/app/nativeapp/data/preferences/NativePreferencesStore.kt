@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -69,6 +70,18 @@ enum class AssistantPermissionMode(val raw: String) {
     }
 }
 
+enum class ThemeAccent { Forest, Ocean, Iris, Rose }
+enum class LayoutDensity { Compact, Standard, Care }
+enum class TextScale(val factor: Float) { Small(.92f), System(1f), Large(1.15f) }
+enum class MotionLevel { Off, Gentle, Expressive }
+
+data class AppearancePreference(
+    val accent: ThemeAccent = ThemeAccent.Forest,
+    val compact: Boolean = false,
+    val text: TextScale = TextScale.System,
+    val motion: MotionLevel = MotionLevel.Expressive
+)
+
 data class NativeUserPreferences(
     val themePreference: ThemePreference = ThemePreference.System,
     val dynamicColorEnabled: Boolean = false,
@@ -106,8 +119,16 @@ data class NativeUserPreferences(
     val dismissedUpdateVersion: String = "",
     val updatePromptLastDate: String = "",
     val legacyMigrationCompleted: Boolean = false,
-    val legacyMigrationVersion: String = ""
-)
+    val legacyMigrationVersion: String = "",
+    val appearance: AppearancePreference = AppearancePreference(),
+    val reviewedReminderTimes: Set<String> = emptySet()
+) {
+    val layoutDensity: LayoutDensity get() = when {
+        careModeEnabled -> LayoutDensity.Care
+        appearance.compact -> LayoutDensity.Compact
+        else -> LayoutDensity.Standard
+    }
+}
 
 /**
  * Non-sensitive preference storage backed by Jetpack Preferences DataStore.
@@ -125,6 +146,13 @@ class NativePreferencesStore(
             themePreference = ThemePreference.fromRaw(prefs[Keys.THEME_PREFERENCE]),
             dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR] ?: false,
             careModeEnabled = prefs[Keys.CARE_MODE] ?: false,
+            reviewedReminderTimes = prefs[Keys.REVIEWED_TIMES].orEmpty(),
+            appearance = AppearancePreference(
+                accent = ThemeAccent.entries.find { it.name == prefs[Keys.ACCENT] } ?: ThemeAccent.Forest,
+                compact = prefs[Keys.COMPACT] ?: false,
+                text = TextScale.entries.find { it.name == prefs[Keys.TEXT_SCALE] } ?: TextScale.System,
+                motion = MotionLevel.entries.find { it.name == prefs[Keys.MOTION] } ?: MotionLevel.Expressive
+            ),
             inventoryDeductionMode = InventoryDeductionMode.fromRaw(prefs[Keys.INVENTORY_DEDUCTION_MODE]),
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             alarmRingtone = AlarmRingtonePreference.System,
@@ -170,6 +198,37 @@ class NativePreferencesStore(
 
     suspend fun setDynamicColorEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setAccent(accent: ThemeAccent) {
+        dataStore.edit {
+            it[Keys.DYNAMIC_COLOR] = false
+            it[Keys.ACCENT] = accent.name
+        }
+    }
+
+    suspend fun setLayoutDensity(density: LayoutDensity) {
+        val care = density == LayoutDensity.Care
+        dataStore.edit {
+            it[Keys.CARE_MODE] = care
+            it[Keys.COMPACT] = density == LayoutDensity.Compact
+        }
+        alarmContext?.let { com.medbox.app.AlarmContractBridge.setCareModePreference(it, care) }
+    }
+
+    suspend fun setTextScale(text: TextScale) {
+        dataStore.edit { it[Keys.TEXT_SCALE] = text.name }
+    }
+
+    suspend fun setMotionLevel(motion: MotionLevel) {
+        dataStore.edit { it[Keys.MOTION] = motion.name }
+    }
+
+    suspend fun acknowledgeTime(slot: String, time: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.REVIEWED_TIMES] = prefs[Keys.REVIEWED_TIMES].orEmpty()
+                .filterNot { it.startsWith("$slot=") }.toSet() + "$slot=$time"
+        }
     }
 
     suspend fun setCareModeEnabled(enabled: Boolean) {
@@ -291,6 +350,10 @@ class NativePreferencesStore(
             it[Keys.THEME_PREFERENCE] = imported.themePreference.raw
             it[Keys.DYNAMIC_COLOR] = imported.dynamicColorEnabled
             it[Keys.CARE_MODE] = imported.careModeEnabled
+            it[Keys.ACCENT] = imported.appearance.accent.name
+            it[Keys.COMPACT] = imported.appearance.compact
+            it[Keys.TEXT_SCALE] = imported.appearance.text.name
+            it[Keys.MOTION] = imported.appearance.motion.name
             it[Keys.INVENTORY_DEDUCTION_MODE] = imported.inventoryDeductionMode.raw
             it[Keys.NOTIFICATIONS_ENABLED] = imported.notificationsEnabled
             it[Keys.ALARM_RINGTONE] = imported.alarmRingtone.raw
@@ -332,6 +395,11 @@ class NativePreferencesStore(
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color_enabled")
         val CARE_MODE = booleanPreferencesKey("care_mode_enabled")
+        val ACCENT = stringPreferencesKey("appearance_accent")
+        val COMPACT = booleanPreferencesKey("appearance_compact")
+        val TEXT_SCALE = stringPreferencesKey("appearance_text")
+        val MOTION = stringPreferencesKey("appearance_motion")
+        val REVIEWED_TIMES = stringSetPreferencesKey("reviewed_reminder_times")
         val INVENTORY_DEDUCTION_MODE = stringPreferencesKey("inventory_deduction_mode")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ALARM_RINGTONE = stringPreferencesKey("alarm_ringtone")

@@ -38,6 +38,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.foundation.combinedClickable
+import com.medbox.app.nativeapp.ui.medications.MedicationScanSheet
+import com.medbox.app.nativeapp.ui.medications.ScannedMedicine
+import com.medbox.app.nativeapp.platform.scanner.NativeBarcodeScannerSheet
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.SaveAlt
@@ -115,6 +121,9 @@ fun InventoryScreen(
     var showAuditLogSheet by remember { mutableStateOf(false) }
     var showBatchRestockSheet by remember { mutableStateOf(false) }
     var showRestockReceiptSheet by remember { mutableStateOf(false) }
+    var scan by remember { mutableStateOf(false) }
+    var barcode by remember { mutableStateOf(false) }
+    var scanned by remember { mutableStateOf<List<ScannedMedicine>>(emptyList()) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collectLatest { event ->
@@ -152,13 +161,10 @@ fun InventoryScreen(
                             .testTag("inventory_heading")
                             .semantics { heading() }
                     )
-                    if (state.totalMedCount > 0) {
-                        val mode = if (state.deductionMode == InventoryDeductionMode.Sort) "分药后扣" else "服药后扣"
-                        Text("已录入 ${state.trackedCount}/${state.totalMedCount} 种 · $mode",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
                 if (state.totalMedCount > 0) {
+                    MedboxIconButton(Icons.Rounded.DocumentScanner, "拍药单或粘贴文字", { scan = true })
+                    MedboxIconButton(Icons.Rounded.QrCodeScanner, "扫码入库", { barcode = true })
                     MedboxIconButton(
                         icon = Icons.Rounded.History,
                         contentDescriptionText = "库存记录与撤销",
@@ -304,6 +310,27 @@ fun InventoryScreen(
         }
     }
 
+    if (barcode) NativeBarcodeScannerSheet(
+        title = "扫码入库",
+        onCodeDetected = { code ->
+            barcode = false
+            scope.launch {
+                val card = viewModel.byBarcode(code)
+                if (card == null) snackbarHostState.showSnackbar("未匹配到唯一药品")
+                else adjustCard = card
+            }
+        },
+        onDismiss = { barcode = false }
+    )
+    if (scan) MedicationScanSheet(
+        onDismiss = { scan = false },
+        onSelect = { scanned = listOf(it); scan = false },
+        onBatch = { scanned = it; scan = false }
+    )
+    if (scanned.isNotEmpty()) RestockReview(scanned, state.allCards, { scanned = emptyList() }) {
+        viewModel.batchRestock(it)
+        scanned = emptyList()
+    }
     val activeAdjust = adjustCard
     if (activeAdjust != null) {
         StockAdjustBottomSheet(
@@ -379,12 +406,9 @@ private fun InventoryMedCard(
         StockHealthStatus.Ok -> MedboxStatusTone.Ok
         StockHealthStatus.Unset -> MedboxStatusTone.Muted
     }
-    val interactionSource = remember { MutableInteractionSource() }
     Surface(
-        onClick = onAdjust,
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
-        interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
             .testTag("inventory_card_${card.medId}")
@@ -392,7 +416,8 @@ private fun InventoryMedCard(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+            modifier = Modifier.combinedClickable(onClick = onAdjust, onLongClick = onAdjust)
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
         ) {
             androidx.compose.runtime.key(card.photoPath) {
                 val photo by produceState<ImageBitmap?>(null) {
@@ -419,7 +444,7 @@ private fun InventoryMedCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(card.medName, style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    MedboxStatusBadge(label = card.statusLabel, tone = tone)
+                    if (card.statusLabel != "充足") MedboxStatusBadge(label = card.statusLabel, tone = tone)
                     if (card.remaining != null) {
                         Text(card.stockSummaryText.removePrefix("已过期 · "), style = MaterialTheme.typography.bodySmall)
                     }
@@ -453,7 +478,7 @@ private fun StockAdjustBottomSheet(
     var action by remember { mutableStateOf("add") }
     var amount by remember {
         mutableStateOf(
-            if (action == "add") (card.packageQuantity ?: 10.0) else (card.remaining ?: 0.0)
+            if (action == "add") (card.packageQuantity ?: 0.0) else (card.remaining ?: 0.0)
         )
     }
     var note by remember { mutableStateOf("") }
@@ -480,7 +505,7 @@ private fun StockAdjustBottomSheet(
                 onSelect = { next ->
                     action = next
                     amount = when (next) {
-                        "add" -> card.packageQuantity ?: 10.0
+                        "add" -> card.packageQuantity ?: 0.0
                         "set" -> card.remaining ?: 0.0
                         else -> 1.0
                     }
@@ -526,6 +551,7 @@ private fun StockAdjustBottomSheet(
                 MedboxButton(
                     text = "保存",
                     onClick = { onApply(action, amount, note) },
+                    enabled = action == "set" || amount > 0,
                     variant = MedboxButtonVariant.Filled,
                     modifier = Modifier
                         .weight(1f)
@@ -613,7 +639,7 @@ private fun BatchRestockSheet(
     val quantities = remember(cards) {
         mutableStateMapOf<String, Double>().apply {
             cards.forEach { c ->
-                put(c.medId, if (c.status != StockHealthStatus.Ok) (c.packageQuantity ?: 10.0) else 0.0)
+                put(c.medId, 0.0)
             }
         }
     }

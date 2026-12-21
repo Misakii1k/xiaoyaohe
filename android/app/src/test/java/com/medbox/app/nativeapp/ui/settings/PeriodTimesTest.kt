@@ -2,6 +2,8 @@ package com.medbox.app.nativeapp.ui.settings
 
 import com.medbox.app.nativeapp.data.entity.ReminderPeriodEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class PeriodTimesTest {
@@ -20,5 +22,19 @@ class PeriodTimesTest {
     @Test(expected = IllegalArgumentException::class)
     fun duplicateTimesCannotBeSaved() {
         period.withTimes(listOf("07:00", "07:00"))
+    }
+
+    @Test fun reviewIsScopedToTheExactPrimaryTimeAndNeverChangesTheReminder() {
+        val imported = period.copy(slot = "evening", time = "08:00")
+        val reviewed = setOf("evening=08:00")
+        assertTrue(imported.needsTimeReview(emptySet()))
+        assertFalse(imported.needsTimeReview(reviewed))
+        assertTrue(imported.copy(time = "08:15").needsTimeReview(reviewed))
+        assertTrue(imported.copy(slot = "bedtime").needsTimeReview(reviewed))
+        assertFalse(imported.copy(time = "18:30").needsTimeReview(reviewed))
+        assertFalse(imported.copy(enabled = false).needsTimeReview(emptySet()))
+        assertFalse(imported.copy(isCustom = true).needsTimeReview(emptySet()))
+        assertFalse(period.needsTimeReview(emptySet()))
+        assertEquals("08:00", imported.time)
     }
 }

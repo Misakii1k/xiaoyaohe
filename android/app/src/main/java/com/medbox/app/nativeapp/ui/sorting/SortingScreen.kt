@@ -52,7 +52,7 @@ import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Checkbox
 import com.medbox.app.nativeapp.ui.components.PhotoScanLine
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import com.medbox.app.nativeapp.domain.pills.PillCounterOrchestrator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -97,7 +97,7 @@ import com.medbox.app.nativeapp.ui.components.MedboxSnackbarVisuals
 import com.medbox.app.nativeapp.ui.components.MedboxStatusBadge
 import com.medbox.app.nativeapp.ui.components.MedboxStatusTone
 import com.medbox.app.nativeapp.ui.components.MedboxStepProgressBar
-import com.medbox.app.nativeapp.ui.components.MedboxStepper
+import com.medbox.app.nativeapp.ui.components.MedboxConfirmDialog
 import com.medbox.app.nativeapp.ui.components.MedboxTopbarPill
 import com.medbox.app.nativeapp.ui.theme.MedboxElevation
 import com.medbox.app.nativeapp.ui.theme.MedboxShapes
@@ -679,15 +679,28 @@ private fun PillCounterModalSheet(
     val scope = rememberCoroutineScope()
     var showTargetMedSheet by remember { mutableStateOf(false) }
 
+    var uploadPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    uploadPhoto?.let { photo ->
+        MedboxConfirmDialog(
+            title = "上传这张照片？",
+            message = "发送到 xiaoyaohe.pages.dev 数药。" +
+                if (pillState.points.isEmpty()) "" else "成功后替换当前标记。",
+            confirmText = "上传数药",
+            onConfirm = { uploadPhoto = null; viewModel.uploadPillPhoto(photo) },
+            onDismiss = { uploadPhoto = null }
+        )
+    }
+
     val handlePillPhotoUri: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                        ?.let { PillCounterOrchestrator.scaleBitmapForDetection(it) }
                 }.getOrNull()
             }
             if (bmp != null) {
-                viewModel.analyzePillPhoto(bmp, allowCloud = false)
+                viewModel.previewPillPhoto(bmp)
             }
         }
     }
@@ -711,35 +724,12 @@ private fun PillCounterModalSheet(
                 itemTagPrefix = "pill_mode"
             )
 
-            if (pillState.mode == PillCountMode.Blister) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    MedboxStepper(
-                        value = pillState.blisterRows.toDouble(),
-                        onValueChange = { viewModel.setBlisterDimensions(it.toInt(), pillState.blisterCols) },
-                        label = "行数",
-                        minValue = 1.0,
-                        maxValue = 12.0,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    MedboxStepper(
-                        value = pillState.blisterCols.toDouble(),
-                        onValueChange = { viewModel.setBlisterDimensions(pillState.blisterRows, it.toInt()) },
-                        label = "列数",
-                        minValue = 1.0,
-                        maxValue = 12.0,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
             Row(
                 horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 MedboxButton(
+                    enabled = !pillState.analyzing,
                     text = if (pillState.sourceBitmap == null) "直接拍照" else "重新拍照",
                     onClick = cameraCaptureLauncher,
                     variant = MedboxButtonVariant.Filled,
@@ -749,6 +739,7 @@ private fun PillCounterModalSheet(
                         .testTag("pill_camera_btn")
                 )
                 MedboxButton(
+                    enabled = !pillState.analyzing,
                     text = if (pillState.sourceBitmap == null) "选相册" else "换照片",
                     onClick = { photoPicker.launch("image/*") },
                     variant = MedboxButtonVariant.Tonal,
@@ -822,7 +813,7 @@ private fun PillCounterModalSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "共 ${pillState.points.size} 粒",
+                        text = if (pillState.points.isEmpty()) "待清点" else "共 ${pillState.points.size} 粒",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.testTag("pill_counter_result_count")
                     )
@@ -833,17 +824,6 @@ private fun PillCounterModalSheet(
                     )
                 }
 
-                if (pillState.clusters.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
-                        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1)
-                    ) {
-                        pillState.clusters.forEach { cl ->
-                            MedboxStatusBadge("${cl.label} ${cl.count}", MedboxStatusTone.Info)
-                        }
-                    }
-                }
-
                 if (!pillState.degradedReason.isNullOrBlank()) {
                     Text(
                         text = pillState.degradedReason,
@@ -852,19 +832,14 @@ private fun PillCounterModalSheet(
                     )
                 }
 
-                Column {
-                    Text(
-                        text = "灵敏度（${pillState.sensitivityOffset.toInt()}）",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Slider(
-                        value = pillState.sensitivityOffset,
-                        onValueChange = viewModel::setPillCounterSensitivity,
-                        valueRange = -30f..30f
-                    )
-                }
+                MedboxButton(
+                    text = "云端数药",
+                    onClick = { uploadPhoto = bmp },
+                    enabled = !pillState.analyzing,
+                    modifier = Modifier.fillMaxWidth().testTag("pill_cloud_upload")
+                )
 
-                if (availableMeds.isNotEmpty()) {
+                if (availableMeds.isNotEmpty() && pillState.points.isNotEmpty()) {
                     val selectedMed = availableMeds.firstOrNull { it.id == pillState.targetMedId }
                     if (selectedMed != null) {
                         Text(selectedMed.name, style = MaterialTheme.typography.titleMedium)

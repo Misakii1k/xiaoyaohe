@@ -72,7 +72,8 @@ data class PendingToolConfirmation(
     val toolName: String,
     val displayLabel: String,
     val description: String,
-    val argsJson: String
+    val argsJson: String,
+    @kotlinx.serialization.Transient val pillPhoto: String? = null
 )
 
 data class AssistantToolExecutionResult(

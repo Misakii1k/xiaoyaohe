@@ -25,21 +25,21 @@ enum class PillCountMode(val wireName: String, val label: String) {
     Blister("blister", "铝箔板装")
 }
 
-enum class PillCountEngineUsed {
-    Cloud,
-    HeuristicLocal
-}
+data class PillPoint(
+    val id: Int,
+    val x: Int,
+    val y: Int,
+    val isManual: Boolean = false,
+    val confidence: Double? = null
+)
 
 data class PillCountPipelineOutcome(
-    val points: List<PillPoint>,
-    val count: Int,
-    val engine: PillCountEngineUsed,
-    val mode: PillCountMode,
-    val imageWidth: Int,
-    val imageHeight: Int,
-    val clusters: List<PillAppearanceCluster>,
+    val points: List<PillPoint> = emptyList(),
     val degradedReason: String? = null
-)
+) {
+    // An inconclusive response must never clear inventory.
+    val count: Int? get() = points.size.takeIf { it > 0 }
+}
 
 interface CloudPillCounterClient {
     suspend fun countPills(jpegDataUrl: String, mode: PillCountMode, width: Int, height: Int): CloudPillResponse
@@ -83,15 +83,17 @@ class OkHttpCloudPillCounterClient(
                 val body = resp.body?.string().orEmpty()
                 val json = JSONObject(body)
                 val arr: JSONArray = json.optJSONArray("points")
-                    ?: return@withContext CloudPillResponse.NetworkFailure("云端返回格式异常，已使用本地识别")
+                    ?: return@withContext CloudPillResponse.NetworkFailure("云端返回格式异常")
                 val points = mutableListOf<PillPoint>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val rawX = obj.optDouble("x", Double.NaN)
                     val rawY = obj.optDouble("y", Double.NaN)
-                    if (!rawX.isFinite() || !rawY.isFinite()) continue
-                    val px = if (rawX in 0.0..1.0 && width > 1) (rawX * width).roundToInt() else rawX.roundToInt()
-                    val py = if (rawY in 0.0..1.0 && height > 1) (rawY * height).roundToInt() else rawY.roundToInt()
+                    if (rawX !in 0.0..1.0 || rawY !in 0.0..1.0) {
+                        return@withContext CloudPillResponse.NetworkFailure("云端坐标异常")
+                    }
+                    val px = (rawX * (width - 1)).roundToInt()
+                    val py = (rawY * (height - 1)).roundToInt()
                     val conf = obj.optDouble("confidence", Double.NaN).takeIf { it.isFinite() }
                     points.add(
                         PillPoint(
@@ -105,12 +107,14 @@ class OkHttpCloudPillCounterClient(
                 }
                 CloudPillResponse.Success(points)
             }
-        } catch (err: Throwable) {
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (err: Exception) {
             CloudPillResponse.NetworkFailure(
                 if (err.message?.contains("timeout", ignoreCase = true) == true) {
-                    "云端识别超时，已自动改用本地计算"
+                    "云端识别超时"
                 } else {
-                    "网络连接失败，已使用本地识别"
+                    "网络连接失败"
                 }
             )
         }
@@ -121,90 +125,29 @@ class OkHttpCloudPillCounterClient(
     }
 }
 
-/**
- * Dual-engine pill counting orchestrator matching `src/features/pillCounterClient.ts`.
- * Enforces the critical anti-empty-cloud-response invariant:
- * if cloud returns HTTP 200 with empty `points: []`, ALWAYS verifies via local `PillDetectionEngine`
- * before returning 0!
- */
 class PillCounterOrchestrator(
     private val cloudClient: CloudPillCounterClient = OkHttpCloudPillCounterClient()
 ) {
     suspend fun detect(
-        image: RgbaImage,
-        jpegDataUrl: String?,
-        mode: PillCountMode = PillCountMode.Loose,
-        sensitivityOffset: Double = 0.0,
-        allowCloud: Boolean = false
+        width: Int,
+        height: Int,
+        jpegDataUrl: String,
+        mode: PillCountMode,
+        allowCloud: Boolean
     ): PillCountPipelineOutcome {
-        var degradedReason: String? = null
-        var cloudReturnedEmpty = false
-
-        if (allowCloud && !jpegDataUrl.isNullOrBlank()) {
-            when (val res = cloudClient.countPills(jpegDataUrl, mode, image.width, image.height)) {
-                is CloudPillResponse.Success -> {
-                    if (res.points.isNotEmpty()) {
-                        val clusters = PillDetectionEngine.clusterPillAppearances(image, res.points)
-                        return PillCountPipelineOutcome(
-                            points = res.points,
-                            count = res.points.size,
-                            engine = PillCountEngineUsed.Cloud,
-                            mode = mode,
-                            imageWidth = image.width,
-                            imageHeight = image.height,
-                            clusters = clusters
-                        )
-                    }
-                    // Anti-empty-trust guard: do NOT trust cloud 0 immediately; fall back to local check.
-                    cloudReturnedEmpty = true
-                }
-                is CloudPillResponse.HttpError -> {
-                    degradedReason = when (res.code) {
-                        429 -> "云端识别繁忙，已自动改用本地计算"
-                        503 -> "云端识别暂未启用，已自动改用本地计算"
-                        else -> "云端识别暂不可用（${res.code}），已自动改用本地计算"
-                    }
-                }
-                is CloudPillResponse.NetworkFailure -> {
-                    degradedReason = res.reason
-                }
-            }
+        fun unavailable(reason: String) = PillCountPipelineOutcome(degradedReason = reason)
+        if (!allowCloud) return unavailable("未授权上传")
+        if (width <= 0 || height <= 0 || jpegDataUrl.isBlank()) return unavailable("图片无效")
+        return when (val response = cloudClient.countPills(jpegDataUrl, mode, width, height)) {
+            is CloudPillResponse.Success -> if (response.points.isEmpty()) {
+                unavailable("未识别到药片，请重试或手动标记")
+            } else PillCountPipelineOutcome(response.points)
+            is CloudPillResponse.HttpError -> unavailable(when (response.code) {
+                429 -> "云端繁忙，请稍后重试"
+                else -> "云端识别暂不可用"
+            })
+            is CloudPillResponse.NetworkFailure -> unavailable(response.reason)
         }
-
-        val local = PillDetectionEngine.detectPills(
-            image = image,
-            options = PillDetectOptions(sensitivityOffset = sensitivityOffset)
-        )
-        val clusters = PillDetectionEngine.clusterPillAppearances(image, local.points)
-
-        if (cloudReturnedEmpty && local.points.isEmpty()) {
-            return PillCountPipelineOutcome(
-                points = emptyList(),
-                count = 0,
-                engine = PillCountEngineUsed.Cloud,
-                mode = mode,
-                imageWidth = image.width,
-                imageHeight = image.height,
-                clusters = emptyList()
-            )
-        }
-
-        val finalReason = degradedReason ?: if (cloudReturnedEmpty && local.points.isNotEmpty()) {
-            "云端未检出明显药片，已自动改用本地计算"
-        } else {
-            null
-        }
-
-        return PillCountPipelineOutcome(
-            points = local.points,
-            count = local.points.size,
-            engine = PillCountEngineUsed.HeuristicLocal,
-            mode = mode,
-            imageWidth = image.width,
-            imageHeight = image.height,
-            clusters = clusters,
-            degradedReason = finalReason
-        )
     }
 
     companion object {
@@ -218,23 +161,6 @@ class PillCounterOrchestrator(
             val nw = max(1, (w * scale).roundToInt())
             val nh = max(1, (h * scale).roundToInt())
             return Bitmap.createScaledBitmap(source, nw, nh, true)
-        }
-
-        fun bitmapToRgbaImage(bitmap: Bitmap): RgbaImage {
-            val w = bitmap.width
-            val h = bitmap.height
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val rgba = ByteArray(w * h * 4)
-            for (i in pixels.indices) {
-                val p = pixels[i]
-                val off = i * 4
-                rgba[off] = ((p ushr 16) and 0xFF).toByte()
-                rgba[off + 1] = ((p ushr 8) and 0xFF).toByte()
-                rgba[off + 2] = (p and 0xFF).toByte()
-                rgba[off + 3] = ((p ushr 24) and 0xFF).toByte()
-            }
-            return RgbaImage(w, h, rgba)
         }
 
         fun bitmapToJpegDataUrl(bitmap: Bitmap, quality: Int = 82): String {

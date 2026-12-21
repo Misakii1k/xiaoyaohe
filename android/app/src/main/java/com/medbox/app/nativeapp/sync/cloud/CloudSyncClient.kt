@@ -4,12 +4,16 @@ import com.medbox.app.nativeapp.data.preferences.NativePreferencesStore
 import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.data.security.NativeSecretStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,6 +84,14 @@ class CloudSyncClient(
         .followRedirects(false)
         .build()
 ) {
+    internal val authChanges = MutableStateFlow(0L)
+
+    internal fun live(session: CloudSession, listener: WebSocketListener): WebSocket {
+        val request = Request.Builder().url("${baseUrl.trimEnd('/')}/live")
+            .header("Sec-WebSocket-Protocol", "medbox, ${session.token}").build()
+        return httpClient.newWebSocket(request, listener)
+    }
+
     fun getStoredSession(): CloudSession? {
         val raw = runCatching { secretStore.get(NativeSecretStore.Keys.CLOUD_ACCOUNT) }.getOrNull() ?: return null
         return runCatching { MedboxJson.decodeFromString<CloudSession>(raw) }.getOrNull()
@@ -156,6 +168,7 @@ class CloudSyncClient(
         if (prefs.cloudOwnerId.isBlank() || prefs.cloudDeviceId.isBlank()) {
             preferencesStore.setCloudIdentity(accountId, session.username.lowercase(), deviceId)
         }
+        authChanges.update { it + 1 }
         return session
     }
 
@@ -165,6 +178,7 @@ class CloudSyncClient(
             runCatching { postJson("/auth/revoke", JSONObject(), session.token) }
         }
         secretStore.remove(NativeSecretStore.Keys.CLOUD_ACCOUNT)
+        authChanges.update { it + 1 }
     }
 
     suspend fun fetchAuthPolicy(): CloudAuthPolicy {
@@ -238,8 +252,8 @@ class CloudSyncClient(
         postJson("/auth/revoke", JSONObject().put("id", sessionId), session.token)
     }
 
-    suspend fun pull(cursor: Long = 0L, skipRevs: List<Long> = emptyList()): CloudSyncPullResult {
-        val session = getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
+    suspend fun pull(cursor: Long = 0L, skipRevs: List<Long> = emptyList(), expected: CloudSession? = null): CloudSyncPullResult {
+        val session = checkedSession(expected)
         val resp = postJson(
             path = "/sync/pull",
             body = JSONObject().apply {
@@ -272,8 +286,14 @@ class CloudSyncClient(
     /**
      * Single-record optimistic concurrency push matching production Worker `cloud/sync.ts` `/sync/push`.
      */
-    suspend fun pushRecord(id: String, rev: Long, data: String): CloudRecordPushResult {
-        val session = getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
+    private fun checkedSession(expected: CloudSession?): CloudSession {
+        val current = getStoredSession() ?: throw CloudApiException(401, "请先登录云端账号")
+        if (expected != null && expected != current) throw CloudApiException(401, "登录已变更")
+        return current
+    }
+
+    suspend fun pushRecord(id: String, rev: Long, data: String, expected: CloudSession? = null): CloudRecordPushResult {
+        val session = checkedSession(expected)
         val resp = postJson(
             path = "/sync/push",
             body = JSONObject().apply {

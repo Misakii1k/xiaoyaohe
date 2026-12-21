@@ -71,13 +71,19 @@ object MedboxMotion {
 
 @Composable
 @ReadOnlyComposable
-fun <T> medboxSpatial(): FiniteAnimationSpec<T> =
-    if (MedboxThemeTokens.reducedMotion) snap() else MedboxMotion.spatial()
+fun <T> medboxSpatial(): FiniteAnimationSpec<T> = when {
+    MedboxThemeTokens.reducedMotion -> snap()
+    MedboxThemeTokens.gentleMotion -> spring(dampingRatio = 1f, stiffness = 720f)
+    else -> MedboxMotion.spatial()
+}
 
 @Composable
 @ReadOnlyComposable
-fun <T> medboxSpatialSlow(): FiniteAnimationSpec<T> =
-    if (MedboxThemeTokens.reducedMotion) snap() else MedboxMotion.slowSpatial()
+fun <T> medboxSpatialSlow(): FiniteAnimationSpec<T> = when {
+    MedboxThemeTokens.reducedMotion -> snap()
+    MedboxThemeTokens.gentleMotion -> spring(dampingRatio = 1f, stiffness = 500f)
+    else -> MedboxMotion.slowSpatial()
+}
 
 @Composable
 @ReadOnlyComposable
@@ -135,6 +141,7 @@ fun medboxContainerExit(): ExitTransition =
 @ReadOnlyComposable
 fun medboxStateTransitions(): Pair<EnterTransition, ExitTransition> {
     if (MedboxThemeTokens.reducedMotion) return EnterTransition.None to ExitTransition.None
+    if (MedboxThemeTokens.gentleMotion) return medboxContainerEnter() to medboxContainerExit()
     return (
         fadeIn(animationSpec = MedboxMotion.fastEffects()) +
             scaleIn(initialScale = 0.6f, animationSpec = MedboxMotion.spatial())
@@ -149,6 +156,7 @@ fun medboxStateTransitions(): Pair<EnterTransition, ExitTransition> {
 @ReadOnlyComposable
 fun medboxRiseTransitions(): Pair<EnterTransition, ExitTransition> {
     if (MedboxThemeTokens.reducedMotion) return EnterTransition.None to ExitTransition.None
+    if (MedboxThemeTokens.gentleMotion) return medboxContainerEnter() to medboxContainerExit()
     return (
         fadeIn(animationSpec = MedboxMotion.effects()) +
             scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.74f, stiffness = 380f)) +
@@ -171,7 +179,7 @@ fun LazyItemScope.medboxAnimateItem(): Modifier {
     if (MedboxThemeTokens.reducedMotion) return Modifier
     return Modifier.animateItem(
         fadeInSpec = MedboxMotion.effects(),
-        placementSpec = MedboxMotion.spatial(),
+        placementSpec = medboxSpatial(),
         fadeOutSpec = MedboxMotion.fastEffects()
     )
 }
@@ -182,7 +190,7 @@ fun LazyGridItemScope.medboxAnimateItem(): Modifier {
     if (MedboxThemeTokens.reducedMotion) return Modifier
     return Modifier.animateItem(
         fadeInSpec = MedboxMotion.effects(),
-        placementSpec = MedboxMotion.spatial(),
+        placementSpec = medboxSpatial(),
         fadeOutSpec = MedboxMotion.fastEffects()
     )
 }

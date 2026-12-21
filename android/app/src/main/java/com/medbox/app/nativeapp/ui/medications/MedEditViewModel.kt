@@ -161,6 +161,44 @@ class MedEditViewModel(
 
     private var loadedEntity: MedicationEntity? = null
     private var loadedRulesBySlot: Map<String, ReminderRuleEntity> = emptyMap()
+    private val _queue = MutableStateFlow<List<ScannedMedicine>>(emptyList())
+    internal val queue = _queue.asStateFlow()
+    internal val existingMeds = container.medicationRepository.observeActiveMedications()
+
+    internal fun importScans(items: List<ScannedMedicine>) {
+        if (items.isEmpty() || _state.value.saving) return
+        if (items.size > 1 && !_state.value.isEditing) _queue.value = items.drop(1)
+        _state.update { it.applyLabel(items.first()) }
+    }
+
+    private fun MedEditFormState.applyLabel(item: ScannedMedicine): MedEditFormState {
+        val fresh = !isEditing && name.isBlank() && dosageText.isBlank() &&
+            amountPerDose == "1片" && stockRemaining == 30.0 && packageQuantityText == "30"
+        return copy(
+            name = item.name, nameError = null,
+            dosageText = item.dosageText.ifBlank { dosageText },
+            approvalNumber = item.approvalNumber.ifBlank { approvalNumber },
+            amountPerDose = if (fresh) "" else amountPerDose,
+            doseConfirmed = !fresh && doseConfirmed,
+            selectedSlots = if (fresh) emptySet() else selectedSlots,
+            usageMode = if (fresh) MedUsageMode.Standby else usageMode,
+            inventoryEnabled = !fresh && inventoryEnabled,
+            stockRemaining = if (fresh) 0.0 else stockRemaining,
+            packageQuantityText = if (fresh) item.packageQuantity?.toString().orEmpty() else packageQuantityText,
+            stockUnit = if (fresh) item.unit.ifBlank { stockUnit } else stockUnit
+        )
+    }
+
+    internal fun advanceScan() {
+        val next = _queue.value.firstOrNull() ?: return
+        _queue.value = _queue.value.drop(1)
+        val cur = _state.value
+        _state.value = MedEditFormState(
+            loading = false, availablePeriods = cur.availablePeriods,
+            slotTimes = cur.availablePeriods.associate { it.slot to it.time },
+            cycleStartDate = MedicationScheduleEngine.toLocalDate(clock(), zoneProvider())
+        ).applyLabel(next)
+    }
 
     init {
         loadInitialData()
@@ -245,7 +283,9 @@ class MedEditViewModel(
                     aliasesText = identity?.aliases.orEmpty().joinToString("、"),
                     barcodeText = identity?.gtins.orEmpty().firstOrNull() ?: identity?.rawCodes.orEmpty().firstOrNull().orEmpty(),
                     existingPhotoPath = photoPath,
-                    amountPerDose = med.amountPerDose.ifBlank { "${formatNum(resolvedQty)}$resolvedUnit" },
+                    amountPerDose = med.amountPerDose.ifBlank {
+                        if (med.doseQuantity != null && !med.doseReviewRequired) "${formatNum(resolvedQty)}$resolvedUnit" else ""
+                    },
                     doseQuantity = resolvedQty,
                     doseUnit = resolvedUnit,
                     doseConfirmed = med.doseQuantity != null && !med.doseUnit.isNullOrBlank() && !med.doseReviewRequired,
@@ -335,7 +375,8 @@ class MedEditViewModel(
             } else {
                 cur.copy(
                     amountPerDose = raw,
-                    doseSuggestion = null
+                    doseSuggestion = null,
+                    doseConfirmed = false
                 )
             }
         }
@@ -490,7 +531,9 @@ class MedEditViewModel(
                     id = medId,
                     name = cur.name.trim(),
                     dosageText = cur.dosageText.trim(),
-                    amountPerDose = cur.amountPerDose.trim().ifEmpty { "${formatNum(cur.doseQuantity)}${cur.doseUnit}" },
+                    amountPerDose = cur.amountPerDose.trim().ifEmpty {
+                        if (cur.doseConfirmed) "${formatNum(cur.doseQuantity)}${cur.doseUnit}" else ""
+                    },
                     doseQuantity = if (cur.doseConfirmed) cur.doseQuantity else null,
                     doseUnit = if (cur.doseConfirmed) cur.doseUnit.trim() else null,
                     doseSourceText = cur.amountPerDose.trim().ifEmpty { null },
@@ -563,7 +606,8 @@ class MedEditViewModel(
                 }
 
                 runCatching { container.alarmScheduler.reconcileFromDatabase(now) }
-                _events.emit(MedEditEvent.Saved(medId = medId, isNew = !cur.isEditing, medName = entity.name))
+                if (_queue.value.isNotEmpty()) advanceScan()
+                else _events.emit(MedEditEvent.Saved(medId = medId, isNew = !cur.isEditing, medName = entity.name))
             } catch (err: Throwable) {
                 _state.update { it.copy(errorMessage = err.message ?: "保存失败，请检查输入后重试") }
             } finally {
@@ -602,6 +646,10 @@ class MedEditViewModel(
 
     private fun validateStep2(): Boolean {
         val cur = _state.value
+        if (cur.usageMode == MedUsageMode.Daily && !cur.doseConfirmed) {
+            _state.update { it.copy(scheduleError = "请先核对每次用量") }
+            return false
+        }
         if (cur.usageMode == MedUsageMode.Daily && cur.selectedSlots.isEmpty()) {
             _state.update { it.copy(scheduleError = "日常定时服用请至少选择一个服药时段") }
             return false

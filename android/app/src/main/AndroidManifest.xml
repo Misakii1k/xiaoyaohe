@@ -103,6 +103,10 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+        <service
+            android:name=".nativeapp.sync.cloud.CloudSyncJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
     </application>
 
     <!-- Permissions (audited in Phase 9: removed WebView keep-alive obligations) -->

@@ -175,6 +175,12 @@ fun AssistantScreen(
         viewModel.refreshModelConfig()
         viewModel.events.collectLatest { event ->
             when (event) {
+                is AssistantEvent.UndoImport -> {
+                    val result = snackbarHostState.showSnackbar(
+                        MedboxSnackbarVisuals(message = event.message, actionLabel = "整批撤销")
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.undoImport(event.id)
+                }
                 is AssistantEvent.ShowUndoSnackbar -> {
                     val res = snackbarHostState.showSnackbar(
                         MedboxSnackbarVisuals(message = event.message, actionLabel = "撤销")
@@ -329,8 +335,46 @@ fun AssistantScreen(
                             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
                             modifier = Modifier.padding(MedboxSpacing.Space4)
                         ) {
-                            Text(text = "请确认：${pending.displayLabel}", style = MaterialTheme.typography.titleMedium)
-                            Text(
+                            Text(text = pending.displayLabel, style = MaterialTheme.typography.titleMedium)
+                            val batch = pending.toolName == "batch_import_medications"
+                            var selected by remember(pending) { mutableStateOf(emptySet<Int>()) }
+                            if (batch) {
+                                val meds by viewModel.importMeds.collectAsStateWithLifecycle(initialValue = null)
+                                val rows = remember(meds, pending) {
+                                    val json = runCatching { org.json.JSONObject(pending.argsJson) }.getOrDefault(org.json.JSONObject())
+                                    meds?.let { com.medbox.app.nativeapp.ai.previewMedicineImport(json, it) }.orEmpty()
+                                }
+                                LaunchedEffect(rows) {
+                                    selected = rows.filter { it.conflict == null && !it.differentStrength }.map { it.index }.toSet()
+                                }
+                                if (meds != null && rows.isEmpty()) Text("未找到药品")
+                                rows.forEach { entry ->
+                                    Surface(
+                                        onClick = {
+                                            selected = if (entry.index in selected) selected - entry.index else selected + entry.index
+                                        },
+                                        enabled = entry.conflict == null,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = MedboxShapes.medium,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
+                                            androidx.compose.material3.Checkbox(
+                                                checked = entry.index in selected,
+                                                enabled = entry.conflict == null,
+                                                onCheckedChange = null,
+                                                modifier = Modifier.padding(8.dp)
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(entry.name.ifBlank { "第 ${entry.index + 1} 项" }, style = MaterialTheme.typography.titleSmall)
+                                                Text(entry.details, style = MaterialTheme.typography.bodySmall,
+                                                    color = if (entry.conflict != null || entry.differentStrength)
+                                                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else Text(
                                 text = pending.description,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -346,8 +390,9 @@ fun AssistantScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 MedboxButton(
-                                    text = "确认",
-                                    onClick = { viewModel.confirmPendingTool(true) },
+                                    text = if (batch) "导入 ${selected.size} 种" else "确认",
+                                    enabled = !batch || selected.isNotEmpty(),
+                                    onClick = { viewModel.confirmPendingTool(true, selected) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("assistant_confirm_tool_btn")

@@ -53,7 +53,9 @@ class NativeAppContainer(
     val pillCounterOrchestrator = PillCounterOrchestrator()
     val securityAndStorageService = NativeSecurityAndStorageService(appContext, database, photoDir)
     val cloudSyncClient by lazy { CloudSyncClient(preferencesStore, secretStore) }
-    val cloudSyncCoordinator by lazy { CloudSyncCoordinator(database, preferencesStore, cloudSyncClient, photoStorageRepository) }
+    val cloudSyncCoordinator by lazy {
+        CloudSyncCoordinator(database, preferencesStore, cloudSyncClient, photoStorageRepository, alarmScheduler = alarmScheduler, appContext = appContext)
+    }
     val lanSyncManager by lazy { LanSyncManager(database, secretStore) }
     val localBackupService by lazy { LocalBackupService(database) }
     val llmStreamingClient by lazy { LlmStreamingClient() }

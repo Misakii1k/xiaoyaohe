@@ -65,7 +65,10 @@ data class MedicationCardUi(
     val updatedAt: Long,
     val remainingValue: Double?,
     val selected: Boolean,
-    val daysLeft: Int? = null
+    val daysLeft: Int? = null,
+    val stockUnit: String = "",
+    val packageSize: Double? = null,
+    val instructions: String = ""
 )
 
 data class MedicationsUiState(
@@ -180,8 +183,7 @@ class MedicationsViewModel(
         }
     }
 
-    fun batchSetReminderEnabled(enabled: Boolean) {
-        val ids = selectedIdsFlow.value.toList()
+    fun batchSetReminderEnabled(enabled: Boolean, ids: List<String> = selectedIdsFlow.value.toList()) {
         if (ids.isEmpty()) return
         viewModelScope.launch {
             busyFlow.value = true
@@ -232,6 +234,28 @@ class MedicationsViewModel(
                 )
             } catch (err: Throwable) {
                 _events.emit(MedicationsEvent.ShowMessage(err.message ?: "批量操作失败，请重试"))
+            } finally {
+                busyFlow.value = false
+            }
+        }
+    }
+
+    suspend fun recentDoses(id: String) = container.database.intakeLogDao().listByMedId(id).take(5)
+
+    fun restock(card: MedicationCardUi, amount: Double) {
+        if (busyFlow.value || amount <= 0.0 || !amount.isFinite()) return
+        viewModelScope.launch {
+            busyFlow.value = true
+            try {
+                val current = container.medicationRepository.getMedication(card.id)
+                check(current != null && !current.deleted && current.updatedAt == card.updatedAt) { "药品已变化，请核对" }
+                container.intakeAndInventoryRepository.adjustInventory(
+                    medId = card.id, action = "add", amount = amount, unit = card.stockUnit,
+                    source = "manual", canUndo = true, nowMillis = clock()
+                )
+                _events.emit(MedicationsEvent.ShowMessage("已补货"))
+            } catch (e: Exception) {
+                _events.emit(MedicationsEvent.ShowMessage(e.message ?: "补货失败"))
             } finally {
                 busyFlow.value = false
             }
@@ -412,6 +436,9 @@ class MedicationsViewModel(
                 photoPath = photoByMed[med.id]?.filePath,
                 updatedAt = med.updatedAt,
                 remainingValue = inventory?.remaining,
+                stockUnit = inventory?.unit ?: med.doseUnit.orEmpty(),
+                packageSize = inventory?.packageQuantity,
+                instructions = med.notes.orEmpty(),
                 daysLeft = if (inventory != null && inventory.remaining > 0 && !isExpired) {
                     val daily = InventoryDomainService.estimateDailyConsumption(med, enabledRules).first
                     if (daily > 0) {

@@ -22,6 +22,9 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.medbox.app.nativeapp.ui.components.MedboxStepper
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -128,6 +131,8 @@ fun MedicationsScreen(
     var showSortSheet by remember { mutableStateOf(false) }
     var showBatchSlotSheet by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf<String?>(null) }
+    var action by remember { mutableStateOf("detail") }
     val barFade = medboxEffects<Float>()
     val barSize = medboxSpatial<IntSize>()
 
@@ -392,11 +397,16 @@ fun MedicationsScreen(
                             card = card,
                             batchMode = state.batchMode,
                             singleColumn = columns == 1 || listMode,
+                            onLongClick = if (state.batchMode) null else ({
+                                action = "menu"
+                                focused = card.id
+                            }),
                             onClick = {
                                 if (state.batchMode) {
                                     viewModel.toggleSelection(card.id)
                                 } else {
-                                    onEditMedication(card.id)
+                                    action = "detail"
+                                    focused = card.id
                                 }
                             },
                             modifier = medboxAnimateItem()
@@ -467,6 +477,63 @@ fun MedicationsScreen(
 
     }
 
+    state.items.find { it.id == focused }?.let { card ->
+        val close = { focused = null }
+        val edit = { focused = null; onEditMedication(card.id) }
+        when (action) {
+            "delete" -> MedboxConfirmDialog(
+                "移出${card.name}？", "停止提醒，保留历史。", "移出",
+                onConfirm = { close(); viewModel.softDeleteMedications(listOf(card.id)) },
+                onDismiss = close, isDanger = true
+            )
+            "stock" -> MedboxBottomSheet("补货 · ${card.name}", onDismissRequest = close) {
+                var amount by remember(card.id) { mutableStateOf(0.0) }
+                MedboxStepper(amount, { amount = it }, "入库量", unit = card.stockUnit,
+                    allowDecimal = true, step = card.packageSize?.takeIf { it > 0 } ?: 1.0)
+                MedboxButton("确认入库", { viewModel.restock(card, amount); close() },
+                    enabled = amount > 0 && !state.busy, modifier = Modifier.fillMaxWidth())
+            }
+            else -> MedboxBottomSheet(card.name, onDismissRequest = close) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (action == "detail") {
+                        val image by produceState<ImageBitmap?>(null, card.photoPath) {
+                            value = card.photoPath?.let { withContext(Dispatchers.IO) { decodeSampledBitmap(it, 860) } }
+                        }
+                        image?.let { Image(it, card.name, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit) }
+                        Text(listOf(card.dosageText, card.doseLabel).filter { it.isNotBlank() }.joinToString(" · "))
+                        Text(if (card.reminderEnabled) card.slotLabels.joinToString(" · ") else "提醒已关")
+                        if (card.instructions.isNotBlank()) Text(card.instructions)
+                        Text(listOfNotNull(card.stockSummary, card.expiryLocalDate?.let { "有效期至 $it" }).joinToString(" · "),
+                            color = if (card.stockBadgeState == MedStockBadgeState.Expired) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                        val history by produceState<List<com.medbox.app.nativeapp.data.entity.IntakeLogEntity>>(emptyList(), card.id) {
+                            value = viewModel.recentDoses(card.id)
+                        }
+                        if (history.isNotEmpty()) {
+                            Text("最近用药", style = MaterialTheme.typography.titleSmall)
+                            val format = java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm")
+                            history.forEach { log ->
+                                val at = java.time.Instant.ofEpochMilli(log.actedAt ?: log.dueAt).atZone(java.time.ZoneId.systemDefault())
+                                Text("${at.format(format)}    ${if (log.status == "taken") "已服" else "跳过"}",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MedboxButton("编辑", edit, Modifier.weight(1f))
+                        MedboxButton("补货", { if (card.stockUnit.isBlank()) edit() else action = "stock" },
+                            Modifier.weight(1f), variant = MedboxButtonVariant.Tonal)
+                    }
+                    if (action == "menu") {
+                        if (card.slots.isNotEmpty()) MedboxButton(if (card.reminderEnabled) "暂停提醒" else "恢复提醒",
+                            { viewModel.batchSetReminderEnabled(!card.reminderEnabled, listOf(card.id)); close() },
+                            Modifier.fillMaxWidth(), variant = MedboxButtonVariant.Outlined)
+                        MedboxButton("移出", { action = "delete" }, Modifier.fillMaxWidth(), variant = MedboxButtonVariant.Text)
+                    }
+                }
+            }
+        }
+    }
     if (showSortSheet) {
         MedboxSelectSheet(
             title = "排序方式",
@@ -509,6 +576,7 @@ private fun MedicationGridCard(
     card: MedicationCardUi,
     batchMode: Boolean,
     singleColumn: Boolean,
+    onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -536,6 +604,7 @@ private fun MedicationGridCard(
     MedboxSelectableCard(
         selected = selected,
         onClick = onClick,
+        onLongClick = onLongClick,
         contentDescriptionText = buildString {
             append(card.name)
             if (card.dosageText.isNotBlank()) append("，").append(card.dosageText)
