@@ -3,8 +3,15 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
-Status: 已发布纯原生 Android 正式版 v1.5.7 (versionCode 119)。
-Latest implementation commit: 57380b7
+Status: v1.5.7 (119) 后本地修复，未推送或发版。
+Latest implementation commit: dc06d5f
+
+## 2026-12-21 第十轮收尾与原生修复
+
+- 用户授权其余决策按推荐推进，结束访谈。见 docs/prds/native-experience-v1.0-prd.md 和 docs/audits/2026-12-21-native-experience.md。已确认分设备提醒、同步打卡后取消对应提醒、自动同步与独立家庭药箱。
+- dc06d5f 处理 LegacyIndexedDbMigrator 和 CloudSyncCoordinator 的旧时间字段与计划修订往返。已迁移数据未批量改写。SettingsScreen 沿用时间选择器支持同一时段多个提醒，保存后刷新系统计划。TodayScreen 按实际已服统计。InventoryDomainService 按目标缺口而非预警阈值计算月度补货，计入有效期当日。
+- Android :app:testDebugUnitTest 和 :app:assembleDebug 通过，19 组 91 项全部通过。git diff --cached --check 通过。未做设备验证，需复核闹钟、同步、窄屏及大字号。保留原有两处设计图删除，未暂存。
+- 优先接入逐日排程和多日分药流水，按同一份数据驱动原型中的七日四格、断点、整批结算和月度清单。当前仍按平均日耗估算，尚未合计多日已分未服量。拍照填表、今日页延迟更正、界面密度与设备家庭功能按需求文档继续。
 
 ## 2026-12-21 第九轮设置页访谈
 
