@@ -99,7 +99,13 @@ object CloudThreeWayMerger {
             if (left == null) return@mergeById right
             if (right == null) return@mergeById left
 
-            if (before == null &&
+            if (left.deleted != right.deleted) {
+                // A newer undo must beat the old check-in, regardless of inventory operation IDs.
+                return@mergeById if (lTime != rTime) {
+                    if (lTime > rTime) left else right
+                } else if (left.deleted) left else right
+            }
+            if (before == null && !left.deleted &&
                 left.status == right.status &&
                 left.medId == right.medId &&
                 left.dueAt == right.dueAt &&

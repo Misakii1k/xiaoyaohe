@@ -3,8 +3,8 @@ package com.medbox.app.nativeapp.ui.medications
 import android.content.Context
 import com.medbox.app.nativeapp.NativeAppContainer
 import com.medbox.app.nativeapp.ai.LlmChatMessage
-import com.medbox.app.nativeapp.data.repository.MedboxJson
-import com.medbox.app.nativeapp.data.security.NativeSecretStore
+import com.medbox.app.nativeapp.ui.settings.AiProviders
+import com.medbox.app.nativeapp.ui.settings.AiTask
 import com.medbox.app.nativeapp.ui.settings.SecureAiLlmConfig
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import android.graphics.Bitmap
@@ -118,9 +118,7 @@ internal fun MedicationScanSheet(
     LaunchedEffect(Unit) {
         cloud = withContext(Dispatchers.IO) {
             runCatching {
-                NativeAppContainer.getInstance(context.applicationContext).secretStore
-                    .get(NativeSecretStore.Keys.AI_LLM_CONFIG)
-                    ?.let { MedboxJson.decodeFromString<SecureAiLlmConfig>(it) }
+                AiProviders(NativeAppContainer.getInstance(context.applicationContext).secretStore).resolve(AiTask.Vision)
                     ?.takeIf { it.apiKey.isNotBlank() && it.baseUrl.toHttpUrlOrNull()?.isHttps == true }
             }.getOrNull()
         }
@@ -193,7 +191,7 @@ internal fun MedicationScanSheet(
             }
             if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             if (checked && cloud == null) {
-                Text("请在「设置 → AI 助手」配置支持图片的 HTTPS 模型", style = MaterialTheme.typography.bodySmall)
+                Text("请在「设置 → AI 助手」选择识图模型", style = MaterialTheme.typography.bodySmall)
             } else if (!loading && photo != null && cloud != null) {
                 TextButton(onClick = { confirmUpload = true }) { Text("云端识别") }
             }

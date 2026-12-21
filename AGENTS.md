@@ -1,5 +1,11 @@
 # Multi-Tool Repository Rules
 
+## 原生 Android 交互动效（每次新增或修改功能同时验收）
+
+- 延续现有 Material 3 动效。折叠详情用 MedboxExpand，原位内容或状态切换用 MedboxSwap，列表用稳定 key 和 medboxAnimateItem。复用 ui/theme/Motion.kt 的空间、透明度弹簧和减弱动效设置。
+- 新页面接入现有导航和预测式返回。手势取消要恢复原状，动画期间不得重复执行操作、播报或提交。避免逐帧重排图片和长文。
+- 提交前检查展开与收起、连续点击、返回取消、加载与失败、系统关闭动画。交接写明实际验证范围。
+
 This repository is edited from Claude, GPT/Codex, Grok, Trae, and Qoder. Chat history is not the source of truth. Git history and `docs/handoffs/` are.
 
 ## Before Editing

@@ -16,7 +16,8 @@ import com.medbox.app.nativeapp.data.entity.AssistantMessageEntity
 import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
 import com.medbox.app.nativeapp.data.preferences.AssistantPermissionMode
 import com.medbox.app.nativeapp.data.repository.MedboxJson
-import com.medbox.app.nativeapp.data.security.NativeSecretStore
+import com.medbox.app.nativeapp.ui.settings.AiProviders
+import com.medbox.app.nativeapp.ui.settings.AiTask
 import com.medbox.app.nativeapp.domain.intake.IntakeUndoToken
 import com.medbox.app.nativeapp.domain.schedule.MedicationOccurrence
 import com.medbox.app.nativeapp.domain.schedule.MedicationScheduleEngine
@@ -67,6 +68,7 @@ data class AssistantUiState(
     val completedReplyId: String? = null,
     val streamingContent: String = "",
     val streamingReasoning: String = "",
+    val activityLabel: String = "",
     val activeToolSteps: List<AssistantToolStep> = emptyList(),
     val pendingConfirmation: PendingToolConfirmation? = null,
     val attachedImageDataUrls: List<String> = emptyList(),
@@ -118,8 +120,7 @@ class AssistantViewModel(
         viewModelScope.launch {
             val cfg = withContext(Dispatchers.IO) {
                 runCatching {
-                    container.secretStore.get(NativeSecretStore.Keys.AI_LLM_CONFIG)
-                        ?.let { MedboxJson.decodeFromString<SecureAiLlmConfig>(it) }
+                    AiProviders(container.secretStore).resolve(AiTask.Chat)
                 }.getOrNull()
             }
             modelConfigFlow.value = cfg
@@ -201,6 +202,18 @@ class AssistantViewModel(
             completedReplyId = stream.completedReplyId,
             streamingContent = stream.content,
             streamingReasoning = stream.reasoning,
+            activityLabel = when {
+                stream.pendingConfirmation != null -> "等待确认"
+                !stream.streaming -> ""
+                else -> stream.toolSteps.lastOrNull { it.status == "running" }?.let {
+                    val read = container.assistantToolRegistry.findTool(it.toolName)?.risk == com.medbox.app.nativeapp.ai.ToolRiskLevel.Read
+                    (if (read) "查询中" else "执行中") + " · " + it.label
+                } ?: when {
+                    stream.content.isNotBlank() -> "回答中"
+                    stream.reasoning.isNotBlank() -> "思考中"
+                    else -> "思考中"
+                }
+            },
             activeToolSteps = stream.toolSteps,
             pendingConfirmation = stream.pendingConfirmation,
             attachedImageDataUrls = attachments,
@@ -305,7 +318,7 @@ class AssistantViewModel(
      * Executes a deterministic local quick-query card even when no remote LLM API key is configured.
      */
     fun runQuickLocalTool(userPrompt: String, toolName: String, argsJson: String = "{}") {
-        if (streamingStateFlow.value.streaming) return
+        if (activeRunJob?.isActive == true || streamingStateFlow.value.pendingConfirmation != null) return
         val sessionId = currentSessionIdFlow.value
         activeRunJob = viewModelScope.launch {
             val now = clock()
@@ -348,25 +361,10 @@ class AssistantViewModel(
         val trimmed = text.trim()
         val attachments = attachedImagesFlow.value
         if (trimmed.isEmpty() && attachments.isEmpty()) return
-        if (streamingStateFlow.value.streaming) return
+        if (activeRunJob?.isActive == true || streamingStateFlow.value.pendingConfirmation != null) return
 
-        // Built-in local zero-key intent fast-paths when no remote model is configured
         val cfg = modelConfigFlow.value
         if (cfg == null || cfg.apiKey.isBlank() || cfg.baseUrl.isBlank()) {
-            when {
-                "今天" in trimmed || "今日" in trimmed || "吃什么" in trimmed -> {
-                    runQuickLocalTool(trimmed, "get_today_plan")
-                    return
-                }
-                "库存" in trimmed || "补货" in trimmed || "缺药" in trimmed -> {
-                    runQuickLocalTool(trimmed, "get_restock_plan")
-                    return
-                }
-                "统计" in trimmed || "依从" in trimmed || "按时" in trimmed -> {
-                    runQuickLocalTool(trimmed, "get_adherence_report")
-                    return
-                }
-            }
             val sessionId = currentSessionIdFlow.value
             viewModelScope.launch {
                 val now = clock()
@@ -378,7 +376,7 @@ class AssistantViewModel(
                         id = "msg_${UUID.randomUUID()}",
                         sessionId = sessionId,
                         role = "assistant",
-                        content = "还没有配置模型密钥。可以先用下面的快捷查询，或到「AI 助手设置」填写接口和密钥。",
+                        content = "请在「AI 助手」设置里选择对话模型。",
                         createdAt = now + 1
                     )
                 )
@@ -387,6 +385,7 @@ class AssistantViewModel(
         }
 
         val sessionId = currentSessionIdFlow.value
+        val history = uiState.value.takeIf { it.sessionId == sessionId }?.messages.orEmpty().takeLast(16)
         attachedImagesFlow.value = emptyList()
 
         activeRunJob = viewModelScope.launch {
@@ -407,16 +406,16 @@ class AssistantViewModel(
             val collectedSteps = mutableListOf<AssistantToolStep>()
 
             try {
-                val history = uiState.value.messages.takeLast(16).map {
+                val contextMessages = history.map {
                     LlmChatMessage(role = it.role, content = it.content)
                 }
                 val chatMessages = mutableListOf(
                     LlmChatMessage(
                         role = "system",
-                        content = "你是小药盒的用药管理助手，优先调用内置工具读写本机真实药箱数据，用简洁温和的简体中文回复，绝不编造药品或打卡数据。"
+                        content = "你是小药盒的用药管理助手，先理解完整诉求。解释、假设、举例、设计反馈直接回答，提到库存或余量不代表要求查询。仅明确需要个人数据时调用相关工具，不明确先追问。只查所需药品和时段，指定药名填 medNames，单项填 field，问数量用 display=count，简答用 text，明细才用 card。余量用 list_my_medications，只有要求采购建议才用 get_restock_plan。仅明确要求修改时才可写入，用简洁温和的简体中文回复，绝不编造药品或打卡数据。"
                     )
                 )
-                chatMessages.addAll(history)
+                chatMessages.addAll(contextMessages)
                 chatMessages.add(LlmChatMessage(role = "user", content = trimmed, imageDataUrls = attachments))
 
                 val result = container.llmStreamingClient.streamChat(
@@ -424,6 +423,8 @@ class AssistantViewModel(
                     apiKey = cfg.apiKey,
                     model = cfg.model.ifBlank { "gpt-4o-mini" },
                     messages = chatMessages,
+                    reasoningEffort = cfg.reasoningEffort,
+                    useResponsesApi = cfg.baseUrl.trimEnd('/').endsWith("/responses"),
                     tools = container.assistantToolRegistry.toOpenAiToolsJson()
                 ) { event ->
                     when (event) {
@@ -437,7 +438,7 @@ class AssistantViewModel(
                     val spec = container.assistantToolRegistry.findTool(tc.name)
                     val label = spec?.label ?: tc.name
                     val runningStep = AssistantToolStep(tc.name, label, "running")
-                    streamingStateFlow.update { it.copy(toolSteps = collectedSteps + runningStep) }
+                    streamingStateFlow.update { it.copy(content = "", toolSteps = collectedSteps + runningStep) }
                     val toolRes = container.assistantToolRegistry.execute(
                         toolName = tc.name,
                         argsJson = tc.argumentsJson,
@@ -465,8 +466,8 @@ class AssistantViewModel(
                     toolRes.navigateRoute?.let { _events.emit(AssistantEvent.NavigateRoute(it)) }
                 }
 
-                val finalContent = result.content.ifBlank {
-                    collectedSteps.joinToString("\n") { it.summary }.ifBlank { "已完成处理。" }
+                val finalContent = if (collectedSteps.isEmpty()) result.content.ifBlank { "未收到回复，请重试。" } else {
+                    collectedSteps.map { it.summary }.distinct().joinToString("\n").ifBlank { "已完成处理。" }
                 }
                 val replyId = "msg_${UUID.randomUUID()}"
                 container.assistantRepository.appendMessage(
@@ -475,7 +476,7 @@ class AssistantViewModel(
                         sessionId = sessionId,
                         role = "assistant",
                         content = finalContent,
-                        blocksJson = if (collectedBlocks.isNotEmpty()) MedboxJson.encodeToString(collectedBlocks) else null,
+                        blocksJson = if (collectedBlocks.isNotEmpty()) MedboxJson.encodeToString(collectedBlocks.distinct()) else null,
                         toolStepsJson = if (collectedSteps.isNotEmpty()) MedboxJson.encodeToString(collectedSteps) else null,
                         reasoning = result.reasoning.takeIf { it.isNotBlank() },
                         createdAt = clock()
@@ -485,7 +486,7 @@ class AssistantViewModel(
                     completedReplyId = replyId.takeIf { collectedSteps.none { step -> step.status == "error" } }
                 )
             } catch (_: CancellationException) {
-                streamingStateFlow.value = StreamingLocalState()
+                if (activeRunJob == coroutineContext[Job]) streamingStateFlow.value = StreamingLocalState()
                 _events.emit(AssistantEvent.ShowMessage("已停止本次生成"))
             } catch (err: Throwable) {
                 streamingStateFlow.value = StreamingLocalState()
@@ -518,7 +519,7 @@ class AssistantViewModel(
     fun confirmPendingTool(approve: Boolean, selection: Set<Int> = emptySet()) {
         val pending = streamingStateFlow.value.pendingConfirmation ?: return
         val sessionId = currentSessionIdFlow.value
-        streamingStateFlow.update { it.copy(pendingConfirmation = null) }
+        streamingStateFlow.value = StreamingLocalState()
         if (!approve) {
             viewModelScope.launch {
                 container.assistantRepository.appendMessage(
@@ -533,33 +534,39 @@ class AssistantViewModel(
             }
             return
         }
-        viewModelScope.launch {
-            val args = if (pending.toolName == "batch_import_medications") {
-                val original = runCatching { JSONObject(pending.argsJson) }.getOrDefault(JSONObject())
-                selectMedicineImports(original, selection).toString()
-            } else pending.argsJson
-            val res = container.assistantToolRegistry.execute(
-                toolName = pending.toolName,
-                argsJson = args,
-                permissionMode = container.preferencesStore.snapshot().assistantPermissionMode,
-                userConfirmed = true,
-                attachedImageDataUrls = listOfNotNull(pending.pillPhoto)
-            )
-            val step = AssistantToolStep(pending.toolName, pending.displayLabel, if (res.ok) "done" else "error", res.summary)
-            container.assistantRepository.appendMessage(
-                AssistantMessageEntity(
-                    id = "msg_${UUID.randomUUID()}",
-                    sessionId = sessionId,
-                    role = "assistant",
-                    content = res.summary,
-                    blocksJson = if (res.blocks.isNotEmpty()) MedboxJson.encodeToString(res.blocks) else null,
-                    toolStepsJson = MedboxJson.encodeToString(listOf(step)),
-                    createdAt = clock()
+        activeRunJob = viewModelScope.launch {
+            streamingStateFlow.value = StreamingLocalState(streaming = true,
+                toolSteps = listOf(AssistantToolStep(pending.toolName, pending.displayLabel, "running")))
+            try {
+                val args = if (pending.toolName == "batch_import_medications") {
+                    val original = runCatching { JSONObject(pending.argsJson) }.getOrDefault(JSONObject())
+                    selectMedicineImports(original, selection).toString()
+                } else pending.argsJson
+                val res = container.assistantToolRegistry.execute(
+                    toolName = pending.toolName,
+                    argsJson = args,
+                    permissionMode = container.preferencesStore.snapshot().assistantPermissionMode,
+                    userConfirmed = true,
+                    attachedImageDataUrls = listOfNotNull(pending.pillPhoto)
                 )
-            )
-            if (res.ok && pending.toolName == "batch_import_medications") {
-                val token = JSONObject(res.dataJson).optString("undoBatchId")
-                if (token.isNotEmpty()) _events.emit(AssistantEvent.UndoImport(token, "已导入药品"))
+                val step = AssistantToolStep(pending.toolName, pending.displayLabel, if (res.ok) "done" else "error", res.summary)
+                container.assistantRepository.appendMessage(
+                    AssistantMessageEntity(
+                        id = "msg_${UUID.randomUUID()}",
+                        sessionId = sessionId,
+                        role = "assistant",
+                        content = res.summary,
+                        blocksJson = if (res.blocks.isNotEmpty()) MedboxJson.encodeToString(res.blocks) else null,
+                        toolStepsJson = MedboxJson.encodeToString(listOf(step)),
+                        createdAt = clock()
+                    )
+                )
+                if (res.ok && pending.toolName == "batch_import_medications") {
+                    val token = JSONObject(res.dataJson).optString("undoBatchId")
+                    if (token.isNotEmpty()) _events.emit(AssistantEvent.UndoImport(token, "已导入药品"))
+                }
+            } finally {
+                if (activeRunJob == coroutineContext[Job]) streamingStateFlow.value = StreamingLocalState()
             }
         }
     }

@@ -131,6 +131,11 @@ internal fun Modifier.assistantSky(light: AssistantEnergy, surface: Color) = dra
     val sky = palette.mapIndexed { index, value ->
         pool(lerp(Color(value), light.primary, .22f), if (index % 2 == 0) .28f else .72f, 0f, reach)
     }
+    // The scaffold owns the system insets. Meet its exact surface color at both edges.
+    val edgeHeight = minOf(76.dp.toPx(), size.height * .2f)
+    val transparent = surface.copy(alpha = 0f)
+    val bottom = Brush.verticalGradient(listOf(transparent, surface), startY = size.height - edgeHeight, endY = size.height)
+    val top = Brush.verticalGradient(listOf(surface, transparent), endY = edgeHeight)
     val base = pool(light.primary, .18f, size.height, reach)
     val side = pool(light.highlight, .92f, size.height, reach * .88f)
     onDrawBehind {
@@ -138,6 +143,7 @@ internal fun Modifier.assistantSky(light: AssistantEnergy, surface: Color) = dra
         if (welcome > 0f) {
             drawRect(base, alpha = welcome * .16f)
             drawRect(side, alpha = welcome * .19f)
+            drawRect(bottom, Offset(0f, size.height - edgeHeight), Size(size.width, edgeHeight))
         }
         val wash = light.wash.value
         if (wash > 0f) {
@@ -147,6 +153,7 @@ internal fun Modifier.assistantSky(light: AssistantEnergy, surface: Color) = dra
             val strength = wash * if (dark) .31f else .59f
             drawRect(sky[i], alpha = strength * (1f - mix))
             drawRect(sky[(i + 1) % sky.size], alpha = strength * mix)
+            drawRect(top, size = Size(size.width, edgeHeight))
         }
     }
 }

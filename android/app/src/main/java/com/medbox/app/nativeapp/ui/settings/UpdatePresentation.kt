@@ -101,6 +101,8 @@ internal fun UpdateNotes(latest: AppReleaseManifest?) {
                 )
             }
         }
-        AssistantMarkdownContent(if (expanded) notes else summary ?: notes)
+        com.medbox.app.nativeapp.ui.components.MedboxSwap(if (expanded) notes else summary ?: notes) {
+            AssistantMarkdownContent(it)
+        }
     }
 }

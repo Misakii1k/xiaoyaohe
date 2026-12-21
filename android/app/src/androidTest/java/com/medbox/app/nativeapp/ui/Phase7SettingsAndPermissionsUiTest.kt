@@ -182,7 +182,7 @@ class Phase7SettingsAndPermissionsUiTest {
         composeRule.onNodeWithTag("ai_save_config_btn").performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            val stored = container.secretStore.get(SettingsViewModel.SECRET_AI_LLM_CONFIG)
+            val stored = container.secretStore.get(com.medbox.app.nativeapp.ui.settings.AiProviders.STORAGE_KEY)
             stored != null && secretToken in stored
         }
         // Assert secret NEVER enters DataStore plaintext file

@@ -3,175 +3,187 @@ package com.medbox.app.nativeapp.domain.inventory
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.Path
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.core.graphics.ColorUtils
 import java.io.ByteArrayOutputStream
-import kotlin.math.max
+import kotlin.math.ceil
+import kotlin.math.sqrt
 
-/**
- * Pure offline Android Canvas renderer producing crisp pharmacy restock receipt PNGs
- * and plain-text share summaries (parity with `src/features/restockShare.ts`).
- */
+/** Text and PNG use the same shopping quantities. Never infer a package size from a dose. */
 object RestockReceiptRenderer {
+    private const val WIDTH = 1080
+    private const val LEFT = 88f
+    private const val RIGHT = 992f
+    private const val BODY = 146f
+    private const val MAX_PIXELS = 4_800_000
+
+    private fun qty(value: Double) = value.toBigDecimal().stripTrailingZeros().toPlainString()
+
+    private val RestockBuyItem.purchase: String
+        get() = recommendedPackages?.takeIf { it > 0 }?.let { "$it ${packageUnit.ifBlank { "盒" }}" }
+            ?: "${qty(recommendedQuantity)} $unit"
+
+    private val RestockBuyItem.spec: String
+        get() {
+            val size = packageQuantity?.takeIf { it > 0 }?.let { "${qty(it)}$unit" }
+            val pack = size?.takeUnless { Regex("(?<![0-9.])" + Regex.escape(it)).containsMatchIn(dosageText) }?.let { "$it/${packageUnit.ifBlank { "盒" }}" }
+            return listOfNotNull(dosageText.trim().ifBlank { null }, pack).joinToString(" · ")
+        }
+
+    private val RestockBuyItem.alert: String?
+        get() = when {
+            status == StockHealthStatus.Expired -> "已过期，需更换"
+            status == StockHealthStatus.Empty || remaining <= 0 -> "已用完"
+            status == StockHealthStatus.Expiring -> expiryLocalDate?.let { "$it 到期" } ?: "临近过期"
+            daysLeft != null && daysLeft <= 0 -> "不足 1 天"
+            daysLeft != null && daysLeft <= 3 -> "仅剩 $daysLeft 天"
+            else -> null
+        }
+
+    private val RestockBuyItem.balance: String
+        get() = listOfNotNull(
+            "现余 ${qty(remaining)}$unit",
+            "缺口 ${qty(recommendedQuantity)}$unit",
+            if (doseEstimated) "用量待核对" else null
+        ).joinToString("   ·   ")
 
     fun buildRestockShareText(plan: RestockPlan): String = buildString {
-        appendLine("【小药盒 · 购药补充清单】")
-        appendLine("生成日期：${plan.today}（目标备药 ${plan.targetDays} 天）")
-        appendLine()
-        if (plan.needToBuy.isEmpty()) {
-            appendLine("当前已统计药品库存均充足，暂无急需补购项。")
-        } else {
-            plan.needToBuy.forEachIndexed { idx, item ->
-                val statusLabel = statusLabel(item.status)
-                val qtyStr = formatQty(item.recommendedQuantity)
-                val pkgHint = item.recommendedPackages?.let { "（约 $it${item.packageUnit}）" }.orEmpty()
-                val remStr = formatQty(item.remaining)
-                appendLine("${idx + 1}. ${item.medName} [$statusLabel]")
-                appendLine("   建议补购：$qtyStr${item.unit}$pkgHint · 现余 $remStr${item.unit}")
-            }
+        appendLine("【小药盒 · 购药清单】")
+        appendLine("${plan.today}  ·  备药 ${plan.targetDays} 天  ·  共 ${plan.needToBuy.size} 种")
+        if (plan.needToBuy.isEmpty()) appendLine("暂无建议补购项")
+        for (item in plan.needToBuy) {
+            appendLine()
+            appendLine("□ ${item.medName}   建议买 ${item.purchase}")
+            if (item.spec.isNotBlank()) appendLine("   ${item.spec}")
+            appendLine("   ${item.balance}${item.alert?.let { "   ·   $it" }.orEmpty()}")
         }
         if (plan.uncalculated.isNotEmpty()) {
             appendLine()
-            appendLine("未纳入自动测算（${plan.uncalculated.size} 项）：")
-            plan.uncalculated.forEach { u ->
-                appendLine("- ${u.medName}（${u.reason}）")
-            }
+            appendLine("待核对（未计入）")
+            plan.uncalculated.forEach { appendLine("· ${it.medName}（${it.reason}）") }
         }
-    }
+    }.trimEnd()
 
-    fun renderRestockReceiptPng(plan: RestockPlan): ByteArray {
-        val width = 960
-        val padding = 48f
-        val rowHeight = 132
-        val headerHeight = 196
-        val footerHeight = 110
-        val emptyBlockHeight = if (plan.needToBuy.isEmpty()) 140 else 0
-        val uncalcHeight = if (plan.uncalculated.isNotEmpty()) 64 + plan.uncalculated.size * 44 else 0
-        val height = max(560, headerHeight + plan.needToBuy.size * rowHeight + emptyBlockHeight + uncalcHeight + footerHeight)
-
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-
-        // Solid light clean surface (zero liquid glass)
-        canvas.drawColor(Color.parseColor("#F5F9F8"))
-
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
+    fun renderRestockReceiptPng(plan: RestockPlan, accent: Int = 0xFF0B665B.toInt()): ByteArray {
+        val paper = 0xFFFFFCF5.toInt()
+        val ink = 0xFF25251F.toInt()
+        var brand = ColorUtils.setAlphaComponent(accent, 255)
+        while (ColorUtils.calculateContrast(brand, paper) < 4.5) {
+            brand = ColorUtils.blendARGB(brand, ink, 0.12f)
         }
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
+        fun paint(size: Float, tint: Int, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tint
+            textSize = size
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        val name = paint(41f, ink, true)
+        val meta = paint(29f, 0xFF615F57.toInt())
+        val quantity = paint(51f, brand, true)
+        val alert = paint(28f, 0xFFAB362A.toInt(), true)
+        val marker = paint(28f, brand, true)
+        val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFCFC8B8.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 2f
+            pathEffect = DashPathEffect(floatArrayOf(10f, 9f), 0f)
         }
-        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0D9488")
-            style = Paint.Style.FILL
-        }
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 44f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CCFBF1")
-            textSize = 26f
-        }
-        val itemTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
-            textSize = 34f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val itemMetaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#475569")
-            textSize = 26f
-        }
-        val itemBuyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F766E")
-            textSize = 30f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B91C1C")
-            textSize = 24f
-            typeface = Typeface.DEFAULT_BOLD
+        val check = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF999581.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
         }
 
-        // Top brand header
-        canvas.drawRect(0f, 0f, width.toFloat(), headerHeight.toFloat(), brandPaint)
-        canvas.drawText("小药盒 · 购药对账单", padding, 86f, titlePaint)
-        canvas.drawText(
-            "日期 ${plan.today}  ·  按未来 ${plan.targetDays} 天用量测算  ·  待补 ${plan.needToBuy.size} 项",
-            padding,
-            142f,
-            subHeaderPaint
-        )
-
-        var y = headerHeight + 28f
-        if (plan.needToBuy.isEmpty()) {
-            val rect = RectF(padding, y, width - padding, y + 104f)
-            canvas.drawRoundRect(rect, 20f, 20f, cardPaint)
-            canvas.drawRoundRect(rect, 20f, 20f, borderPaint)
-            canvas.drawText("当前药品库存均充足，暂无急需补购项", padding + 28f, y + 64f, itemTitlePaint)
-            y += 128f
-        } else {
-            plan.needToBuy.forEachIndexed { index, item ->
-                val rect = RectF(padding, y, width - padding, y + rowHeight - 16f)
-                canvas.drawRoundRect(rect, 20f, 20f, cardPaint)
-                canvas.drawRoundRect(rect, 20f, 20f, borderPaint)
-
-                canvas.drawText("${index + 1}. ${item.medName}", padding + 24f, y + 46f, itemTitlePaint)
-                val badge = statusLabel(item.status)
-                canvas.drawText(badge, width - padding - 160f, y + 44f, warnPaint)
-
-                val buyQty = formatQty(item.recommendedQuantity)
-                val pkgText = item.recommendedPackages?.let { "（约 $it${item.packageUnit}）" }.orEmpty()
-                canvas.drawText("建议补购：$buyQty${item.unit}$pkgText", padding + 24f, y + 92f, itemBuyPaint)
-
-                val remStr = formatQty(item.remaining)
-                val daysStr = item.daysLeft?.let { "约剩 $it 天" } ?: ""
-                canvas.drawText("现余 $remStr${item.unit}  $daysStr", width - padding - 310f, y + 92f, itemMetaPaint)
-                y += rowHeight
+        // Measure and draw with the same line breaker, including long names and fallback CJK fonts.
+        fun rows(canvas: Canvas?): Float {
+            fun block(text: String, x: Float, y: Float, width: Int, font: TextPaint, end: Boolean = false): Float {
+                if (text.isBlank()) return 0f
+                val layout = StaticLayout.Builder.obtain(text, 0, text.length, font, width)
+                    .setAlignment(if (end) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+                    .setIncludePad(false)
+                    .setLineSpacing(3f, 1f)
+                    .build()
+                if (canvas != null) {
+                    canvas.save()
+                    canvas.translate(x, y)
+                    layout.draw(canvas)
+                    canvas.restore()
+                }
+                return layout.height.toFloat()
             }
-        }
 
-        if (plan.uncalculated.isNotEmpty()) {
-            y += 16f
-            canvas.drawText("以下药品未纳入自动测算：", padding, y + 28f, itemMetaPaint)
-            y += 46f
-            plan.uncalculated.forEach { u ->
-                canvas.drawText("· ${u.medName}（${u.reason}）", padding + 12f, y + 26f, itemMetaPaint)
-                y += 42f
+            var y = 336f
+            if (plan.needToBuy.isEmpty()) {
+                y += block("暂无建议补购项", LEFT, y, 900, name) + 32f
             }
+            for (item in plan.needToBuy) {
+                val top = y
+                canvas?.drawRoundRect(LEFT, y + 10f, LEFT + 34f, y + 44f, 7f, 7f, check)
+                y += block(item.medName, BODY, top, 584, name)
+                y = maxOf(y, top + block(item.purchase, RIGHT - 238f, top, 238, quantity, end = true))
+                if (item.spec.isNotBlank()) y += block(item.spec, BODY, y + 4f, 840, meta) + 4f
+                y += 10f
+                val warning = item.alert
+                val balanceHeight = block(item.balance, BODY, y, if (warning == null) 840 else 565, meta)
+                val warningHeight = if (warning == null) 0f else block(warning, RIGHT - 265f, y, 265, alert, end = true)
+                y += maxOf(balanceHeight, warningHeight) + 29f
+                canvas?.drawLine(LEFT, y, RIGHT, y, rule)
+                y += 30f
+            }
+            if (plan.uncalculated.isNotEmpty()) {
+                y += block("待核对（未计入）", LEFT, y, 900, marker) + 14f
+                for (item in plan.uncalculated) {
+                    y += block("· ${item.medName}（${item.reason}）", LEFT, y, 900, meta) + 10f
+                }
+                y += 16f
+            }
+            return y
         }
 
-        // Footer
-        canvas.drawText(
-            "由「小药盒」生成 · 购药前请核对规格与有效期",
-            padding,
-            height - 38f,
-            itemMetaPaint
-        )
+        val height = ceil(rows(null) + 158f).toInt()
+        val scale = minOf(1.0, sqrt(MAX_PIXELS.toDouble() / WIDTH / height), 16_000.0 / height)
+        require(scale >= 0.34) { "清单较长，请分享文字版" }
+        val bitmap = Bitmap.createBitmap(ceil(WIDTH * scale).toInt(), ceil(height * scale).toInt(), Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale.toFloat(), scale.toFloat())
+            canvas.drawColor(0xFFE6EBE8.toInt())
+            val sheet = Path().apply {
+                moveTo(40f, 36f)
+                for (x in 40 until 1040 step 20) {
+                    lineTo(x + 10f, 46f)
+                    lineTo(x + 20f, 36f)
+                }
+                lineTo(1040f, height - 40f)
+                lineTo(40f, height - 40f)
+                close()
+            }
+            canvas.drawRect(44f, 48f, 1044f, height - 33f, Paint().apply { color = 0x19000000 })
+            canvas.drawPath(sheet, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paper })
+            fun right(text: String, y: Float, style: TextPaint) =
+                canvas.drawText(text, RIGHT - style.measureText(text), y, style)
 
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        bitmap.recycle()
-        return out.toByteArray()
+            canvas.drawText("小 药 盒", LEFT, 109f, marker)
+            right(plan.today, 109f, meta)
+            canvas.drawText("购药清单", LEFT, 198f, paint(69f, brand, true))
+            right("备药 ${plan.targetDays} 天", 196f, paint(34f, ink, true))
+            canvas.drawLine(LEFT, 237f, RIGHT, 237f, rule)
+            canvas.drawText("药品及规格", LEFT, 293f, meta)
+            right("建议购买", 293f, meta)
+            val bottom = rows(canvas)
+            canvas.drawText("合计", LEFT, bottom + 41f, marker)
+            right("${plan.needToBuy.size} 种", bottom + 41f, quantity)
+            return ByteArrayOutputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                it.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
-
-    private fun statusLabel(status: StockHealthStatus): String = when (status) {
-        StockHealthStatus.Expired -> "已过期"
-        StockHealthStatus.Empty -> "已耗尽"
-        StockHealthStatus.Low -> "低库存"
-        StockHealthStatus.DaysLow -> "即将用完"
-        StockHealthStatus.Shortfall -> "周期不足"
-        StockHealthStatus.Expiring -> "临近过期"
-        StockHealthStatus.Ok -> "库存充足"
-        StockHealthStatus.Unset -> "未设库存"
-    }
-
-    private fun formatQty(value: Double): String =
-        if (value % 1.0 == 0.0) value.toInt().toString()
-        else value.toBigDecimal().stripTrailingZeros().toPlainString()
 }

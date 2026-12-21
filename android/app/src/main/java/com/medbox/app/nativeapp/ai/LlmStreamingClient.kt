@@ -14,6 +14,11 @@ import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
+@kotlinx.serialization.Serializable
+enum class ReasoningEffort(val label: String, val wireValue: String?) {
+    Default("默认", null), Low("低", "low"), Medium("中", "medium"), High("高", "high"), XHigh("极高", "xhigh")
+}
+
 data class LlmChatMessage(
     val role: String, // "system" | "user" | "assistant" | "tool"
     val content: String,
@@ -61,6 +66,7 @@ class LlmStreamingClient(
         messages: List<LlmChatMessage>,
         tools: JSONArray,
         useResponsesApi: Boolean = false,
+        reasoningEffort: ReasoningEffort = ReasoningEffort.Default,
         onEvent: (LlmStreamEvent) -> Unit
     ): LlmStreamResult = withContext(Dispatchers.IO) {
         val cleanBase = baseUrl.trim().trimEnd('/')
@@ -77,9 +83,9 @@ class LlmStreamingClient(
         }
 
         val payload = if (useResponsesApi) {
-            buildResponsesPayload(model, messages, tools)
+            buildResponsesPayload(model, messages, tools, reasoningEffort)
         } else {
-            buildChatCompletionsPayload(model, messages, tools)
+            buildChatCompletionsPayload(model, messages, tools, reasoningEffort)
         }
 
         val request = Request.Builder()
@@ -89,16 +95,28 @@ class LlmStreamingClient(
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
-        val call = httpClient.newCall(request)
+        var call = httpClient.newCall(request)
         try {
-            call.execute().use { resp ->
+            val first = call.execute()
+            val response = if (reasoningEffort != ReasoningEffort.Default && first.code in setOf(400, 422) &&
+                runCatching { first.peekBody(4096).string().contains("reasoning", ignoreCase = true) }.getOrDefault(false)
+            ) {
+                // Some compatible gateways explicitly reject this optional field. Retry only before streaming.
+                first.close()
+                coroutineContext.ensureActive()
+                payload.remove(if (useResponsesApi) "reasoning" else "reasoning_effort")
+                call = httpClient.newCall(request.newBuilder()
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build())
+                call.execute()
+            } else first
+            response.use { resp ->
                 if (!resp.isSuccessful) {
-                    val errText = resp.body?.string().orEmpty().take(240)
                     val friendly = when (resp.code) {
                         401, 403 -> "模型密钥无效或权限不足（${resp.code}），请在 AI 设置核对密钥。"
                         429 -> "模型请求频率受限（429），请稍后再试。"
                         in 500..599 -> "模型服务暂时不可用（${resp.code}），请稍后重试。"
-                        else -> "模型请求失败（${resp.code}）：$errText"
+                        else -> "模型请求失败（${resp.code}），请检查模型设置。"
                     }
                     throw LlmClientException(resp.code, friendly)
                 }
@@ -112,6 +130,8 @@ class LlmStreamingClient(
                     parseSingleJsonResponse(body.string(), onEvent)
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (err: LlmClientException) {
             throw err
         } catch (err: Throwable) {
@@ -127,6 +147,7 @@ class LlmStreamingClient(
         val contentBuf = StringBuilder()
         val reasoningBuf = StringBuilder()
         val toolCallBuilders = LinkedHashMap<String, ToolCallBuilder>()
+        val itemToCall = mutableMapOf<String, String>()
 
         reader.useLines { lines ->
             for (rawLine in lines) {
@@ -160,14 +181,21 @@ class LlmStreamingClient(
                         val item = json.optJSONObject("item")
                         if (item?.optString("type") == "function_call") {
                             val callId = item.optString("call_id", item.optString("id", "call_${toolCallBuilders.size}"))
+                            itemToCall[item.optString("id", callId)] = callId
                             toolCallBuilders[callId] = ToolCallBuilder(callId, item.optString("name"))
                         }
                         continue
                     }
-                    "response.function_call_arguments.delta" -> {
-                        val callId = json.optString("item_id", toolCallBuilders.keys.lastOrNull().orEmpty())
-                        val b = toolCallBuilders[callId] ?: toolCallBuilders.values.lastOrNull()
-                        b?.args?.append(json.optString("delta"))
+                    "response.function_call_arguments.delta", "response.function_call_arguments.done" -> {
+                        val itemId = json.optString("item_id")
+                        val b = toolCallBuilders[itemToCall[itemId] ?: itemId]
+                            ?: toolCallBuilders.values.singleOrNull()
+                            ?: throw LlmClientException(null, "无法匹配工具参数，请重试")
+                        if (eventType.endsWith(".delta")) b.args.append(json.optString("delta"))
+                        else if (json.has("arguments")) {
+                            b.args.clear()
+                            b.args.append(json.optString("arguments"))
+                        }
                         continue
                     }
                     "response.completed" -> {
@@ -193,7 +221,7 @@ class LlmStreamingClient(
                     reasoningBuf.append(rDelta)
                     onEvent(LlmStreamEvent.ReasoningDelta(rDelta))
                 }
-                val cDelta = delta.optString("content")
+                val cDelta = if (delta.isNull("content")) "" else delta.optString("content")
                 if (cDelta.isNotEmpty()) {
                     contentBuf.append(cDelta)
                     onEvent(LlmStreamEvent.ContentDelta(cDelta))
@@ -238,7 +266,7 @@ class LlmStreamingClient(
         // Chat Completions non-stream fallback
         val msg = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
         if (msg != null) {
-            val content = msg.optString("content")
+            val content = if (msg.isNull("content")) "" else msg.optString("content")
             if (content.isNotEmpty()) {
                 contentBuf.append(content)
                 onEvent(LlmStreamEvent.ContentDelta(content))
@@ -266,7 +294,22 @@ class LlmStreamingClient(
         }
 
         // Responses API non-stream fallback
-        val outputText = json.optString("output_text")
+        val output = json.optJSONArray("output")
+        val parts = mutableListOf<String>()
+        for (i in 0 until (output?.length() ?: 0)) {
+            val item = output!!.optJSONObject(i) ?: continue
+            if (item.optString("type") == "function_call") {
+                calls.add(LlmToolCallRequest(item.optString("call_id", "call_$i"), item.optString("name"),
+                    item.optString("arguments", "{}")))
+            } else if (item.optString("type") == "message") {
+                val content = item.optJSONArray("content") ?: continue
+                for (j in 0 until content.length()) {
+                    val part = content.optJSONObject(j) ?: continue
+                    if (part.optString("type") == "output_text") parts.add(part.optString("text"))
+                }
+            }
+        }
+        val outputText = json.optString("output_text").ifBlank { parts.joinToString("") }
         if (outputText.isNotEmpty()) {
             contentBuf.append(outputText)
             onEvent(LlmStreamEvent.ContentDelta(outputText))
@@ -274,7 +317,10 @@ class LlmStreamingClient(
         return LlmStreamResult(contentBuf.toString(), reasoningBuf.toString(), calls)
     }
 
-    private fun buildChatCompletionsPayload(model: String, messages: List<LlmChatMessage>, tools: JSONArray): JSONObject {
+    internal fun buildChatCompletionsPayload(
+        model: String, messages: List<LlmChatMessage>, tools: JSONArray,
+        reasoningEffort: ReasoningEffort = ReasoningEffort.Default
+    ): JSONObject {
         val msgArr = JSONArray()
         for (m in messages) {
             val obj = JSONObject().put("role", m.role)
@@ -295,11 +341,15 @@ class LlmStreamingClient(
             put("model", model)
             put("stream", true)
             put("messages", msgArr)
+            reasoningEffort.wireValue?.let { put("reasoning_effort", it) }
             if (tools.length() > 0) put("tools", tools)
         }
     }
 
-    internal fun buildResponsesPayload(model: String, messages: List<LlmChatMessage>, tools: JSONArray): JSONObject {
+    internal fun buildResponsesPayload(
+        model: String, messages: List<LlmChatMessage>, tools: JSONArray,
+        reasoningEffort: ReasoningEffort = ReasoningEffort.Default
+    ): JSONObject {
         val inputArr = JSONArray()
         for (m in messages) {
             if (m.role == "tool" && !m.toolCallId.isNullOrBlank()) {
@@ -332,6 +382,7 @@ class LlmStreamingClient(
             put("model", model)
             put("stream", true)
             put("input", inputArr)
+            reasoningEffort.wireValue?.let { put("reasoning", JSONObject().put("effort", it)) }
             if (flatTools.length() > 0) put("tools", flatTools)
         }
     }

@@ -152,7 +152,8 @@ object CloudAutoSync {
 
     internal fun failureLabel(error: Exception): String = when ((error as? CloudApiException)?.httpCode) {
         401 -> "请重新登录"
-        409 -> "同步冲突"
+        422 -> "部分照片无法同步"
+        409 -> if (error.message?.contains("空间不足") == true) "云端空间不足" else "同步冲突"
         else -> "同步失败，稍后重试"
     }
 }

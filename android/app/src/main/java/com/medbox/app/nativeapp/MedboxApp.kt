@@ -1,6 +1,7 @@
 package com.medbox.app.nativeapp
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -25,7 +26,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -180,11 +180,7 @@ fun MedboxApp(
         }
     }
 
-    // System back on non-Today primary tabs returns cleanly to Today tab (parity with src/app/navigation.ts)
-    BackHandler(enabled = isPrimaryRoute && currentRoute != null && currentRoute != PrimaryDestination.Today.route) {
-        navigatePrimary(PrimaryDestination.Today)
-    }
-
+    // Tab changes leave Today at the root. NavHost owns back progress and cancellation.
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 768.dp && maxHeight >= 520.dp
 
@@ -322,6 +318,21 @@ private fun MedboxNavHost(
     val primaryOrder = remember { PrimaryDestination.entries.map { it.route } }
     val axisOffsetPx = with(LocalDensity.current) { MedboxMotion.SharedAxisOffsetDp.dp.roundToPx() }
     val containerRoutes = remember { setOf(SecondaryRoutes.MED_EDIT_PATTERN) }
+    // A seekable, linear pop keeps the page under the finger throughout a predictive gesture.
+    val backSlide = tween<androidx.compose.ui.unit.IntOffset>(280, easing = LinearEasing)
+    val backDepth = tween<Float>(280, easing = LinearEasing)
+    fun navigateFromPage(route: String) {
+        if (route !in primaryOrder) {
+            navController.navigate(route)
+            return
+        }
+        // An assistant action may lead straight to a tab. Keep the same stack as a dock tap.
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id)
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     // Physics-driven spring curves for layered depth (elevated foreground over receding background)
     val pageSlideSpring = spring<androidx.compose.ui.unit.IntOffset>(
         dampingRatio = 0.88f,
@@ -352,11 +363,6 @@ private fun MedboxNavHost(
         .fillMaxSize()
         .shadow(elevation = 16.dp)
         .background(MaterialTheme.colorScheme.background)
-    val elevatedSheetModifier = Modifier
-        .fillMaxSize()
-        .shadow(elevation = 24.dp, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-        .background(MaterialTheme.colorScheme.background)
 
     val assistantIntroduced = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     CompositionLocalProvider(com.medbox.app.nativeapp.ui.components.LocalAssistantIntroduced provides assistantIntroduced) {
@@ -365,10 +371,6 @@ private fun MedboxNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            // Layered depth transitions with physics springs & opaque elevated cards:
-            // - AI Assistant springs up from the bottom as a full-screen elevated sheet while the parent recedes.
-            // - Push pages slide in on an elevated plane while the parent scales down slightly and shifts back.
-            // - Predictive back smoothly tracks the pop gesture with zero transparent ghosting.
             enterTransition = {
                 val from = primaryOrder.indexOf(initialState.destination.route)
                 val to = primaryOrder.indexOf(targetState.destination.route)
@@ -405,38 +407,25 @@ private fun MedboxNavHost(
                 }
             },
             popEnterTransition = {
-                val from = primaryOrder.indexOf(initialState.destination.route)
-                val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> EnterTransition.None
-                    from >= 0 && to >= 0 -> medboxSharedAxisXEnter(to > from, axisOffsetPx)
                     isBottomSheetPage(initialState.destination.route) -> scaleIn(
-                        initialScale = 0.91f, animationSpec = depthScaleSpring
-                    ) + fadeIn(initialAlpha = 0.82f, animationSpec = depthAlphaSpring)
-                    isPushSecondaryPage(initialState.destination.route) -> slideIntoContainer(
-                        AnimatedContentTransitionScope.SlideDirection.Right, pageSlideSpring
-                    ) { it / 6 } + scaleIn(
-                        initialScale = 0.93f, animationSpec = depthScaleSpring
-                    ) + fadeIn(initialAlpha = 0.86f, animationSpec = depthAlphaSpring)
-                    initialState.destination.route in containerRoutes -> medboxContainerEnter()
-                    else -> scaleIn(initialScale = 0.93f, animationSpec = depthScaleSpring) +
-                        fadeIn(initialAlpha = 0.86f, animationSpec = depthAlphaSpring)
+                        initialScale = .94f, animationSpec = backDepth
+                    ) + fadeIn(initialAlpha = .88f, animationSpec = backDepth)
+                    else -> slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.End, backSlide
+                    ) { it / 10 } + scaleIn(initialScale = .96f, animationSpec = backDepth)
                 }
             },
             popExitTransition = {
-                val from = primaryOrder.indexOf(initialState.destination.route)
-                val to = primaryOrder.indexOf(targetState.destination.route)
                 when {
                     reducedMotion -> ExitTransition.None
-                    from >= 0 && to >= 0 -> medboxSharedAxisXExit(to > from, axisOffsetPx)
                     isBottomSheetPage(initialState.destination.route) -> slideOutOfContainer(
-                        AnimatedContentTransitionScope.SlideDirection.Down, sheetSlideSpring
+                        AnimatedContentTransitionScope.SlideDirection.Down, backSlide
                     )
-                    isPushSecondaryPage(initialState.destination.route) -> slideOutOfContainer(
-                        AnimatedContentTransitionScope.SlideDirection.Right, pageSlideSpring
-                    ) + scaleOut(targetScale = 0.96f, animationSpec = depthScaleSpring)
-                    initialState.destination.route in containerRoutes -> medboxContainerExit()
-                    else -> slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Right, pageSlideSpring)
+                    else -> slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.End, backSlide
+                    ) + scaleOut(targetScale = .96f, animationSpec = backDepth)
                 }
             }
         ) {
@@ -502,7 +491,7 @@ private fun MedboxNavHost(
                         SettingsHomeScreen(
                             viewModel = settingsVm,
                             snackbarHostState = snackbarHostState,
-                            onNavigateRoute = { route -> navController.navigate(route) },
+                            onNavigateRoute = ::navigateFromPage,
                             modifier = opaquePageModifier
                         )
                     }
@@ -669,8 +658,8 @@ private fun MedboxNavHost(
                         snackbarHostState = snackbarHostState,
                         onBack = { navController.popBackStack() },
                         onOpenAiSettings = { navController.navigate(SecondaryRoutes.SETTINGS_AI) },
-                        onNavigateRoute = { route -> navController.navigate(route) },
-                        modifier = elevatedSheetModifier
+                        onNavigateRoute = ::navigateFromPage,
+                        modifier = opaquePageModifier
                     )
                 }
 

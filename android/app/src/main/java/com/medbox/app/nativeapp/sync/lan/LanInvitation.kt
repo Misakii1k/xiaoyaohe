@@ -1,8 +1,6 @@
 package com.medbox.app.nativeapp.sync.lan
 
 import com.medbox.app.nativeapp.sync.cloud.CloudCrypto
-import com.medbox.app.nativeapp.sync.cloud.CloudMedicineBundle
-import com.medbox.app.nativeapp.sync.cloud.CloudThreeWayMerger
 
 // A distinct version prevents the old HLC/tombstone client from applying Room snapshots.
 internal class LanInvitation private constructor(
@@ -46,25 +44,5 @@ internal fun LanSyncSnapshotPayload.forTransfer(inventory: Boolean): LanSyncSnap
         inventoryLogs = emptyList(),
         meds = meds.map { it.copy(inventoryJson = null, lastPreDeductedAt = null, preDeductionJson = null, extraJson = null) },
         logs = logs.map { it.copy(inventoryOperationLogId = null, inventoryDelta = null, preDeducted = false, extraJson = null) }
-    )
-}
-
-internal fun mergeLanData(local: CloudMedicineBundle, remote: CloudMedicineBundle, inventory: Boolean): CloudMedicineBundle {
-    val merged = CloudThreeWayMerger.mergeBundle(null, local, remote)
-    if (inventory) return merged
-    val meds = local.meds.associateBy { it.id }
-    val logs = local.logs.associateBy { it.id }
-    return merged.copy(
-        meds = merged.meds.map { med ->
-            val old = meds[med.id]
-            med.copy(inventoryJson = old?.inventoryJson, preDeductionJson = old?.preDeductionJson,
-                lastPreDeductedAt = old?.lastPreDeductedAt, extraJson = old?.extraJson)
-        },
-        logs = merged.logs.map { log ->
-            val old = logs[log.id]
-            log.copy(inventoryOperationLogId = old?.inventoryOperationLogId, inventoryDelta = old?.inventoryDelta,
-                preDeducted = old?.preDeducted ?: false, extraJson = old?.extraJson)
-        },
-        inventoryLogs = local.inventoryLogs
     )
 }

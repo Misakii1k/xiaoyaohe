@@ -310,7 +310,9 @@ fun SettingsHomeScreen(
                 SettingsRowItem(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "AI 助手",
-                    subtitle = if (state.system.hasStoredAiKey) "已设置密钥" else "未设置密钥",
+                    subtitle = state.ai?.let { ai ->
+                        ai.routes[AiTask.Chat]?.model ?: if (ai.providers.isEmpty()) "添加服务商" else "选择模型"
+                    } ?: if (state.aiReadFailed) "读取失败" else "",
                     onClick = { onNavigateRoute(SecondaryRoutes.SETTINGS_AI) },
                     testTag = "settings_row_ai"
                 )
@@ -1071,11 +1073,23 @@ fun SettingsAiSubpage(
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var baseUrl by remember(state.system.storedAiBaseUrl) { mutableStateOf(state.system.storedAiBaseUrl) }
-    var model by remember(state.system.storedAiModel) { mutableStateOf(state.system.storedAiModel) }
-    var apiKeyInput by remember { mutableStateOf("") }
 
     SettingsSubpageScaffold(title = "AI 助手", onBack = onBack, testTag = "subpage_ai") {
+        SettingsSectionCard("服务商") {
+            val ai = state.ai
+            when {
+                state.aiReadFailed -> MedboxButton(
+                    text = "读取失败，重试",
+                    onClick = viewModel::reloadProviders,
+                    variant = MedboxButtonVariant.Tonal
+                )
+                ai == null -> androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> AiProviderList(ai, viewModel)
+            }
+        }
+        state.ai?.takeIf { it.providers.isNotEmpty() }?.let { ai ->
+            SettingsSectionCard("模型分配") { AiTaskRoutes(ai, viewModel) }
+        }
         SettingsSectionCard("操作权限") {
             MedboxSegmentedControl(
                 options = listOf(
@@ -1094,77 +1108,6 @@ fun SettingsAiSubpage(
             )
         }
 
-        SettingsSectionCard("模型设置") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2)
-            ) {
-                Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                MedboxStatusBadge(
-                    label = if (state.system.hasStoredAiKey) "密钥已加密" else "未配置密钥",
-                    tone = if (state.system.hasStoredAiKey) MedboxStatusTone.Ok else MedboxStatusTone.Muted
-                )
-            }
-            OutlinedTextField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it },
-                label = { Text("接口地址") },
-                placeholder = { Text("https://api.openai.com/v1") },
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ai_base_url_input")
-            )
-            OutlinedTextField(
-                value = model,
-                onValueChange = { model = it },
-                label = { Text("模型名称") },
-                placeholder = { Text("如 gpt-4o-mini") },
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ai_model_input")
-            )
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = { apiKeyInput = it },
-                label = { Text(if (state.system.hasStoredAiKey) "新密钥（留空不改）" else "API Key") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                colors = com.medbox.app.nativeapp.ui.components.medboxExpressiveFieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ai_key_input")
-            )
-            SettingsActions {
-                if (state.system.hasStoredAiKey) {
-                    MedboxButton(
-                        text = "清除密钥",
-                        onClick = {
-                            viewModel.clearAiModelConfig()
-                            apiKeyInput = ""
-                        },
-                        variant = MedboxButtonVariant.Danger,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                MedboxButton(
-                    text = "加密保存",
-                    onClick = {
-                        viewModel.saveAiModelConfig("openai", baseUrl, model, apiKeyInput)
-                        apiKeyInput = ""
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("ai_save_config_btn")
-                )
-            }
-        }
     }
 }
 
@@ -1386,7 +1329,7 @@ fun SettingsLanSubpage(
     }
 
     SettingsSubpageScaffold(title = "局域网同步", onBack = onBack, testTag = "subpage_lan") {
-        SettingsSectionCard("扫码同步") { LanQrPanel(viewModel) }
+        SettingsSectionCard("智能同步") { LanQrPanel(viewModel) }
         SettingsSectionCard("本机网络") {
             StorageStatRow("本机地址", state.system.lanLocalIp ?: "未连接局域网 Wi-Fi")
             StorageStatRow("传输 / 发现端口", "TCP ${LanSyncManager.DEFAULT_SYNC_PORT} / UDP ${LanSyncManager.DISCOVERY_UDP_PORT}")

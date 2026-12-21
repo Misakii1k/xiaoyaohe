@@ -144,7 +144,7 @@ class AssistantToolRegistry(
                         JSONObject().apply {
                             put("name", spec.name)
                             put("description", spec.description)
-                            put("parameters", JSONObject(spec.parametersSchemaJson))
+                            put("parameters", JSONObject(querySchema(spec.name).ifEmpty { spec.parametersSchemaJson }))
                         }
                     )
                 }
@@ -201,7 +201,9 @@ class AssistantToolRegistry(
         }
 
         val args = runCatching { JSONObject(argsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        return runCatching { dispatch(toolName, args, attachedImageDataUrls) }.getOrElse { err ->
+        return runCatching { dispatch(toolName, args, attachedImageDataUrls).let {
+            if (querySchema(toolName).isEmpty()) it else it.focusQuery(toolName, args)
+        } }.getOrElse { err ->
             AssistantToolExecutionResult(false, err.message ?: "工具执行失败")
         }
     }
@@ -1040,7 +1042,7 @@ class AssistantToolRegistry(
         val ALL_31_TOOL_SPECS: List<AssistantToolSpec> = listOf(
             AssistantToolSpec("get_today_plan", "查看今日计划", "查询今日待服、已服及漏服药品安排", ToolRiskLevel.Read),
             AssistantToolSpec("get_day_plan", "查看指定日计划", "查询指定日期(YYYY-MM-DD)的服药安排", ToolRiskLevel.Read),
-            AssistantToolSpec("list_my_medications", "查看药箱列表", "列出在用药品、规格与库存余量", ToolRiskLevel.Read),
+            AssistantToolSpec("list_my_medications", "查看药箱列表", "查询在用药品余量、库存状态或有效期。指定药名用 medNames，单项用 field。", ToolRiskLevel.Read),
             AssistantToolSpec("list_deleted_medications", "查看回收站药品", "列出已软删除的可恢复药品", ToolRiskLevel.Read),
             AssistantToolSpec("restore_medication", "恢复已删药品", "从回收站恢复指定药品与提醒", ToolRiskLevel.LowWrite),
             AssistantToolSpec("get_adherence_report", "服药统计报告", "统计近 7/30/90 天服药达成率与漏服数", ToolRiskLevel.Read),

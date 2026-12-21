@@ -239,7 +239,14 @@ class IntakeAndInventoryRepository(
             } else {
                 null
             }
-            logDao.deleteById(existing.id)
+            // Keep the deletion timestamp so another device cannot restore a stale check-in.
+            logDao.upsert(existing.copy(
+                deleted = true,
+                updatedAt = nowMillis,
+                inventoryDelta = null,
+                inventoryOperationLogId = null,
+                preDeducted = false
+            ))
             UndoIntakeResult(
                 restoredStock = undoOp != null,
                 undoOperation = undoOp,
@@ -440,7 +447,7 @@ class IntakeAndInventoryRepository(
             // If linked to an intake log, detach the intake log's inventory reference first.
             if (target.source == "intake" && !target.intakeLogId.isNullOrBlank()) {
                 val linkedIntake = logDao.getById(target.intakeLogId)
-                if (linkedIntake != null && linkedIntake.inventoryOperationLogId == target.id) {
+                if (linkedIntake != null && !linkedIntake.deleted && linkedIntake.inventoryOperationLogId == target.id) {
                     logDao.upsert(
                         linkedIntake.copy(
                             inventoryDelta = null,

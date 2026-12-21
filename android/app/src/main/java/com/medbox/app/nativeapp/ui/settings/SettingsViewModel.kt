@@ -1,5 +1,6 @@
 package com.medbox.app.nativeapp.ui.settings
 
+import com.medbox.app.nativeapp.ai.ReasoningEffort
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -15,7 +16,6 @@ import com.medbox.app.nativeapp.data.preferences.ThemeAccent
 import com.medbox.app.nativeapp.data.preferences.LayoutDensity
 import com.medbox.app.nativeapp.data.preferences.TextScale
 import com.medbox.app.nativeapp.data.preferences.MotionLevel
-import com.medbox.app.nativeapp.data.repository.MedboxJson
 import com.medbox.app.nativeapp.platform.power.NativeDeviceInfo
 import com.medbox.app.nativeapp.platform.power.NativePowerSettings
 import com.medbox.app.nativeapp.platform.reminders.ReminderPermissionStatus
@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import java.util.UUID
 
 @Serializable
@@ -51,7 +50,8 @@ data class SecureAiLlmConfig(
     val provider: String = "openai",
     val baseUrl: String = "",
     val model: String = "",
-    val apiKey: String = ""
+    val apiKey: String = "",
+    val reasoningEffort: ReasoningEffort = ReasoningEffort.Default
 )
 
 data class SettingsSystemSnapshot(
@@ -61,10 +61,6 @@ data class SettingsSystemSnapshot(
     val channels: ChannelGradeSnapshot = ChannelGradeSnapshot(null, null, true),
     val storageUsage: StorageUsageSummary? = null,
     val avatarPath: String? = null,
-    val hasStoredAiKey: Boolean = false,
-    val storedAiProvider: String = "openai",
-    val storedAiBaseUrl: String = "",
-    val storedAiModel: String = "",
     val hasCloudSession: Boolean = false,
     val cloudUsername: String = "",
     val lanLocalIp: String? = null,
@@ -87,6 +83,8 @@ data class SettingsUiState(
     val periods: List<ReminderPeriodEntity> = emptyList(),
     val activeMedCount: Int = 0,
     val system: SettingsSystemSnapshot = SettingsSystemSnapshot(),
+    val ai: AiProviderState? = null,
+    val aiReadFailed: Boolean = false,
     val busy: Boolean = false,
     val cloudStatusText: String? = null,
     val lanStatusText: String? = null,
@@ -107,6 +105,8 @@ class SettingsViewModel(
     internal val appContainer get() = container
 
     private val systemSnapshotFlow = MutableStateFlow(SettingsSystemSnapshot())
+    private val aiProviders = AiProviders(container.secretStore)
+    private val aiState = MutableStateFlow<Result<AiProviderState>?>(null)
     private val busyFlow = MutableStateFlow(false)
     private val statusPairFlow = MutableStateFlow<Pair<String?, String?>>(null to null)
     private val updateStateFlow = MutableStateFlow(UpdateUiState())
@@ -119,6 +119,7 @@ class SettingsViewModel(
             runCatching { container.medicationRepository.seedDefaultReminderPeriodsIfEmpty(clock()) }
         }
         refreshSystemStatus()
+        reloadProviders()
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -127,7 +128,7 @@ class SettingsViewModel(
             container.medicationRepository.observeReminderPeriods(),
             container.medicationRepository.observeActiveMedications()
         ) { prefs, periods, meds -> Triple(prefs, periods, meds) },
-        systemSnapshotFlow,
+        combine(systemSnapshotFlow, aiState) { system, providers -> system to providers },
         busyFlow,
         statusPairFlow,
         combine(updateStateFlow, container.appUpdater.progress) { u, prog -> u.copy(progress = prog) }
@@ -136,7 +137,9 @@ class SettingsViewModel(
             prefs = prefs,
             periods = periods.sortedBy { slotOrder(it.slot) },
             activeMedCount = meds.size,
-            system = sys,
+            system = sys.first,
+            ai = sys.second?.getOrNull(),
+            aiReadFailed = sys.second?.isFailure == true,
             busy = busy,
             cloudStatusText = statuses.first,
             lanStatusText = statuses.second,
@@ -158,8 +161,6 @@ class SettingsViewModel(
                     .getOrDefault(ChannelGradeSnapshot(null, null, true))
                 val usage = runCatching { securityService.computeStorageSummary() }.getOrNull()
                 val avatarPath = securityService.getAvatarPathIfExists()
-                val aiConfigRaw = runCatching { container.secretStore.get(SECRET_AI_LLM_CONFIG) }.getOrNull()
-                val aiCfg = aiConfigRaw?.let { runCatching { MedboxJson.decodeFromString<SecureAiLlmConfig>(it) }.getOrNull() }
                 val cloudSession = runCatching { container.cloudSyncClient.getStoredSession() }.getOrNull()
                 val lanIp = runCatching { container.lanSyncManager.getLocalPrivateIpv4() }.getOrNull()
                 val lanPeers = runCatching { container.lanSyncManager.listKnownPeers() }.getOrDefault(emptyList())
@@ -171,10 +172,6 @@ class SettingsViewModel(
                     channels = channels,
                     storageUsage = usage,
                     avatarPath = avatarPath,
-                    hasStoredAiKey = !aiCfg?.apiKey.isNullOrBlank(),
-                    storedAiProvider = aiCfg?.provider ?: "openai",
-                    storedAiBaseUrl = aiCfg?.baseUrl.orEmpty(),
-                    storedAiModel = aiCfg?.model.orEmpty(),
                     hasCloudSession = cloudSession != null,
                     cloudUsername = cloudSession?.username.orEmpty(),
                     lanLocalIp = lanIp,
@@ -377,34 +374,32 @@ class SettingsViewModel(
         container.preferencesStore.setAssistantPermissionMode(mode)
     }
 
-    fun saveAiModelConfig(provider: String, baseUrl: String, model: String, apiKeyInput: String) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                val existing = runCatching {
-                    container.secretStore.get(SECRET_AI_LLM_CONFIG)
-                        ?.let { MedboxJson.decodeFromString<SecureAiLlmConfig>(it) }
-                }.getOrNull()
-                val effectiveKey = apiKeyInput.trim().ifEmpty { existing?.apiKey.orEmpty() }
-                val cfg = SecureAiLlmConfig(
-                    provider = provider.trim().ifEmpty { "openai" },
-                    baseUrl = baseUrl.trim(),
-                    model = model.trim(),
-                    apiKey = effectiveKey
-                )
-                container.secretStore.put(SECRET_AI_LLM_CONFIG, MedboxJson.encodeToString(cfg))
-            }
-            refreshSystemStatus()
-            _events.emit(SettingsEvent.ShowMessage("模型配置已加密保存"))
+    fun reloadProviders() {
+        viewModelScope.launch(Dispatchers.IO) {
+            aiState.value = runCatching { aiProviders.read() }
         }
     }
 
-    fun clearAiModelConfig() {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                container.secretStore.remove(SECRET_AI_LLM_CONFIG)
-            }
-            refreshSystemStatus()
-            _events.emit(SettingsEvent.ShowMessage("已清除本机保存的模型密钥"))
+    suspend fun listAiModels(id: String?, url: String, key: String): List<String> =
+        withContext(Dispatchers.IO) { aiProviders.listModels(id, url.trim(), key.trim()) }
+
+    suspend fun saveProvider(id: String?, label: String, url: String, key: String, chatModel: String,
+        reasoningEffort: ReasoningEffort = ReasoningEffort.Default) =
+        changeProviders {
+            upsert(id, label.trim(), url.trim(), key.trim(), chatModel.trim(), reasoningEffort)
+        }
+
+    suspend fun deleteProvider(id: String) = changeProviders { remove(id) }
+
+    suspend fun setAiRoute(task: AiTask, route: AiRoute?) = changeProviders {
+        if (route == null) clear(task) else select(task, route.providerId, route.model.trim(), route.reasoningEffort)
+    }
+
+    private suspend fun changeProviders(change: AiProviders.() -> Unit) = withContext(Dispatchers.IO) {
+        try {
+            aiProviders.change()
+        } finally {
+            aiState.value = runCatching { aiProviders.read() }
         }
     }
 
@@ -552,10 +547,11 @@ class SettingsViewModel(
                     sessionId = LanSyncCrypto.createSessionId(),
                     secretBytes = secretBytes,
                     localDeviceId = uiState.value.prefs.cloudDeviceId.ifBlank { "android_native" },
-                    localDeviceName = deviceName
+                    localDeviceName = deviceName,
+                    shareInventory = peer.shareInventory && uiState.value.prefs.lanSyncExtraInventory
                 )
                 runCatching { container.alarmScheduler.reconcileFromDatabase(clock()) }
-                val msg = "已同步 · 药品 ${summary.mergedMedCount} · 打卡 ${summary.mergedLogCount}"
+                val msg = summary.message()
                 statusPairFlow.value = statusPairFlow.value.first to msg
             } catch (err: Throwable) {
                 val msg = err.message ?: "连接失败，请确认两台设备在同一 Wi-Fi"

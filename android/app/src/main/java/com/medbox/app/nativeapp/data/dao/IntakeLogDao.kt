@@ -41,9 +41,6 @@ interface IntakeLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<IntakeLogEntity>)
 
-    @Query("DELETE FROM intake_logs WHERE id = :id")
-    suspend fun deleteById(id: String)
-
-    @Query("SELECT COUNT(*) FROM intake_logs")
+    @Query("SELECT COUNT(*) FROM intake_logs WHERE deleted = 0")
     suspend fun countAll(): Int
 }

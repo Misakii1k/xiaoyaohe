@@ -93,6 +93,18 @@ class MedboxRepositoriesInstrumentedTest {
         val undoAfterInventoryUndo = intakeRepo.undoIntake(target.occurrenceId, target.legacyLogId, 1_797_724_903_000L)
         assertFalse(undoAfterInventoryUndo.restoredStock)
         assertEquals(10.0, currentRemaining("med-1"), 1e-6)
+        val logs = db.intakeLogDao()
+        assertEquals(0, logs.countAll())
+        assertNull(logs.findForOccurrence(target.occurrenceId, target.legacyLogId))
+        assertTrue(logs.listByMedId(target.medId).isEmpty())
+        assertTrue(logs.listByDueRange(0L, Long.MAX_VALUE).isEmpty())
+        val tombstone = logs.listAll().single()
+        assertTrue(tombstone.deleted)
+        assertEquals(1_797_724_903_000L, tombstone.updatedAt)
+        assertNull(tombstone.inventoryOperationLogId)
+        assertFalse(intakeRepo.confirmIntake(target, tombstone.updatedAt + 1).alreadyTaken)
+        assertFalse(logs.listAll().single().deleted)
+        assertEquals(9.0, currentRemaining("med-1"), 1e-6)
     }
 
     @Test

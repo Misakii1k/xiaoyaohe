@@ -12,10 +12,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -102,7 +100,7 @@ import com.medbox.app.nativeapp.ui.theme.MedboxShapes
 import com.medbox.app.nativeapp.ui.theme.MedboxSpacing
 import com.medbox.app.nativeapp.ui.theme.medboxAnimateItem
 import com.medbox.app.nativeapp.ui.theme.medboxEffects
-import com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions
+import com.medbox.app.nativeapp.ui.components.MedboxPredictivePane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -153,34 +151,40 @@ fun SortingScreen(
 
     val draft = week.draft
     val plan = week.plan
-    if (week.active && draft != null && plan != null) {
-        androidx.activity.compose.BackHandler { weekly.exit() }
-        WeeklyWizard(
-            plan, draft.index, draft.ends, week.busy,
-            onEnd = { weekly.move(draft.index, draft.index, it) },
-            onMove = { weekly.move(draft.index, it) },
-            onExit = weekly::exit,
-            autoSpeak = state.ttsEnabled && !state.loading,
-            onSpeak = { weekly.speak(state.ttsRate) },
-            onConfirm = weekly::confirm,
-            modifier = modifier.padding(bottom = 86.dp)
-        )
-        return
-    }
-    val (riseEnter, riseExit) = medboxRiseTransitions()
-    AnimatedContent(
-        targetState = state.wizardActive,
-        transitionSpec = { riseEnter togetherWith riseExit },
-        label = "sorting_mode"
-    ) { wizardActive ->
-    if (wizardActive) {
-        SortingWizardFlow(
-            state = state,
-            viewModel = viewModel,
-            modifier = modifier
-        )
-    } else {
+    val planList = rememberLazyListState()
+    val multiDay = week.active && draft != null && plan != null
+    MedboxPredictivePane(
+        active = multiDay || state.wizardActive,
+        busy = if (multiDay) week.busy else state.busy,
+        onBack = { if (multiDay) weekly.exit() else viewModel.exitWizardPreserveDraft() },
+        modifier = modifier,
+        pane = {
+            if (week.active && draft != null && plan != null) {
+                WeeklyWizard(
+                    plan, draft.index, draft.ends, week.busy,
+                    onEnd = { weekly.move(draft.index, draft.index, it) },
+                    onMove = { weekly.move(draft.index, it) },
+                    onExit = weekly::exit,
+                    autoSpeak = state.ttsEnabled && !state.loading,
+                    onSpeak = { weekly.speak(state.ttsRate) },
+                    onConfirm = weekly::confirm,
+                    modifier = Modifier.padding(bottom = 86.dp)
+                )
+            } else {
+                val visible = remember {
+                    androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visibleState = visible,
+                    enter = com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions().first
+                ) {
+                    SortingWizardFlow(state = state, viewModel = viewModel)
+                }
+            }
+        }
+    ) {
         LazyColumn(
+            state = planList,
             contentPadding = PaddingValues(
                 start = MedboxSpacing.Space4,
                 end = MedboxSpacing.Space4,
@@ -188,7 +192,7 @@ fun SortingScreen(
                 bottom = 96.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .testTag("sorting_screen")
         ) {
@@ -329,7 +333,6 @@ fun SortingScreen(
             availableMeds = state.allMedsForSelection,
             viewModel = viewModel
         )
-    }
     }
 }
 

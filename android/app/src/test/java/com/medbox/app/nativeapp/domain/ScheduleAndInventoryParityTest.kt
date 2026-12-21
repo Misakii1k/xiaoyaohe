@@ -295,6 +295,22 @@ class ScheduleAndInventoryParityTest {
     }
 
     @Test
+    fun receiptRetainsStrengthAndRoundsOnlyTheDeficitToPacks() {
+        val med = med(doseQuantity = 1.0, doseUnit = "片",
+            inventory = MedicationInventoryData(12.0, "片", packageQuantity = 14.0, packageUnit = "盒"))
+            .copy(dosageText = "10 mg")
+        val plan = InventoryDomainService.calculateScheduledRestockPlan(
+            listOf(med), listOf(rule()), emptyList(), emptyList(), "2026-12-21", 30, shanghai
+        )
+        val row = plan.needToBuy.single()
+        assertEquals("10 mg", row.dosageText)
+        assertEquals(14.0, row.packageQuantity!!, 0.0)
+        assertEquals(18.0, row.recommendedQuantity, 0.0)
+        assertEquals(2, row.recommendedPackages)
+        assertTrue(com.medbox.app.nativeapp.domain.inventory.RestockReceiptRenderer.buildRestockShareText(plan).contains("10 mg"))
+    }
+
+    @Test
     fun scheduledMonthUsesExactDatesLogsAndExpiryCutoff() {
         val today = "2026-12-21"
         val m = med(doseQuantity = 1.5, doseUnit = "片", inventory = MedicationInventoryData(30.0, "片"),

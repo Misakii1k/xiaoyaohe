@@ -75,7 +75,7 @@ internal fun LanQrPanel(viewModel: SettingsViewModel) {
                         }
                     }
                 }
-                result = "已与「${summary.peerName.take(32)}」同步，合并后共 ${summary.mergedMedCount} 种药品"
+                result = summary.message()
             } catch (e: CancellationException) {
                 result = "已停止连接"
                 throw e
@@ -100,11 +100,14 @@ internal fun LanQrPanel(viewModel: SettingsViewModel) {
         }
     }
 
-    Text("需连接同一 Wi-Fi。双方都允许时才同步库存。", style = MaterialTheme.typography.bodyMedium)
+    Text("同一 Wi-Fi 下逐条合并，以最新修改为准。库存需双方开启。", style = MaterialTheme.typography.bodySmall)
     MedboxButton("生成同步码", { begin(null) }, Modifier.fillMaxWidth().testTag("lan_qr_host"), enabled = job == null)
     MedboxButton("扫码同步", { scan = true }, Modifier.fillMaxWidth().testTag("lan_qr_scan"),
         variant = MedboxButtonVariant.Tonal, enabled = job == null)
-    if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium)
+    val (enter, exit) = com.medbox.app.nativeapp.ui.theme.medboxRiseTransitions()
+    androidx.compose.animation.AnimatedVisibility(visible = result.isNotBlank(), enter = enter, exit = exit) {
+        Text(result, style = MaterialTheme.typography.bodyMedium)
+    }
     if (job != null && qr == null && request == null) {
         MedboxButton("停止连接", { job?.cancel() }, variant = MedboxButtonVariant.Outlined)
     }

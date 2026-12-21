@@ -46,9 +46,7 @@ import com.medbox.app.nativeapp.ui.medications.ScannedMedicine
 import com.medbox.app.nativeapp.platform.scanner.NativeBarcodeScannerSheet
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -77,8 +75,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.medbox.app.nativeapp.data.preferences.InventoryDeductionMode
-import com.medbox.app.nativeapp.domain.inventory.RestockPlan
-import com.medbox.app.nativeapp.domain.inventory.RestockReceiptRenderer
 import com.medbox.app.nativeapp.domain.inventory.StockHealthStatus
 import com.medbox.app.nativeapp.platform.media.NativeImageSaver
 import com.medbox.app.nativeapp.ui.components.MedboxBottomSheet
@@ -383,16 +379,16 @@ fun InventoryScreen(
             onSaveGallery = { pngBytes ->
                 scope.launch {
                     val res = withContext(Dispatchers.IO) {
-                        NativeImageSaver.savePngToGallery(context, pngBytes, "小药盒-购药对账单-${plan.today}.png")
+                        NativeImageSaver.savePngToGallery(context, pngBytes, "小药盒-购药单-${plan.today}.png")
                     }
-                    val msg = if (res.isSuccess) "购药对账单已保存到系统相册「小药盒」" else "保存失败：${res.exceptionOrNull()?.message}"
+                    val msg = if (res.isSuccess) "购药单已保存到系统相册「小药盒」" else "保存失败：${res.exceptionOrNull()?.message}"
                     snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = msg))
                 }
             },
             onShare = { pngBytes ->
                 scope.launch {
                     val res = withContext(Dispatchers.IO) {
-                        NativeImageSaver.sharePng(context, pngBytes, "小药盒-购药对账单-${plan.today}.png")
+                        NativeImageSaver.sharePng(context, pngBytes, "小药盒-购药单-${plan.today}.png")
                     }
                     if (res.isFailure) {
                         snackbarHostState.showSnackbar(MedboxSnackbarVisuals(message = "分享失败：${res.exceptionOrNull()?.message}"))
@@ -680,77 +676,5 @@ private fun BatchRestockSheet(
                 .fillMaxWidth()
                 .testTag("inv_batch_restock_confirm_btn")
         )
-    }
-}
-
-@Composable
-private fun RestockReceiptSheet(
-    plan: RestockPlan,
-    targetDays: Int,
-    onSelectDays: (Int) -> Unit,
-    onSaveGallery: (ByteArray) -> Unit,
-    onShare: (ByteArray) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val pngBytes = remember(plan) { RestockReceiptRenderer.renderRestockReceiptPng(plan) }
-    val previewBmp = remember(pngBytes) {
-        BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size)?.asImageBitmap()
-    }
-
-    MedboxBottomSheet(title = "购药对账单", onDismissRequest = onDismiss) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
-            MedboxSegmentedControl(
-                options = listOf(14, 30, 60, 90).map { MedboxSegmentOption(it, "${it}天") },
-                selectedValue = targetDays,
-                onSelect = onSelectDays,
-                itemTagPrefix = "restock_days"
-            )
-            if (previewBmp != null) {
-                Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Image(
-                        bitmap = previewBmp,
-                        contentDescription = "购药对账单小票预览",
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MedboxShapes.medium)
-                            .testTag("restock_receipt_preview")
-                    )
-                }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MedboxButton(
-                    text = "保存",
-                    onClick = { onSaveGallery(pngBytes) },
-                    variant = MedboxButtonVariant.Tonal,
-                    leadingIcon = Icons.Rounded.SaveAlt,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("restock_save_gallery_btn")
-                )
-                MedboxButton(
-                    text = "分享",
-                    onClick = { onShare(pngBytes) },
-                    variant = MedboxButtonVariant.Filled,
-                    leadingIcon = Icons.Rounded.Share,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("restock_share_btn")
-                )
-            }
-        }
     }
 }

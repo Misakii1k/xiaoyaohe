@@ -54,8 +54,15 @@ data class LanSyncSummary(
     val peerName: String,
     val mergedMedCount: Int,
     val mergedRuleCount: Int,
-    val mergedLogCount: Int
-)
+    val mergedLogCount: Int,
+    val conflictCount: Int = 0
+) {
+    fun message(): String {
+        val status = if (conflictCount == 0) "已同步" else "部分同步"
+        val pending = if (conflictCount > 0) " · $conflictCount 项冲突保留原值" else ""
+        return "$status · 药品 $mergedMedCount · 打卡 $mergedLogCount$pending"
+    }
+}
 
 /**
  * Pure Android LAN sync manager reusing `FrameCodec` (24 MiB framed TCP) and `LocalIpv4Address`
@@ -128,25 +135,35 @@ class LanSyncManager(
             inventoryLogs = remote.inventoryLogs,
             scheduleRevisions = remote.revisions
         )
-        val merged = mergeLanData(localBundle, remoteBundle, remote.shareInventory)
+        val (merged, conflicts) = smartLanMerge(localBundle, remoteBundle, remote.shareInventory)
         val now = clock()
-        if (remote.shareInventory) db.inventoryOperationDao().upsertAll(merged.inventoryLogs)
-        merged.meds.forEach { db.medicationDao().upsert(it) }
-        merged.rules.forEach { db.reminderRuleDao().upsert(it) }
-        merged.logs.forEach { db.intakeLogDao().upsert(it) }
-        merged.scheduleRevisions.forEach { db.scheduleRevisionDao().insertIfAbsent(it) }
+        fun <T> changes(before: List<T>, after: List<T>, id: (T) -> String): List<T> {
+            val old = before.associateBy(id)
+            return after.filter { old[id(it)] != it }
+        }
+        if (remote.shareInventory) db.inventoryOperationDao().upsertAll(
+            changes(localBundle.inventoryLogs, merged.inventoryLogs) { it.id }
+        )
+        db.medicationDao().upsertAll(changes(localBundle.meds, merged.meds) { it.id })
+        db.reminderRuleDao().upsertAll(changes(localBundle.rules, merged.rules) { it.id })
+        db.intakeLogDao().upsertAll(changes(localBundle.logs, merged.logs) { it.id })
+        db.scheduleRevisionDao().insertAllIfAbsent(
+            changes(localBundle.scheduleRevisions, merged.scheduleRevisions) { it.id }
+        )
+        val previous = db.syncMetadataDao().getLanMetadata("hlc:counter")?.payloadJson?.toLongOrNull() ?: 0L
         db.syncMetadataDao().upsertLanMetadata(
             SyncLanMetadataEntity(
                 key = "hlc:counter",
-                payloadJson = maxOf(remote.hlcCounter + 1L, now).toString(),
+                payloadJson = maxOf(maxOf(remote.hlcCounter, previous) + 1L, now).toString(),
                 updatedAt = now
             )
         )
         LanSyncSummary(
             peerName = remote.deviceName,
-            mergedMedCount = merged.meds.size,
-            mergedRuleCount = merged.rules.size,
-            mergedLogCount = merged.logs.size
+            mergedMedCount = merged.meds.count { !it.deleted },
+            mergedRuleCount = merged.rules.count { !it.deleted },
+            mergedLogCount = merged.logs.count { !it.deleted },
+            conflictCount = conflicts
         )
     }
 
@@ -187,7 +204,7 @@ class LanSyncManager(
                 rawEnvelope = rawReply,
                 expected = LanSyncMessageMetadata(sessionId, "host", 2L, "result")
             )
-            val remoteSnap = MedboxJson.decodeFromString<LanSyncSnapshotPayload>(decryptedReply)
+            val remoteSnap = decodeLanSnapshot(decryptedReply)
             require(!remoteSnap.shareInventory || shareInventory)
             val summary = mergeRemoteSnapshotAtomically(remoteSnap.forTransfer(remoteSnap.shareInventory))
 
@@ -227,7 +244,7 @@ class LanSyncManager(
                 rawEnvelope = rawJoin,
                 expected = LanSyncMessageMetadata(sessionId, "joiner", 1L, "join")
             )
-            val remoteSnap = MedboxJson.decodeFromString<LanSyncSnapshotPayload>(decryptedJoin)
+            val remoteSnap = decodeLanSnapshot(decryptedJoin)
             require(!remoteSnap.shareInventory || shareInventory)
             approve(remoteSnap.deviceName)
             val summary = mergeRemoteSnapshotAtomically(remoteSnap.forTransfer(remoteSnap.shareInventory))

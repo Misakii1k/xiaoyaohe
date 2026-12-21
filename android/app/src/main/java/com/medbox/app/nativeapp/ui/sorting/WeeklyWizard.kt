@@ -1,6 +1,17 @@
 package com.medbox.app.nativeapp.ui.sorting
 
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.util.lerp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
@@ -29,6 +40,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,7 +266,7 @@ private fun rememberPackagePhoto(path: String?): ImageBitmap? {
                 BitmapFactory.decodeFile(path, opts)
                 while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1200) opts.inSampleSize *= 2
                 opts.inJustDecodeBounds = false
-                BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+                BitmapFactory.decodeFile(path, opts)?.apply { prepareToDraw() }?.asImageBitmap()
             }.getOrNull()
         }
     }
@@ -314,47 +327,88 @@ private fun PackageSpotlight(
     card: WeeklyCard, photo: ImageBitmap, expanded: Boolean, wide: Boolean,
     thumb: Dp, height: Dp, width: Dp, dismiss: () -> Unit
 ) {
-    val motion = com.medbox.app.nativeapp.ui.theme.medboxSpatialSlow<Float>()
-    val progress by androidx.compose.animation.core.animateFloatAsState(
-        if (expanded) 1f else 0f, motion, label = "packageSpotlight"
+    if (height < 156.dp) return
+    val motion = if (MedboxThemeTokens.reducedMotion) androidx.compose.animation.core.snap<Float>()
+        else androidx.compose.animation.core.spring(
+            dampingRatio = 1f, stiffness = if (MedboxThemeTokens.gentleMotion) 360f else 225f,
+            visibilityThreshold = .001f
+        )
+    val progress = androidx.compose.animation.core.animateFloatAsState(
+        if (expanded) 1f else 0f, motion, visibilityThreshold = .001f, label = "packageSpotlight"
     )
-    if (progress <= 0f || height < 156.dp) return
-    val p = progress.coerceIn(0f, 1f)
+    val visible by remember(progress) { derivedStateOf { progress.value > 0f } }
+    if (!visible && !expanded) return
     val colors = MaterialTheme.colorScheme
-    val baseWidth = if (wide) (width - 12.dp) * .4f else width
-    val baseHeight = if (wide) thumb + 104.dp else thumb + 16.dp
     val targetHeight = minOf(height, width * 1.2f + 92.dp)
-    val imageWidth = if (wide) baseWidth - 20.dp else thumb
-    val inset = (if (wide) 10.dp else 8.dp) + 5.dp * p
     val labelHeight = minOf(92.dp, targetHeight * .28f)
-    // Overlay the stationary grid. Only the frame and the single decoded package image grow.
-    Surface(
-        onClick = dismiss, shape = RoundedCornerShape(24.dp + 10.dp * p),
-        color = colors.primary, contentColor = colors.onPrimary,
-        modifier = Modifier.width(baseWidth + (width - baseWidth) * p)
-            .height(baseHeight + (targetHeight - baseHeight) * p)
-            .graphicsLayer { alpha = (p * 3.5f).coerceAtMost(1f) }
-            .testTag("weekly_photo_spotlight")
-    ) {
-        Box(Modifier.padding(inset)) {
-            val imageH = thumb + (targetHeight - labelHeight - inset * 2 - thumb) * p
-            Image(photo, "核对${card.name}药盒，点按收起", contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.TopStart)
-                    .width(imageWidth + (width - inset * 2 - imageWidth) * p)
-                    .height(imageH.coerceAtLeast(1.dp))
-                    .clip(RoundedCornerShape(18.dp + 6.dp * p)).background(colors.surface))
-            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(labelHeight)
-                .graphicsLayer { alpha = ((p - .77f) / .23f).coerceIn(0f, 1f) }
-                .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(card.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                        maxLines = if (card.spec.isBlank()) 2 else 1, overflow = TextOverflow.Ellipsis)
-                    if (card.spec.isNotBlank()) Text(card.spec, style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                androidx.compose.material3.Icon(Icons.Rounded.ExpandMore, "收起药盒",
-                    Modifier.graphicsLayer { rotationZ = 180f })
+    val inset = if (wide) 15.dp else 13.dp
+
+    // Measure once at full size. Only the drawing layer and caption transform observe each frame.
+    Box(Modifier.fillMaxWidth().height(targetHeight)
+        .testTag("weekly_photo_spotlight")
+        .clickable(interactionSource = null, indication = null, onClick = dismiss)
+        .clearAndSetSemantics {
+            contentDescription = "核对${card.name}药盒，点按收起"
+            role = androidx.compose.ui.semantics.Role.Button
+            onClick("收起药盒") { dismiss(); true }
+        }) {
+        Spacer(Modifier.matchParentSize().graphicsLayer { }.drawWithCache {
+            val bitmap = photo.asAndroidBitmap()
+            val shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).also { it.shader = shader }
+            val startWidth = if (wide) (size.width - 12.dp.toPx()) * .4f else size.width
+            val startHeight = thumb.toPx() + (if (wide) 104.dp else 16.dp).toPx()
+            val pad = inset.toPx()
+            val initialPad = pad - 5.dp.toPx()
+            val thumbWidth = if (wide) startWidth - initialPad * 2f else thumb.toPx()
+            val photoWidth = size.width - pad * 2f
+            val photoHeight = size.height - labelHeight.toPx() - pad * 2f
+            val scaleFrom = minOf(thumbWidth / bitmap.width, thumb.toPx() / bitmap.height)
+            val scaleTo = minOf(photoWidth / bitmap.width, photoHeight / bitmap.height)
+            onDrawBehind {
+                val p = progress.value.coerceIn(0f, 1f)
+                val opacity = (p * 4f).coerceAtMost(1f)
+                val frame = Size(lerp(startWidth, size.width, p), lerp(startHeight, size.height, p))
+                drawRoundRect(colors.primary, size = frame,
+                    cornerRadius = CornerRadius(lerp(24.dp.toPx(), 34.dp.toPx(), p)), alpha = opacity)
+                val edge = lerp(initialPad, pad, p)
+                val w = lerp(thumbWidth, photoWidth, p)
+                val h = lerp(thumb.toPx(), photoHeight, p)
+                val radius = lerp(18.dp.toPx(), 24.dp.toPx(), p)
+                drawRoundRect(colors.surface, Offset(edge, edge), Size(w, h), CornerRadius(radius), alpha = opacity)
+
+                // Interpolate between the two fitted scales to avoid a speed change when
+                // the limiting axis changes. Clip only to the actual image, never stretch it.
+                val scale = lerp(scaleFrom, scaleTo, p)
+                val left = edge + (w - bitmap.width * scale) * .5f
+                val top = edge + (h - bitmap.height * scale) * .5f
+                paint.alpha = (opacity * 255).toInt()
+                val canvas = drawContext.canvas.nativeCanvas
+                val saved = canvas.save()
+                canvas.translate(left, top)
+                canvas.scale(scale, scale)
+                canvas.clipRect(0, 0, bitmap.width, bitmap.height)
+                val x = (edge - left) / scale
+                val y = (edge - top) / scale
+                canvas.drawRoundRect(x, y, x + w / scale, y + h / scale, radius / scale, radius / scale, paint)
+                canvas.restoreToCount(saved)
             }
+        })
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = inset)
+            .fillMaxWidth().height(labelHeight)
+            .graphicsLayer {
+                val p = progress.value
+                translationY = (p - 1f) * (targetHeight - thumb).toPx()
+                alpha = ((p - .78f) / .22f).coerceIn(0f, 1f)
+            }.padding(horizontal = inset + 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(card.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    color = colors.onPrimary, maxLines = if (card.spec.isBlank()) 2 else 1, overflow = TextOverflow.Ellipsis)
+                if (card.spec.isNotBlank()) Text(card.spec, style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            androidx.compose.material3.Icon(Icons.Rounded.ExpandMore, null,
+                Modifier.graphicsLayer { rotationZ = 180f }, tint = colors.onPrimary)
         }
     }
 }

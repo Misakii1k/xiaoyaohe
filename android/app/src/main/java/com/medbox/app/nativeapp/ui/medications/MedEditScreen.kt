@@ -568,6 +568,13 @@ private fun Step1BasicProfile(
         )
     }
 
+    var enhancing by remember(state.pendingPhotoBytes, state.existingPhotoPath) { mutableStateOf(false) }
+    if (enhancing) previewBitmap?.let { original ->
+        PackageEnhancement(original, { enhancing = false }) {
+            enhancing = false
+            viewModel.setPendingPhoto(it)
+        }
+    }
     FormSectionCard(title = "药盒照片") {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -629,6 +636,12 @@ private fun Step1BasicProfile(
                         modifier = Modifier.fillMaxWidth()
                     )
                     MedboxButton(
+                        text = "增强照片",
+                        onClick = { enhancing = true },
+                        variant = MedboxButtonVariant.Outlined,
+                        modifier = Modifier.fillMaxWidth().testTag("med_enhance_photo")
+                    )
+                    MedboxButton(
                         text = "移除",
                         onClick = viewModel::clearPhoto,
                         variant = MedboxButtonVariant.Text,
@@ -648,7 +661,7 @@ private fun Step1BasicProfile(
                 .fillMaxWidth()
                 .testTag("med_edit_identity_toggle")
         )
-        if (showIdentityFields) {
+        com.medbox.app.nativeapp.ui.components.MedboxExpand(showIdentityFields) {
             OutlinedTextField(
                 value = state.approvalNumber,
                 onValueChange = viewModel::updateApprovalNumber,

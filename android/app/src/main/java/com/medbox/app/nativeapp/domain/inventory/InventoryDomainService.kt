@@ -45,7 +45,9 @@ data class RestockBuyItem(
     val recommendedPackages: Int?,
     val packageUnit: String,
     val doseEstimated: Boolean,
-    val expiryLocalDate: String?
+    val expiryLocalDate: String?,
+    val dosageText: String = "",
+    val packageQuantity: Double? = null
 )
 
 data class RestockUncalculatedItem(
@@ -263,7 +265,8 @@ object InventoryDomainService {
                 daysLeft = daysLeft, recommendedQuantity = deficit,
                 recommendedPackages = packageCount(deficit, inventory),
                 packageUnit = inventory.packageUnit?.takeIf { it.isNotBlank() } ?: "盒",
-                doseEstimated = false, expiryLocalDate = expiry
+                doseEstimated = false, expiryLocalDate = expiry,
+                dosageText = med.dosageText, packageQuantity = inventory.packageQuantity
             ))
         }
         return RestockPlan(today, targetDays, purchases.sortedWith(
@@ -349,6 +352,7 @@ object InventoryDomainService {
                     recommendedPackages = recommendedPackages,
                     packageUnit = inventory.packageUnit?.takeIf { it.isNotBlank() } ?: "盒",
                     doseEstimated = estimated,
+                    dosageText = med.dosageText, packageQuantity = inventory.packageQuantity,
                     expiryLocalDate = expiry
                 )
             )

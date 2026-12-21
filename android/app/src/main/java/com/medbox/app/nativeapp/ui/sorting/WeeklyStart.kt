@@ -74,7 +74,7 @@ internal fun WeeklyStart(state: WeekState, weekly: WeeklySorting) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(plan.warnings.first(), style = MaterialTheme.typography.labelLarge)
                             if (plan.warnings.size > 1) {
-                                androidx.compose.animation.AnimatedVisibility(expanded) {
+                                com.medbox.app.nativeapp.ui.components.MedboxExpand(expanded) {
                                     Text(plan.warnings.drop(1).joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
                                 }
                                 Text(if (expanded) "收起" else "另有 ${plan.warnings.size - 1} 条，查看全部",
