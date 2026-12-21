@@ -2,8 +2,13 @@
 
 Updated: 2026-12-21
 Integration branch: main / workspace/gpt
-Product version: 1.5.5 (versionCode 117)
-Latest integration tag: v1.5.5
+Product version: 1.5.6 (versionCode 118)
+Latest integration tag: v1.5.6
+
+## Release v1.5.6 (versionCode 118, workspace/gpt)
+
+- **修复旧版 v1.5.0 遗留本地数据库覆盖安装闪退**：`MedboxDatabase.MIGRATION_1_2` 检测 `medications` 是否缺少 `dose_migration_suggestion_json`（早期预发布 `v1.5.0` 骨架残留不兼容 v1 表结构），自动重建 13 张正式 v2 表与索引；`MainActivity` 在本地空库且无正式迁移完成记录时自动触发旧版 IndexedDB 安全导入，避免覆盖升级后闪退。
+- **发布说明**：`docs/releases/1.5.6.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.5.5 (versionCode 117, workspace/gpt)
 

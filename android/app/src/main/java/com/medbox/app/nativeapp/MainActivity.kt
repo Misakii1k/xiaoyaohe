@@ -67,10 +67,13 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 val shouldMigrate = withContext(Dispatchers.IO) {
                     val snap = container.preferencesStore.snapshot()
-                    if (snap.legacyMigrationCompleted) {
+                    val hasLegacy = hasLegacyCapacitorDataOnDisk(applicationContext)
+                    val emptyNative = container.database.medicationDao().countAll() == 0
+                    val hasCompletedAudit = container.database.migrationAuditDao().getLatestCompleted() != null
+                    if (snap.legacyMigrationCompleted && (hasCompletedAudit || !emptyNative)) {
                         false
-                    } else if (hasLegacyCapacitorDataOnDisk(applicationContext)) {
-                        container.database.medicationDao().countAll() == 0
+                    } else if (hasLegacy) {
+                        emptyNative
                     } else {
                         false
                     }

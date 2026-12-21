@@ -3,8 +3,12 @@
 Tool: GPT/Codex
 Branch: `workspace/gpt`
 Updated: 2026-12-21
-Status: 已发布纯原生 Android 正式版 v1.5.5 (versionCode 117)。
+Status: 已发布纯原生 Android 修复版 v1.5.6 (versionCode 118)。
 Latest implementation commit: 0c62e48
+
+## 2026-12-21 Release v1.5.6 (versionCode 118)
+
+- 修复此前安装过早期预发布 `v1.5.0` 骨架的真机（如 NX888J）升级后因 `medbox_native.db` v1 表结构不兼容触发 Room `IllegalStateException: Migration didn't properly handle: medications` 导致启动闪退的问题：`MedboxDatabase.MIGRATION_1_2` 检测并重建正式 v2 表，`MainActivity` 自动重迁旧版 IndexedDB 数据。
 
 ## 2026-12-21 Release v1.5.5 (versionCode 117)
 
