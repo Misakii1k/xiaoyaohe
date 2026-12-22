@@ -1,9 +1,17 @@
 # Current Integration State
 
-Updated: 2026-12-21
-Integration branch: main / workspace/gpt
-Product version: 1.6.0 (versionCode 120)
-Latest integration tag: v1.6.0
+Updated: 2026-12-22
+Integration branch: main (同步自 workspace/claude，基于 v1.6.0 原生主线)
+Product version: 1.6.1 (versionCode 121)
+Latest integration tag: v1.6.1
+
+## Release v1.6.1 (versionCode 121, workspace/claude)
+
+- **原生与网页双端库存合并修复及多日分药账本互通**：原生 `CloudThreeWayMerger.kt` 放行 `wizard`/`batch_deduct`/`undo` 可交换库存流水重放、改用同族单位兼容判定并按独立 `inventory.updatedAt` 与三路字段合并保护库存及 `preDeductionJson` 不被非库存编辑或低库存提醒时间戳覆盖；原生 `CloudSyncCoordinator.kt` 与网页 `logsRepo.ts` 实现 `preDeductionsByDate` ↔ `preDeduction.otherDays` 双向多日预扣互通；网页端同步合入双同步库存修复、提前分明天/一周药盒及 `oil-tone` 文案精简。
+- **白色与密集多药片清点升级**：云端边缘函数 `functions/api/count-pills.ts` 提升 `max_objects` 至 `250`、收紧密集去重半径并放宽小框下限、增加 `tablet` 级联与 Qwen VLM 截断 JSON 抢救，总推理预算放宽至 `22s`；原生 `OkHttpCloudPillCounterClient` 读取超时放宽至 `30s`（网页端 `28s`）；网页本地引擎补齐外圈台面先验与白片专检。
+- **验证**：`npm run typecheck` 0 错误；Vitest **124 文件 / 877 项** 100% 通过；Playwright 四视口 **256 / 256** 全部通过；Android 原生 `:app:testReleaseUnitTest` **153 / 153** 通过且 `:app:compileDebugAndroidTestKotlin` 通过；签名证书 `a6b6d925…` 与前版一致，清单与发布测试 **30 / 30** 通过。
+- **发布说明**：`docs/releases/1.6.1.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：纯原生签名 APK `9,234,526` 字节（与 v1.6.0 的 `9,234,526` 字节同量级对齐），SHA-256 `dd9262ef1c0ee6bc4881430af1fb4757d37a381900805a216f48c1c09de37689`；Web Bundle `8,502,469` 字节（较 v1.6.0 的 `8,493,610` +8,859），SHA-256 `31a8f9b3f3af4e2e764e71a862146764b2b02330aee05c632dd591183de1de72`；`updateScope=native`，`minNativeVersionCode=121`。
 
 ## Release v1.6.0 (versionCode 120, workspace/gpt)
 

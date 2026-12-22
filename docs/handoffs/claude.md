@@ -4,11 +4,11 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-12-22
 Status: active
-Latest version: `1.5.2` (Android `versionCode: 114`，随 `v1.5.2` 发布上线)
+Latest version: `1.6.1` (Android `versionCode: 121`，基于 `v1.6.0` 原生主线合入发布)
 
 ## Summary of Accomplished Work
 
-### 110. 全链路库存账本修复、提前分明日/一周药盒、白色与密集药片清点升级及 UI 文案精简（`workspace/claude`，随 v1.5.2 / 114 发布）
+### 110. 全链路库存账本修复（原生+网页双端）、多日分药互通、白色与密集药片清点升级及 UI 文案精简（`workspace/claude`，随 v1.6.1 / 121 发布）
 
 1. **云端同步与局域网同步双开库存合并根治**（`src/db/schema.ts`、`src/security/validation.ts`、`src/cloud/syncMerge.ts`、`src/cloud/sync.ts`、`src/sync/lan/{store,extras,session}.ts`）：
    - `MedicationInventory` 新增独立 `updatedAt` 字段，与药品档案 `updatedAt` 和低库存提醒 `lastReminderAt` 解耦；`InventoryOperationLog` 新增可选 `occurrenceIds`，`Medication` 新增多日预扣账本 `preDeductionsByDate`（同步维护单日 `preDeduction` 向下兼容）；
@@ -29,9 +29,13 @@ Latest version: `1.5.2` (Android `versionCode: 114`，随 `v1.5.2` 发布上线)
    - 本地视觉引擎新增外圈台面先验防 50+ 密集药堆被背景中值吞噬、紧凑白片豁免反光过滤与首轮 0 检出白片专检、密集药团半径保护与内部梯度缝隙轻雕，`normalizePillPoints` 同步适配密集小药片间距。
 5. **应用内 UI 文案精简（oil-tone）**（`ScanSort.ts`、`SortWizard.ts`、`MedInventory.ts`、`stockInFlows.ts`、`inventoryDeductionMode.ts`、`pillCounter.ts`、`pillCounterFollowup.ts`、`cloud/sync.ts`、`Today.ts`）：
    - 按 `oil-tone` 规范收短多处引导提示、空态、弹窗与 toast 文案，去除冗余修辞与含糊单字动作词，抽样汇总经 `tone_lint.py` 零报错通过。
-6. **验证与产物**：
-   - `npm run typecheck` 0 错误；全量 Vitest **124 文件 / 877 项** 100% 通过（新增 `tests/inventoryLedgerFixes.test.ts`、`tests/reminderActionsReplay.test.ts`，扩充 `tests/functionsApi.test.ts`、`tests/pillDetection.test.ts`，同步 `tests/dosageScanSortSync.test.ts` 守恒断言）；Playwright 适配「选择分药范围」底部抽屉（`e2e/tablet-and-sync.spec.ts`、`e2e/viewport-overflow.spec.ts`）后四视口回归全部通过；
-   - `release-build.mjs` 两遍签名出包与 138 个内嵌文件校验通过，`tests/versionManifest.test.ts` 通过；APK `21,149,203` 字节（较 v1.5.1 的 `21,140,427` +8,776，SHA-256 `44b0ac95351eee6057ff1091ade77c30c375ad6436c90a8b52977c28d7f38c6f`），Web Bundle `8,501,413` 字节（较 v1.5.1 的 `8,492,583` +8,830，SHA-256 `b8398f98eb6310db2ac536653f69c1a05a2d7e198678c0c05742620bc1fe8443`）；`updateScope=web`，`minNativeVersionCode=111`；发布说明 `docs/releases/1.5.2.md` 经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+6. **基于 `origin/main`（`v1.6.0 / 120`）原生 Android 端同步补修与双端互通**（`android/.../CloudThreeWayMerger.kt`、`CloudSyncCoordinator.kt`、`PillCounterOrchestrator.kt`、`functions/api/count-pills.ts`、`src/db/repositories/logsRepo.ts`、`src/features/pillCounterClient.ts`）：
+   - `CloudThreeWayMerger.kt` 放行 `wizard`/`batch_deduct`/`undo` 可交换库存流水重放并改用 `areDoseUnitsCompatible`，增加 `inventoryMaterialKey` 屏蔽 `lastReminderAt` 与非库存编辑反杀覆盖，支持三路合并 `inventoryJson` 与 `preDeductionJson`；
+   - `CloudSyncCoordinator.kt` 新增 `decodeWebPreDeductionJson` 将网页 `preDeductionsByDate` 归一化合并进原生 `otherDays`，网页 `logsRepo.ts` 同步兼容读取原生 `preDeduction.otherDays`；
+   - 云端 `count-pills.ts` 推理预算放宽至 `22s`，原生 `OkHttpCloudPillCounterClient` 超时放宽至 `30s`（网页 `28s`），保障白片与密集药堆触发 VLM 兜底时稳定返回。
+7. **验证与产物**：
+   - `npm run typecheck` 0 错误；全量 Vitest **124 文件 / 877 项** 100% 通过；Playwright 四视口 **256 / 256** 全部通过；Android 原生 `:app:testReleaseUnitTest` **153 / 153** 通过（含新增原生三路库存合并与多日预扣互通测试）且 `:app:compileDebugAndroidTestKotlin` 通过；
+   - 纯原生签名 APK `9,234,526` 字节（与 v1.6.0 同量级对齐，证书 `a6b6d925…` 一致，SHA-256 `dd9262ef1c0ee6bc4881430af1fb4757d37a381900805a216f48c1c09de37689`），Web Bundle `8,502,469` 字节（较 v1.6.0 的 `8,493,610` +8,859，SHA-256 `31a8f9b3f3af4e2e764e71a862146764b2b02330aee05c632dd591183de1de72`）；`updateScope=native`，`minNativeVersionCode=121`；发布说明 `docs/releases/1.6.1.md` 经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验，清单与发布测试 **30 / 30** 通过。
 
 ### 109. 止损 v1.5.0 预发布并发布稳定完整版 v1.5.1（`workspace/claude`，随 v1.5.1 / 113 发布）
 
