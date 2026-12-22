@@ -1,9 +1,17 @@
 # Current Integration State
 
-Updated: 2026-12-20
+Updated: 2026-12-22
 Integration branch: main (同步自 workspace/claude)
-Product version: 1.5.1 (versionCode 113)
-Latest integration tag: v1.5.1
+Product version: 1.5.2 (versionCode 114)
+Latest integration tag: v1.5.2
+
+## Release v1.5.2 (versionCode 114, workspace/claude)
+
+- **全链路库存账本与双同步合并修复**：`MedicationInventory` 新增独立 `updatedAt` 解耦低库存提醒与档案编辑；修复云端同步与局域网同步双开时旧高库存反杀回推、离线同日重复预扣、调小再调回剂量重扣以及分药向导到达汇总页直接关闭导致漏扣的问题；补齐批扣按真实排程投影、离线闹钟队列异常隔离及 AI 助手改库存流水与安全撤销；云端被动切回前台同步增加 30 秒节流冷却。
+- **提前分明天/一周药盒与白色/密集药片清点升级**：「开始分药」新增自绘分药范围抽屉，支持一键选择「未来 7 天（明起一周）」「明天」「今天」或自定义 1~14 天并写入多日预扣账本；升级云端边缘函数 `functions/api/count-pills.ts`（`max_objects` 提至 250、密集去重半径与小框放宽、`tablet` 白片目标与截断 JSON 抢救）及本地视觉引擎 `pillDetection.ts`（外圈台面先验、紧凑白片豁免与白片专检）；按 `oil-tone` 精简应用内 UI 文案。
+- **验证**：`npm run typecheck` 0 错误；Vitest **124 文件 / 877 项** 100% 通过；Playwright 四视口回归（244 项含新增分药范围抽屉适配）全部通过；两遍签名 APK 构建与 138 个内嵌资源校验通过；`tests/versionManifest.test.ts` 通过。
+- **发布说明**：`docs/releases/1.5.2.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：APK `21,149,203` 字节（较 v1.5.1 的 `21,140,427` +8,776），SHA-256 `44b0ac95351eee6057ff1091ade77c30c375ad6436c90a8b52977c28d7f38c6f`；Web Bundle `8,501,413` 字节（较 v1.5.1 的 `8,492,583` +8,830），SHA-256 `b8398f98eb6310db2ac536653f69c1a05a2d7e198678c0c05742620bc1fe8443`；`updateScope=web`，`minNativeVersionCode=111`。
 
 ## Release v1.5.1 (versionCode 113, workspace/claude)
 

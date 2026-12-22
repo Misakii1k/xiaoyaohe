@@ -2,11 +2,36 @@
 
 Tool: Claude
 Branch: `workspace/claude`
-Updated: 2026-12-20
+Updated: 2026-12-22
 Status: active
-Latest version: `1.5.1` (Android `versionCode: 113`, 随 `v1.5.1` 发布上线)
+Latest version: `1.5.2` (Android `versionCode: 114`，随 `v1.5.2` 发布上线)
 
 ## Summary of Accomplished Work
+
+### 110. 全链路库存账本修复、提前分明日/一周药盒、白色与密集药片清点升级及 UI 文案精简（`workspace/claude`，随 v1.5.2 / 114 发布）
+
+1. **云端同步与局域网同步双开库存合并根治**（`src/db/schema.ts`、`src/security/validation.ts`、`src/cloud/syncMerge.ts`、`src/cloud/sync.ts`、`src/sync/lan/{store,extras,session}.ts`）：
+   - `MedicationInventory` 新增独立 `updatedAt` 字段，与药品档案 `updatedAt` 和低库存提醒 `lastReminderAt` 解耦；`InventoryOperationLog` 新增可选 `occurrenceIds`，`Medication` 新增多日预扣账本 `preDeductionsByDate`（同步维护单日 `preDeduction` 向下兼容）；
+   - `syncMerge.ts` 放行 `source: 'wizard'` / `batch_deduct` / `undo` 等可交换流水重放并改用同族单位兼容判定，按 `occurrenceIds` 去重双端离线同日重复预扣，屏蔽 `lastReminderAt` 与非库存修改反杀覆盖新扣减；
+   - `cloud/sync.ts` 为被动切回前台（`visibilitychange`）增加 30 秒节流冷却，保持数据修改 1.5 秒实时同步与服务端推送秒收的同时降低空闲请求；
+   - 局域网同步在 `applySnapshot` 前记录本地旧时间戳并改用独立库存时间比较，避免 `applyMedication` 刷新 `med.updatedAt` 跳过对端最新扣减并回推旧高库存；补齐 `packageUnit`、`dosesByOccurrenceId`、`preDeductionsByDate` 及最近 `inventoryLogs` 传输，保证与云端同步双开时账本一致。
+2. **多日分药向导（今天 / 明天 / 未来 7 天一周药盒）与防漏扣落账**（`src/pages/ScanSort.ts`、`src/ui/SortWizard.ts`、`src/features/sortTts.ts`、`src/ui/styles/pages/med-wizard.css`、`src/db/repositories/{logsRepo,inventoryRepo,medsRepo}.ts`）：
+   - 点击「开始分药」弹出自绘底部抽屉选择分药范围（支持一键选「未来 7 天（明起一周）」「明天」「今天」或自定义 1~14 天，18:00 后默认突出未来 7 天），按所选日期真实排程（含星期、周期停药与过期日）逐盒展示每格用量与格数，单事务原子扣减并写入多日预扣账本；
+   - 修复分药向导到达「都分好了」总结页未点第二次「完成」即退出导致扣 0 的问题：进入总结页即刻幂等落账并原位展示扣减结果与未扣原因告警（如单位不兼容、库存不足、未设库存或未确认用量）；
+   - 修复调小剂量再调回原剂量重复扣减问题（守恒基线保护）、跳过时段污染 `preDeduction.occurrenceIds`、重复确认服药覆盖 `preDeducted`，并补齐 `updateMedicationInventory`、`saveMedicationProfile`、`undoInventoryOperation` 的 `notifyDataChanged()` 与 `inventoriesEqual` 对 `packageUnit` 的比较。
+3. **P1 全链路盘点与撤销加固**（`src/features/inventory.ts`、`src/pages/MedInventory.ts`、`src/pages/MedEdit.ts`、`src/features/reminderActions.ts`、`src/features/pillCounterFollowup.ts`、`src/ai/identify.ts`、`src/ai/tools/{inventoryTools,medicationTools,scheduleTools}.ts`）：
+   - 批量预扣优先按真实 `scheduleRevisions` 投影并写入多日预扣账本，撤回批量扣减时同步清理对应预扣记录；
+   - 原生闹钟离线队列 `replayPendingMedicationReminderActions` 补齐单条 `try/catch` 异常隔离与过期/删药毒丸自动出队，单条动作优先读取 `action.data.date`；
+   - AI 助手 `edit_inventory` / `batch_restock_inventory` / `update_medication` 撤销移除绕过冲突校验的强覆逻辑，`update_medication` 改库存写入 `ai` 流水，`mark_medication` 批量撤销改按逆序恢复；
+   - 修复 `MedEdit` 清理同药同时段重复规则、`ScanSort.mergeIdentifyIntoExisting` 重读最新记录防覆盖库存、`MedInventory` 核对步进器补齐 `change` 监听、`mergeInventoryEntryItems` 按包装规格分键、`evaluateDoseComparison` 识别停药日与非服药星期。
+4. **白色药片与密集多药片清点升级**（`functions/api/count-pills.ts`、`src/features/pillEngine.ts`、`src/features/pillDetection.ts`）：
+   - 云端边缘函数 `count-pills` 提升 `max_objects` 至 `250`、密集场景（>35 粒）收紧去重半径至 `0.007` 并放宽小框下限至 `0.005`、增加白色素片友好的 `tablet` 级联目标、将 Qwen VLM 兜底 `max_tokens` 提至 `2048` 并新增截断 JSON 坐标抢救；
+   - 本地视觉引擎新增外圈台面先验防 50+ 密集药堆被背景中值吞噬、紧凑白片豁免反光过滤与首轮 0 检出白片专检、密集药团半径保护与内部梯度缝隙轻雕，`normalizePillPoints` 同步适配密集小药片间距。
+5. **应用内 UI 文案精简（oil-tone）**（`ScanSort.ts`、`SortWizard.ts`、`MedInventory.ts`、`stockInFlows.ts`、`inventoryDeductionMode.ts`、`pillCounter.ts`、`pillCounterFollowup.ts`、`cloud/sync.ts`、`Today.ts`）：
+   - 按 `oil-tone` 规范收短多处引导提示、空态、弹窗与 toast 文案，去除冗余修辞与含糊单字动作词，抽样汇总经 `tone_lint.py` 零报错通过。
+6. **验证与产物**：
+   - `npm run typecheck` 0 错误；全量 Vitest **124 文件 / 877 项** 100% 通过（新增 `tests/inventoryLedgerFixes.test.ts`、`tests/reminderActionsReplay.test.ts`，扩充 `tests/functionsApi.test.ts`、`tests/pillDetection.test.ts`，同步 `tests/dosageScanSortSync.test.ts` 守恒断言）；Playwright 适配「选择分药范围」底部抽屉（`e2e/tablet-and-sync.spec.ts`、`e2e/viewport-overflow.spec.ts`）后四视口回归全部通过；
+   - `release-build.mjs` 两遍签名出包与 138 个内嵌文件校验通过，`tests/versionManifest.test.ts` 通过；APK `21,149,203` 字节（较 v1.5.1 的 `21,140,427` +8,776，SHA-256 `44b0ac95351eee6057ff1091ade77c30c375ad6436c90a8b52977c28d7f38c6f`），Web Bundle `8,501,413` 字节（较 v1.5.1 的 `8,492,583` +8,830，SHA-256 `b8398f98eb6310db2ac536653f69c1a05a2d7e198678c0c05742620bc1fe8443`）；`updateScope=web`，`minNativeVersionCode=111`；发布说明 `docs/releases/1.5.2.md` 经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ### 109. 止损 v1.5.0 预发布并发布稳定完整版 v1.5.1（`workspace/claude`，随 v1.5.1 / 113 发布）
 
