@@ -4,11 +4,11 @@ Tool: Claude
 Branch: `workspace/claude`
 Updated: 2026-12-22
 Status: active
-Latest version: `1.6.1` (Android `versionCode: 121`，基于 `v1.6.0` 原生主线合入发布)
+Latest version: `1.6.2` (Android `versionCode: 122`，基于 `v1.6.1` 原生主线发布)
 
 ## Summary of Accomplished Work
 
-### 111. Android 原生版 UI 间隔舒展优化（Web 版按用户要求暂时搁置，`workspace/claude`，未升版未提交）
+### 111. Android 原生版 UI 间隔舒展优化与药品页切换闪退修复（Web 版按用户要求暂时搁置，`workspace/claude`，随 v1.6.2 / 122 发布）
 
 1. **决策记录**：用户明确当前 **Web 版暂时搁置**，后续 UI 与功能改动聚焦 Android 原生版（Jetpack Compose）。本次仅修改 `android/app/src/main/java/com/medbox/app/nativeapp/ui/` 下 13 个 Kotlin 文件，未触碰 `src/`。
 2. **统一语义间距令牌**（`ui/theme/Shape.kt`）：在 `MedboxSpacing` 保留原有 `Space1..Space8` 的基础上新增 `GroupItemGap = 4.dp`、`CardGap = 12.dp`、`SectionGap = 20.dp`、`PageHorizontal = 16.dp`、`PageTop = 12.dp`、`PageBottom = 108.dp`、`CardPadding = 16.dp`；默认密度适度舒展，`compact` 紧凑密度仍按既有 `scale = 0.93f` 缩放。
@@ -20,7 +20,7 @@ Latest version: `1.6.1` (Android `versionCode: 121`，基于 `v1.6.0` 原生主�
    - **设置**（`SettingsScreen.kt`）：首页主分组 `10.dp → 20.dp`（`SectionGap`），顶部统计三格 `3.dp → 6.dp`、纵向 `7.dp → 12.dp`，分组标题下 `4.dp → 8.dp`，连体行间 `2.dp → 3.dp`，行内垂直 padding `6.dp → 12.dp`；子页卡片间 `16.dp → 18.dp`、卡内 `12.dp → 14.dp`（`roomy` 为 `18.dp`）。
    - **历史 / 编药 / 助手 / 弹窗**（`HistoryScreen.kt`、`MedEditScreen.kt`、`AssistantChrome.kt`、`MedboxSheetsAndDialogs.kt`）：历史页列表 `16.dp → 18.dp`、记录行横向间距 `8.dp → 12.dp`；编药页顶栏与表单步间距放宽至 `10.dp / 18.dp`；助手顶栏与输入条外边距适度留白；底部弹窗标题与内容间距 `12.dp → 16.dp`。
 4. **修复药品页「列表 → 双列」切换闪退**（`MedicationsScreen.kt`）：通过 R8 `retrace` 反混淆真机崩溃栈确认真实根因为 `MedboxApp.kt` 根部 `SharedTransitionLayout`（Lookahead Pass）下，同一个 `LazyVerticalGrid` 动态变更药品卡片 `GridItemSpan(maxLineSpan ↔ 1)` 触发 Compose Foundation 已知异常 `LazyGridMeasuredItem.place() → LookaheadPassDelegate.onNodePlaced: IllegalStateException: Place was called on a node which was placed already`（同时顺手移除了此前在卡片内嵌套的 `LookaheadScope`/`animateBounds`）；现改为按 `activeColumns` 以 `key(activeColumns)` 独立重建 `LazyVerticalGrid`（移除动态 `GridItemSpan` 切换），通过 `anchorIndex/anchorOffset` 保留滚动锚点并配轻量淡入动画。
-5. **验证**：`:app:assembleRelease` 构建成功并已通过 `adb install -r` 覆盖安装至真机 `NX888J (324660643796)`，旧崩溃日志已清空；待用户真机复核切换与间距观感，尚未提交/升版。
+5. **验证与产物**：文风与发布单测 **71 / 71** 通过、`versionManifest.test.ts` **3 / 3** 通过、`:app:testReleaseUnitTest` **31 套件 / 153 用例 / 0 失败**；纯原生签名 APK `9,234,526` 字节（与 v1.6.1 一致，SHA-256 `20da0e8896d97bc1480b4701b7857b37b753a82436f4ffd61c8c57eaef3fc6c0`），Web Bundle `8,502,077` 字节（较 v1.6.1 -392，SHA-256 `f0e70f970cc0f6757cca1e493fe2102f08f558ad382637e6c557ccff611df35d`）；`updateScope=native`，`minNativeVersionCode=122`。已提交业务代码 `d005f31` 并通过 `release-publish.mjs` 推送 `v1.6.2`。
 
 ### 110. 全链路库存账本修复（原生+网页双端）、多日分药互通、白色与密集药片清点升级及 UI 文案精简（`workspace/claude`，随 v1.6.1 / 121 发布）
 

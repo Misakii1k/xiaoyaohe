@@ -1,9 +1,17 @@
 # Current Integration State
 
 Updated: 2026-12-22
-Integration branch: main (同步自 workspace/claude，基于 v1.6.0 原生主线)
-Product version: 1.6.1 (versionCode 121)
-Latest integration tag: v1.6.1
+Integration branch: main (同步自 workspace/claude，基于 v1.6.1 原生主线)
+Product version: 1.6.2 (versionCode 122)
+Latest integration tag: v1.6.2
+
+## Release v1.6.2 (versionCode 122, workspace/claude)
+
+- **放宽 Android 原生版各主要界面间距（Web 版按用户要求暂时搁置）**：在 `MedboxSpacing` 新增语义间距令牌（`GroupItemGap` / `CardGap` / `SectionGap` / `PageHorizontal` / `PageTop` / `PageBottom` / `CardPadding`），统一放宽今日、药品、分药、库存、设置、历史、编药、助手与底部弹窗的留白与内边距；`compact` 紧凑密度仍按既有 `0.93f` 缩放。
+- **修复药品页「列表 ↔ 双列」切换闪退**：经 R8 `retrace` 反混淆真机崩溃栈确认根因为 `SharedTransitionLayout`（Lookahead Pass）下动态切换 `GridItemSpan` 引发 `LazyGridMeasuredItem.place() → LookaheadPassDelegate.onNodePlaced` 重复放置异常；移除卡片内 `LookaheadScope`/`animateBounds` 并改为 `key(activeColumns)` 独立重建 `LazyVerticalGrid`（保留滚动锚点并配淡入动画）。
+- **验证**：文风与发布单测 **71 / 71** 通过、`versionManifest.test.ts` **3 / 3** 通过、Android 原生 `:app:testReleaseUnitTest` **31 套件 / 153 用例 / 0 失败**；已先在真机 `NX888J (324660643796)` 安装验证。
+- **发布说明**：`docs/releases/1.6.2.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+- **产物**：纯原生签名 APK `9,234,526` 字节（与 v1.6.1 的 `9,234,526` 字节一致），SHA-256 `20da0e8896d97bc1480b4701b7857b37b753a82436f4ffd61c8c57eaef3fc6c0`；Web Bundle `8,502,077` 字节（较 v1.6.1 的 `8,502,469` -392），SHA-256 `f0e70f970cc0f6757cca1e493fe2102f08f558ad382637e6c557ccff611df35d`；`updateScope=native`，`minNativeVersionCode=122`。
 
 ## Release v1.6.1 (versionCode 121, workspace/claude)
 

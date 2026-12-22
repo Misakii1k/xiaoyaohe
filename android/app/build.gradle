@@ -34,8 +34,8 @@ android {
         applicationId "com.medbox.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 121
-        versionName "1.6.1"
+        versionCode 122
+        versionName "1.6.2"
         // Supply the same offline release notes as the settings page in the web app.
         def notesFile = rootProject.file("../docs/releases/${versionName}.md")
         def notes = notesFile.isFile() ? notesFile.getText("UTF-8").replaceAll(/(?s)<!--.*?-->/, "").trim() : ""
