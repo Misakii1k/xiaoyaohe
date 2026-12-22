@@ -108,12 +108,12 @@ fun HistoryScreen(
 
     LazyColumn(
         contentPadding = PaddingValues(
-            start = MedboxSpacing.Space4,
-            end = MedboxSpacing.Space4,
-            top = MedboxSpacing.Space3,
+            start = MedboxSpacing.PageHorizontal,
+            end = MedboxSpacing.PageHorizontal,
+            top = MedboxSpacing.PageTop,
             bottom = MedboxSpacing.Space8
         ),
-        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -294,10 +294,10 @@ fun HistoryScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(MedboxSpacing.Space4)
+                            .padding(horizontal = MedboxSpacing.Space4, vertical = 14.dp)
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space1),

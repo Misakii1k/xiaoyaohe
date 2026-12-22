@@ -32,6 +32,15 @@ object MedboxSpacing {
     val Space6 = 24.dp
     val Space7 = 32.dp
     val Space8 = 40.dp
+
+    // Semantic spacing rhythm: tight within groups, breathable between sections.
+    val GroupItemGap = 4.dp
+    val CardGap = 12.dp
+    val SectionGap = 20.dp
+    val PageHorizontal = 16.dp
+    val PageTop = 12.dp
+    val PageBottom = 108.dp
+    val CardPadding = 16.dp
 }
 
 object MedboxElevation {

@@ -177,12 +177,12 @@ fun SettingsHomeScreen(
 
     LazyColumn(
         contentPadding = PaddingValues(
-            start = MedboxSpacing.Space4,
-            end = MedboxSpacing.Space4,
-            top = 6.dp,
-            bottom = 96.dp
+            start = MedboxSpacing.PageHorizontal,
+            end = MedboxSpacing.PageHorizontal,
+            top = MedboxSpacing.PageTop,
+            bottom = MedboxSpacing.PageBottom
         ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.SectionGap),
         modifier = modifier
             .fillMaxSize()
             .testTag("settings_home_screen")
@@ -238,7 +238,7 @@ fun SettingsHomeScreen(
                 "用药记录" to usage?.intakeLogCount,
                 "库存流水" to usage?.inventoryOpCount
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 metrics.forEachIndexed { index, (label, value) ->
                     Column(
                         modifier = Modifier.weight(1f)
@@ -249,7 +249,7 @@ fun SettingsHomeScreen(
                                 bottomEnd = if (index == metrics.lastIndex) 20.dp else 6.dp
                             ))
                             .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .padding(vertical = 7.dp),
+                            .padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -1846,7 +1846,7 @@ private fun SettingsSubpageScaffold(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp)
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
         ) {
             MedboxIconButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -1858,12 +1858,12 @@ private fun SettingsSubpageScaffold(
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         }
         Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(MedboxSpacing.Space4)
+                .padding(horizontal = MedboxSpacing.PageHorizontal, vertical = MedboxSpacing.Space4)
         ) {
             content()
             Spacer(modifier = Modifier.height(MedboxSpacing.Space4))
@@ -1882,11 +1882,11 @@ private fun SettingsNavCard(
             text = title,
             style = MaterialTheme.typography.labelMedium,
             color = accent?.fg ?: MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp).semantics { heading() }
+            modifier = Modifier.padding(start = 10.dp, bottom = 8.dp).semantics { heading() }
         )
         androidx.compose.runtime.CompositionLocalProvider(LocalGroupAccent provides accent) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             ) { content() }
         }
@@ -1920,7 +1920,7 @@ private fun SettingsRowItem(
             horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.Space3),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             SettingsGlyph(icon)
             BoxWithConstraints(Modifier.weight(1f)) {
@@ -1968,10 +1968,10 @@ private fun SettingsSectionCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(if (roomy) 16.dp else MedboxSpacing.Space3),
+                verticalArrangement = Arrangement.spacedBy(if (roomy) 18.dp else 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(MedboxSpacing.Space4)
+                    .padding(MedboxSpacing.CardPadding)
             ) {
                 content()
             }

@@ -36,7 +36,7 @@ internal fun WeeklyStart(state: WeekState, weekly: WeeklySorting) {
         color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
         shape = RoundedCornerShape(30.dp), modifier = Modifier.fillMaxWidth().animateContentSize(spatial)
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (plan != null) {
                 val format = DateTimeFormatter.ofPattern("M月d日")
                 val start = LocalDate.parse(plan.dates.first()).format(format)
@@ -71,7 +71,7 @@ internal fun WeeklyStart(state: WeekState, weekly: WeeklySorting) {
                     var expanded by remember(plan.warnings) { mutableStateOf(false) }
                     Surface(onClick = { expanded = !expanded }, shape = RoundedCornerShape(16.dp),
                         color = colors.surface, contentColor = colors.error) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(plan.warnings.first(), style = MaterialTheme.typography.labelLarge)
                             if (plan.warnings.size > 1) {
                                 com.medbox.app.nativeapp.ui.components.MedboxExpand(expanded) {

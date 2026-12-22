@@ -99,7 +99,7 @@ fun MedboxBottomSheet(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(MedboxSpacing.Space3))
+            Spacer(modifier = Modifier.height(MedboxSpacing.Space4))
             content()
         }
     }

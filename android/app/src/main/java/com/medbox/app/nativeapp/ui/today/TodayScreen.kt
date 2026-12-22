@@ -218,15 +218,18 @@ private fun TodayContent(
             state = listState,
             modifier = modifier.fillMaxSize().testTag("today_screen"),
             contentPadding = PaddingValues(
-                start = MedboxSpacing.Space4,
-                end = MedboxSpacing.Space4,
-                top = MedboxSpacing.Space2,
-                bottom = 96.dp
+                start = MedboxSpacing.PageHorizontal,
+                end = MedboxSpacing.PageHorizontal,
+                top = MedboxSpacing.PageTop,
+                bottom = MedboxSpacing.PageBottom
             ),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.GroupItemGap)
         ) {
             item(key = "header") {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = MedboxSpacing.Space1)
+                ) {
                     Row(
                         modifier = Modifier.weight(1f).clip(MedboxPillShape).clickable { calendar = !calendar }
                             .heightIn(min = MedboxThemeTokens.minTouchTarget).testTag("today_heading").semantics { heading() },
@@ -248,7 +251,10 @@ private fun TodayContent(
                     MedboxAssistantButton(onOpenAssistant, Modifier.testTag("topbar_ai_pill"))
                 }
                 AnimatedVisibility(calendar) {
-                    Column {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                        modifier = Modifier.padding(top = MedboxSpacing.Space2, bottom = MedboxSpacing.Space1)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WeekNavButton(Icons.Rounded.ChevronLeft, "上一周") { onShiftWeek(-1L) }
                             MedboxButton("今天", onClick = { onJumpToToday(); calendar = false },
@@ -259,7 +265,9 @@ private fun TodayContent(
                     }
                 }
                 AnimatedVisibility(filters && state.availableSlots.size > 1) {
-                    TodayFilterRow(state, onSelectSlotFilter)
+                    Box(Modifier.padding(top = MedboxSpacing.Space2, bottom = MedboxSpacing.Space1)) {
+                        TodayFilterRow(state, onSelectSlotFilter)
+                    }
                 }
             }
             if (state.totalCount > 0) {
@@ -378,7 +386,7 @@ private fun TodayWeekStrip(
 ) {
     Column(modifier = Modifier.fillMaxWidth().testTag("today_week_rail")) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             state.weekDays.forEach { day ->
@@ -519,13 +527,13 @@ private fun TodayProgressCard(
         shape = RoundedCornerShape(24.dp + extra * .5f),
         color = background,
         contentColor = ink,
-        modifier = modifier.fillMaxWidth().padding(vertical = 5.dp)
+        modifier = modifier.fillMaxWidth().padding(top = MedboxSpacing.Space2, bottom = MedboxSpacing.Space1)
     ) {
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
                 val ringSize = with(LocalDensity.current) {
                     maxOf(60.dp, MaterialTheme.typography.titleSmall.fontSize.toDp() * 4f) + extra
@@ -749,13 +757,13 @@ private fun TodaySlotHeader(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp)
+        modifier = modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp).heightIn(min = 48.dp)
             .then(if (expandable) Modifier.clip(MedboxPillShape).clickable(onClick = onToggle) else Modifier)
     ) {
         FlowRow(
             modifier = Modifier.weight(1f),
             itemVerticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -856,7 +864,7 @@ private fun TodayDoseCard(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             val thumbBitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
                 initialValue = null,
@@ -899,7 +907,7 @@ private fun TodayDoseCard(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f).alpha(contentAlpha)) {
                 Text(
                     text = item.medName,
@@ -908,7 +916,7 @@ private fun TodayDoseCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (meta.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (item.status == TodayDoseStatus.Missed) "漏服 · $meta" else meta,
                         style = MaterialTheme.typography.bodySmall,

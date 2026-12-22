@@ -186,12 +186,12 @@ fun SortingScreen(
         LazyColumn(
             state = planList,
             contentPadding = PaddingValues(
-                start = MedboxSpacing.Space4,
-                end = MedboxSpacing.Space4,
-                top = MedboxSpacing.Space3,
-                bottom = 96.dp
+                start = MedboxSpacing.PageHorizontal,
+                end = MedboxSpacing.PageHorizontal,
+                top = MedboxSpacing.PageTop,
+                bottom = MedboxSpacing.PageBottom
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("sorting_screen")

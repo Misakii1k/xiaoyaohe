@@ -15,11 +15,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.animateBounds
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.LightMode
@@ -50,6 +48,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
@@ -69,9 +68,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -181,11 +184,17 @@ fun MedicationsScreen(
             else -> 2
         }
 
+        val activeColumns = if (listMode) 1 else columns
+        var anchorIndex by remember { mutableIntStateOf(0) }
+        var anchorOffset by remember { mutableIntStateOf(0) }
+        val reducedMotion = MedboxThemeTokens.reducedMotion
+        val fadeEffects = com.medbox.app.nativeapp.ui.theme.medboxEffects<Float>()
+
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MedboxSpacing.PageHorizontal, vertical = 10.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -206,7 +215,7 @@ fun MedicationsScreen(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (!compact && state.totalMedCount > 0) {
                         androidx.compose.material3.FilledTonalIconButton(
@@ -243,14 +252,38 @@ fun MedicationsScreen(
                     MedboxAssistantButton(onOpenAssistant, Modifier.testTag("meds_topbar_ai_pill"))
                 }
             }
-            // Keep one grid and stable medicine keys so placement animations retain the scroll anchor.
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            ) {
+            // Recreate the grid per column mode so items never mutate GridItemSpan inside
+            // SharedTransitionLayout's lookahead pass (avoids "Place was called on a node which was placed already").
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                key(activeColumns) {
+                    val gridState = rememberLazyGridState(
+                        initialFirstVisibleItemIndex = anchorIndex,
+                        initialFirstVisibleItemScrollOffset = anchorOffset
+                    )
+                    DisposableEffect(gridState) {
+                        onDispose {
+                            anchorIndex = gridState.firstVisibleItemIndex
+                            anchorOffset = gridState.firstVisibleItemScrollOffset
+                        }
+                    }
+                    val enterAlpha = remember { Animatable(if (reducedMotion) 1f else 0.72f) }
+                    LaunchedEffect(activeColumns, reducedMotion) {
+                        if (reducedMotion) enterAlpha.snapTo(1f)
+                        else enterAlpha.animateTo(1f, fadeEffects)
+                    }
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(activeColumns),
+                        contentPadding = PaddingValues(
+                            start = MedboxSpacing.PageHorizontal,
+                            end = MedboxSpacing.PageHorizontal,
+                            top = MedboxSpacing.Space2,
+                            bottom = MedboxSpacing.PageBottom
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(MedboxSpacing.CardGap),
+                        verticalArrangement = Arrangement.spacedBy(MedboxSpacing.CardGap),
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = enterAlpha.value }
+                    ) {
                 // Search & sort row (when there are medications or query active)
                 if (state.totalMedCount > 0 || state.searchQuery.isNotBlank()) {
                     item(key = "meds_search_bar", span = { GridItemSpan(maxLineSpan) }) {
@@ -377,13 +410,12 @@ fun MedicationsScreen(
                 } else if (!state.loading) {
                     items(
                         state.items,
-                        key = { it.id },
-                        span = { GridItemSpan(if (listMode) maxLineSpan else 1) }
+                        key = { it.id }
                     ) { card ->
                         MedicationGridCard(
                             card = card,
                             batchMode = state.batchMode,
-                            singleColumn = columns == 1 || listMode,
+                            singleColumn = activeColumns == 1,
                             onLongClick = if (state.batchMode) null else ({
                                 action = "menu"
                                 focused = card.id
@@ -401,6 +433,8 @@ fun MedicationsScreen(
                         )
                     }
                 }
+                }
+            }
             }
 
             // Batch action footer (solid surface, >= 48dp buttons)
@@ -744,120 +778,111 @@ private fun MedicationGridCard(
             animationSpec = medboxSpatial(),
             label = "medication_selection"
         )
-        val motion = medboxSpatial<androidx.compose.ui.geometry.Rect>()
-        val reduced = MedboxThemeTokens.reducedMotion
         val mark = MaterialTheme.typography.labelSmall
         val glyphWidth = with(LocalDensity.current) { mark.fontSize.toDp() }
         val markHeight = with(LocalDensity.current) { maxOf(13.dp, mark.lineHeight.toDp()) + 5.dp }
         val scale = (glyphWidth / 12.dp).coerceAtLeast(1f)
-        // Keep one photo and one set of text nodes alive during the grid/list transition.
-        LookaheadScope {
-            val move = if (reduced) Modifier else Modifier.animateBounds(
-                lookaheadScope = this,
-                boundsTransform = { _, _ -> motion }
-            )
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val horizontal = singleColumn && maxWidth >= 212.dp * scale
-                val fullLabels = maxWidth >= 132.dp * scale
-                val railWidth = if (standard.isEmpty()) 0.dp else
-                    32.dp + glyphWidth * (if (fullLabels) 2 else 1)
-                val photoSize = if (horizontal) 66.dp else 76.dp
-                val headerHeight = maxOf(photoSize, markHeight * standard.size)
-                val photoWidth = if (horizontal) photoSize else (maxWidth - railWidth).coerceAtLeast(1.dp)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val horizontal = singleColumn && maxWidth >= 212.dp * scale
+            val fullLabels = maxWidth >= 132.dp * scale
+            val railWidth = if (standard.isEmpty()) 0.dp else
+                32.dp + glyphWidth * (if (fullLabels) 2 else 1)
+            val photoSize = if (horizontal) 66.dp else 76.dp
+            val headerHeight = maxOf(photoSize, markHeight * standard.size)
+            val photoWidth = if (horizontal) photoSize else (maxWidth - railWidth).coerceAtLeast(1.dp)
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.align(if (horizontal) Alignment.CenterStart else Alignment.TopStart)
-                        .then(move).size(photoWidth, headerHeight)
-                ) {
-                    val bitmap = photoBitmap
-                    if (bitmap == null) {
-                        Image(
-                            painter = androidx.compose.ui.res.painterResource(com.medbox.app.R.drawable.med_bottle_3d),
-                            contentDescription = null,
-                            modifier = Modifier.size(photoSize).graphicsLayer { rotationZ = tilt }
-                        )
-                    } else {
-                        // Clip to the actual package photograph. No colored side bars or cropping of the label.
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.graphicsLayer { rotationZ = tilt }
-                                .clip(RoundedCornerShape(10.dp))
-                                .aspectRatio(bitmap.width.toFloat() / bitmap.height)
-                        )
-                    }
-                }
-                if (standard.isNotEmpty()) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                        modifier = Modifier.align(if (horizontal) Alignment.CenterEnd else Alignment.TopEnd)
-                            .then(move).heightIn(min = headerHeight)
-                    ) {
-                        standard.forEach { (slot, label) -> MedicationTimeMark(slot, label, fullLabels) }
-                    }
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.align(if (horizontal) Alignment.CenterStart else Alignment.TopStart)
-                        .padding(
-                            start = if (horizontal) photoSize + 12.dp else 0.dp,
-                            top = if (horizontal) 0.dp else headerHeight + 7.dp,
-                            end = if (horizontal) railWidth else 0.dp
-                        ).then(move).fillMaxWidth()
-                ) {
-                    Text(
-                        text = card.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.align(if (horizontal) Alignment.CenterStart else Alignment.TopStart)
+                    .size(photoWidth, headerHeight)
+            ) {
+                val bitmap = photoBitmap
+                if (bitmap == null) {
+                    Image(
+                        painter = androidx.compose.ui.res.painterResource(com.medbox.app.R.drawable.med_bottle_3d),
+                        contentDescription = null,
+                        modifier = Modifier.size(photoSize).graphicsLayer { rotationZ = tilt }
                     )
+                } else {
+                    // Clip to the actual package photograph. No colored side bars or cropping of the label.
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.graphicsLayer { rotationZ = tilt }
+                            .clip(RoundedCornerShape(10.dp))
+                            .aspectRatio(bitmap.width.toFloat() / bitmap.height)
+                    )
+                }
+            }
+            if (standard.isNotEmpty()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    modifier = Modifier.align(if (horizontal) Alignment.CenterEnd else Alignment.TopEnd)
+                        .heightIn(min = headerHeight)
+                ) {
+                    standard.forEach { (slot, label) -> MedicationTimeMark(slot, label, fullLabels) }
+                }
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.align(if (horizontal) Alignment.CenterStart else Alignment.TopStart)
+                    .padding(
+                        start = if (horizontal) photoSize + 14.dp else 0.dp,
+                        top = if (horizontal) 0.dp else headerHeight + 10.dp,
+                        end = if (horizontal) railWidth else 0.dp
+                    ).fillMaxWidth()
+            ) {
+                Text(
+                    text = card.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = listOf(card.dosageText, card.doseLabel)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!card.isDailyActive || additional.isNotEmpty()) {
                     Text(
-                        text = listOf(card.dosageText, card.doseLabel)
-                            .filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (card.isDailyActive) additional.joinToString(" · ") { it.second }
+                            else "无定时提醒",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (!card.isDailyActive || additional.isNotEmpty()) {
-                        Text(
-                            text = if (card.isDailyActive) additional.joinToString(" · ") { it.second }
-                                else "无定时提醒",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                }
+                if (card.stockSummary != null) {
+                    val tone = when (card.stockBadgeState) {
+                        MedStockBadgeState.Expired, MedStockBadgeState.Empty -> MedboxStatusTone.Danger
+                        MedStockBadgeState.Low, MedStockBadgeState.Expiring -> MedboxStatusTone.Warn
+                        MedStockBadgeState.Ok -> MedboxStatusTone.Ok
+                        MedStockBadgeState.None -> MedboxStatusTone.Muted
                     }
-                    if (card.stockSummary != null) {
-                        val tone = when (card.stockBadgeState) {
-                            MedStockBadgeState.Expired, MedStockBadgeState.Empty -> MedboxStatusTone.Danger
-                            MedStockBadgeState.Low, MedStockBadgeState.Expiring -> MedboxStatusTone.Warn
-                            MedStockBadgeState.Ok -> MedboxStatusTone.Ok
-                            MedStockBadgeState.None -> MedboxStatusTone.Muted
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (warning != null) MedboxStatusBadge(label = warning, tone = tone)
+                        if (tone == MedboxStatusTone.Danger) {
+                            MedboxStatusBadge(label = card.stockSummary, tone = tone)
+                        } else {
+                            Text(
+                                text = card.stockSummary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (warning != null) MedboxStatusBadge(label = warning, tone = tone)
-                            if (tone == MedboxStatusTone.Danger) {
-                                MedboxStatusBadge(label = card.stockSummary, tone = tone)
-                            } else {
-                                Text(
-                                    text = card.stockSummary,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            if (days != null) {
-                                Text(
-                                    text = days,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        if (days != null) {
+                            Text(
+                                text = days,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

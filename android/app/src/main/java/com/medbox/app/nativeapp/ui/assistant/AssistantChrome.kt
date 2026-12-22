@@ -32,8 +32,8 @@ internal fun ConversationHeader(
 ) {
     val colors = MaterialTheme.colorScheme
     val background = if (state.streaming) colors.surface else Color.Transparent
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(color = background, shape = CircleShape) {
             MedboxIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", back, Modifier.testTag("assistant_back_btn"))
         }
@@ -80,7 +80,7 @@ internal fun ConversationComposer(
     val canSend = value.isNotBlank() || state.attachedImageDataUrls.isNotEmpty()
     Surface(
         color = colors.surface, shape = RoundedCornerShape(38.dp), shadowElevation = 3.dp,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().assistantOutline(light)
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().assistantOutline(light)
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             if (state.attachedImageDataUrls.isNotEmpty()) {

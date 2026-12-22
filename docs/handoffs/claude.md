@@ -8,6 +8,20 @@ Latest version: `1.6.1` (Android `versionCode: 121`，基于 `v1.6.0` 原生主�
 
 ## Summary of Accomplished Work
 
+### 111. Android 原生版 UI 间隔舒展优化（Web 版按用户要求暂时搁置，`workspace/claude`，未升版未提交）
+
+1. **决策记录**：用户明确当前 **Web 版暂时搁置**，后续 UI 与功能改动聚焦 Android 原生版（Jetpack Compose）。本次仅修改 `android/app/src/main/java/com/medbox/app/nativeapp/ui/` 下 13 个 Kotlin 文件，未触碰 `src/`。
+2. **统一语义间距令牌**（`ui/theme/Shape.kt`）：在 `MedboxSpacing` 保留原有 `Space1..Space8` 的基础上新增 `GroupItemGap = 4.dp`、`CardGap = 12.dp`、`SectionGap = 20.dp`、`PageHorizontal = 16.dp`、`PageTop = 12.dp`、`PageBottom = 108.dp`、`CardPadding = 16.dp`；默认密度适度舒展，`compact` 紧凑密度仍按既有 `scale = 0.93f` 缩放。
+3. **各界面间距分层调整**（组内紧凑、组间留白清晰）：
+   - **今日**（`TodayScreen.kt`）：修复顶栏、进度卡、时段标题、药品行全页挤在 `4.dp` 的问题；主列表底留白 `108.dp`，周历/筛选展开与进度卡补齐上下呼吸感，时段头 `top = 18.dp / bottom = 6.dp`，药品行内边距从 `12×7dp` 放宽至 `14×12dp`，图文间距 `14.dp`、文本行间 `4.dp`。
+   - **药品**（`MedicationsScreen.kt`）：顶栏与网格左右统一 `16.dp`、顶 `10dp/8dp`、底 `108.dp`，网格行列间距 `8.dp → 12.dp`，卡片图文与文字行间小幅放宽。
+   - **分药**（`SortingScreen.kt`、`WeeklyStart.kt`、`WeeklyWizard.kt`）：主列表 `10.dp → 16.dp`、底 `108.dp`；分药卡内边距 `18.dp → 20.dp`，警告卡 `12.dp → 14.dp`；向导页边距 `14.dp → 16.dp`、进度条与底部操作栏补足留白。
+   - **库存**（`InventoryScreen.kt`、`InventoryOverview.kt`）：主列表 `11.dp → 14.dp`、底 `168.dp`；概览卡 `16.dp → 18.dp`、内部 `14.dp → 16.dp`；药品库存卡内边距 `14×12dp → 16×14dp`、图文间距 `9.dp → 12.dp`。
+   - **设置**（`SettingsScreen.kt`）：首页主分组 `10.dp → 20.dp`（`SectionGap`），顶部统计三格 `3.dp → 6.dp`、纵向 `7.dp → 12.dp`，分组标题下 `4.dp → 8.dp`，连体行间 `2.dp → 3.dp`，行内垂直 padding `6.dp → 12.dp`；子页卡片间 `16.dp → 18.dp`、卡内 `12.dp → 14.dp`（`roomy` 为 `18.dp`）。
+   - **历史 / 编药 / 助手 / 弹窗**（`HistoryScreen.kt`、`MedEditScreen.kt`、`AssistantChrome.kt`、`MedboxSheetsAndDialogs.kt`）：历史页列表 `16.dp → 18.dp`、记录行横向间距 `8.dp → 12.dp`；编药页顶栏与表单步间距放宽至 `10.dp / 18.dp`；助手顶栏与输入条外边距适度留白；底部弹窗标题与内容间距 `12.dp → 16.dp`。
+4. **修复药品页「列表 → 双列」切换闪退**（`MedicationsScreen.kt`）：通过 R8 `retrace` 反混淆真机崩溃栈确认真实根因为 `MedboxApp.kt` 根部 `SharedTransitionLayout`（Lookahead Pass）下，同一个 `LazyVerticalGrid` 动态变更药品卡片 `GridItemSpan(maxLineSpan ↔ 1)` 触发 Compose Foundation 已知异常 `LazyGridMeasuredItem.place() → LookaheadPassDelegate.onNodePlaced: IllegalStateException: Place was called on a node which was placed already`（同时顺手移除了此前在卡片内嵌套的 `LookaheadScope`/`animateBounds`）；现改为按 `activeColumns` 以 `key(activeColumns)` 独立重建 `LazyVerticalGrid`（移除动态 `GridItemSpan` 切换），通过 `anchorIndex/anchorOffset` 保留滚动锚点并配轻量淡入动画。
+5. **验证**：`:app:assembleRelease` 构建成功并已通过 `adb install -r` 覆盖安装至真机 `NX888J (324660643796)`，旧崩溃日志已清空；待用户真机复核切换与间距观感，尚未提交/升版。
+
 ### 110. 全链路库存账本修复（原生+网页双端）、多日分药互通、白色与密集药片清点升级及 UI 文案精简（`workspace/claude`，随 v1.6.1 / 121 发布）
 
 1. **云端同步与局域网同步双开库存合并根治**（`src/db/schema.ts`、`src/security/validation.ts`、`src/cloud/syncMerge.ts`、`src/cloud/sync.ts`、`src/sync/lan/{store,extras,session}.ts`）：

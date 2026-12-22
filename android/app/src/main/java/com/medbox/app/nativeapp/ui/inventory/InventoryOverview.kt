@@ -52,15 +52,15 @@ internal fun InventoryOverview(state: InventoryUiState, open: () -> Unit) {
     Surface(onClick = open, shape = RoundedCornerShape(22.dp), color = colors.surface,
         shadowElevation = 2.dp, border = BorderStroke(.5.dp, colors.outlineVariant),
         modifier = Modifier.fillMaxWidth().testTag("inventory_overview_card")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Surface(shape = CircleShape, color = tone.bg, contentColor = tone.fg) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         if (risks.isEmpty()) Image(painterResource(R.drawable.inventory_health_shield), null, Modifier.size(34.dp))
                         else Icon(if (tone == extra.muted) Icons.Rounded.Inventory2 else Icons.Rounded.Warning, null)
                     }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (risks.isNotEmpty()) Text(risks.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)

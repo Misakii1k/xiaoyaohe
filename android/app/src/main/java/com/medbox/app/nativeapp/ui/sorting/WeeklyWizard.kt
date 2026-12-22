@@ -142,7 +142,7 @@ internal fun WeeklyWizard(
         action()
     }
 
-    Column(modifier.fillMaxSize().padding(horizontal = 14.dp).testTag("weekly_wizard")) {
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("weekly_wizard")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MedboxIconButton(Icons.Rounded.Close, "暂存并退出", onExit, enabled = !busy, modifier = Modifier.testTag("weekly_exit"))
             Text(
@@ -153,7 +153,7 @@ internal fun WeeklyWizard(
             if (card == null) Spacer(Modifier.width(MedboxThemeTokens.minTouchTarget))
             else MedboxIconButton(Icons.Rounded.Replay, "重听用量", { spoken = true; onSpeak() }, enabled = !busy)
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val steps = count.coerceIn(1, 32)
             val focus = (index.toLong() * steps / count.coerceAtLeast(1)).toInt()
             repeat(steps) { i ->
@@ -196,12 +196,12 @@ internal fun WeeklyWizard(
                 }
                 val scroll = Modifier.verticalScroll(key(card.id) { rememberScrollState() })
                 if (wide) {
-                    Row(scroll, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(scroll, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(Modifier.weight(.4f)) { hero() }
                         Column(Modifier.weight(.6f)) { board() }
                     }
                 } else {
-                    Column(scroll) {
+                    Column(scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         hero()
                         board()
                     }
@@ -217,8 +217,8 @@ internal fun WeeklyWizard(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             MedboxButton(
                 text = if (index > 0) "上一盒" else "暂存",

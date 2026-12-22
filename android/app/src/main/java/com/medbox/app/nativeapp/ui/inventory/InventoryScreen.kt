@@ -141,12 +141,12 @@ fun InventoryScreen(
     LazyColumn(
         state = list,
         contentPadding = PaddingValues(
-            start = MedboxSpacing.Space4,
-            end = MedboxSpacing.Space4,
-            top = MedboxSpacing.Space3,
-            bottom = 158.dp
+            start = MedboxSpacing.PageHorizontal,
+            end = MedboxSpacing.PageHorizontal,
+            top = MedboxSpacing.PageTop,
+            bottom = 168.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(11.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxSize()
             .then(motion.swipe)
@@ -195,7 +195,7 @@ fun InventoryScreen(
 
             // Search input
             item(key = "inv_search") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::updateSearch,
@@ -425,9 +425,9 @@ private fun InventoryMedCard(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.combinedClickable(onClick = onAdjust, onLongClick = onAdjust)
-                .testTag("inventory_adjust_btn_${card.medId}").padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("inventory_adjust_btn_${card.medId}").padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             androidx.compose.runtime.key(card.photoPath) {
                 val photo by produceState<ImageBitmap?>(null) {
@@ -451,7 +451,7 @@ private fun InventoryMedCard(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(card.medName, style = MaterialTheme.typography.titleSmall)
                 val spec = listOfNotNull(card.dosageText.takeIf { it.isNotBlank() },
                     card.packageQuantity?.takeIf { it > 0 }?.let {

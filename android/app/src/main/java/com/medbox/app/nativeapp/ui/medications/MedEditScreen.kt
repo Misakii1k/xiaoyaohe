@@ -189,7 +189,7 @@ fun MedEditScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space2),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = MedboxSpacing.Space3, vertical = MedboxSpacing.Space3)
@@ -237,12 +237,12 @@ fun MedEditScreen(
 
         // Scrollable form body
         Column(
-            verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(formScrollState)
-                .padding(MedboxSpacing.Space4)
+                .padding(horizontal = MedboxSpacing.PageHorizontal, vertical = MedboxSpacing.Space4)
         ) {
             if (state.errorMessage != null) {
                 MedboxErrorState(
@@ -267,7 +267,7 @@ fun MedEditScreen(
             ) { step ->
                 // Each step emits several section cards; without this column they all stack on top of each other.
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(MedboxSpacing.Space4),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     when (step) {
