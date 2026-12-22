@@ -14,7 +14,7 @@ import {
 } from './pillEngine';
 
 export const DEFAULT_PILL_IMAGE_MAX_DIM = 1024;
-export const DEFAULT_CLOUD_COUNT_TIMEOUT_MS = 15000;
+export const DEFAULT_CLOUD_COUNT_TIMEOUT_MS = 28000;
 const MAX_UPLOAD_DATA_URL_CHARS = 1_400_000;
 
 export interface PreparedPillImage {

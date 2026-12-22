@@ -3,6 +3,7 @@ package com.medbox.app.nativeapp.sync.cloud
 import com.medbox.app.nativeapp.data.entity.IntakeLogEntity
 import com.medbox.app.nativeapp.data.entity.InventoryOperationEntity
 import com.medbox.app.nativeapp.data.entity.MedicationEntity
+import com.medbox.app.nativeapp.data.entity.MedicationInventoryData
 import com.medbox.app.nativeapp.data.entity.ReminderRuleEntity
 import com.medbox.app.nativeapp.data.entity.ScheduleRevisionEntity
 import com.medbox.app.nativeapp.data.repository.IntakeAndInventoryRepository
@@ -234,16 +235,66 @@ object CloudThreeWayMerger {
         val rightInv = IntakeAndInventoryRepository.decodeInventory(remote.inventoryJson)
 
         val winnerBase = pickNewer(local, remote, lTime, rTime) { it.toString() }
-        var resolvedInvJson = winnerBase.inventoryJson
+        val mergedReminderAt = maxNullable(leftInv?.lastReminderAt, rightInv?.lastReminderAt)
+        val baseInvKey = inventoryMaterialKey(baseInv)
+        val leftInvKey = inventoryMaterialKey(leftInv)
+        val rightInvKey = inventoryMaterialKey(rightInv)
+
+        var resolvedInvJson: String? = when {
+            leftInvKey == rightInvKey -> {
+                if (leftInv != null && rightInv != null) {
+                    val maxInvUpdatedAt = max(leftInv.updatedAt, rightInv.updatedAt)
+                    if (local.inventoryJson == remote.inventoryJson) {
+                        local.inventoryJson
+                    } else {
+                        val chosen = if (winnerBase === local) leftInv else rightInv
+                        MedboxJson.encodeToString(
+                            chosen.copy(
+                                lastReminderAt = mergedReminderAt,
+                                updatedAt = maxInvUpdatedAt
+                            )
+                        )
+                    }
+                } else {
+                    winnerBase.inventoryJson
+                }
+            }
+            base != null && leftInvKey != baseInvKey && rightInvKey == baseInvKey ->
+                withMergedReminderAt(local.inventoryJson, leftInv, mergedReminderAt)
+            base != null && leftInvKey == baseInvKey && rightInvKey != baseInvKey ->
+                withMergedReminderAt(remote.inventoryJson, rightInv, mergedReminderAt)
+            leftInv != null && rightInv != null -> {
+                val leftInvTime = leftInv.updatedAt.takeIf { it > 0L } ?: lTime
+                val rightInvTime = rightInv.updatedAt.takeIf { it > 0L } ?: rTime
+                val chosen = pickNewer(leftInv, rightInv, leftInvTime, rightInvTime) { MedboxJson.encodeToString(it) }
+                val chosenJson = if (chosen === leftInv) local.inventoryJson else remote.inventoryJson
+                withMergedReminderAt(chosenJson, chosen, mergedReminderAt)
+            }
+            else -> {
+                val leftInvTime = leftInv?.updatedAt?.takeIf { it > 0L } ?: lTime
+                val rightInvTime = rightInv?.updatedAt?.takeIf { it > 0L } ?: rTime
+                if (leftInvTime != rightInvTime) {
+                    if (leftInvTime > rightInvTime) local.inventoryJson else remote.inventoryJson
+                } else {
+                    winnerBase.inventoryJson
+                }
+            }
+        }
 
         if (baseInv != null && leftInv != null && rightInv != null && localOps.isNotEmpty() && remoteOps.isNotEmpty()) {
             fun validCommutative(ops: List<InventoryOperationEntity>, targetRem: Double): Boolean {
-                val allCompatible = ops.all { it.unit == baseInv.unit && (it.action == "add" || it.source == "intake") }
+                val allCompatible = ops.all {
+                    InventoryUnitRules.areDoseUnitsCompatible(it.unit, baseInv.unit) &&
+                        (it.action == "add" || it.source in COMMUTATIVE_INVENTORY_SOURCES)
+                }
                 if (!allCompatible) return false
-                val replayed = ops.fold(baseInv.remaining) { acc, op -> InventoryUnitRules.roundStock(acc + op.delta) }
+                val replayed = ops
+                    .sortedWith(compareBy<InventoryOperationEntity> { it.timestamp }.thenBy { it.id })
+                    .fold(baseInv.remaining) { acc, op -> max(0.0, InventoryUnitRules.roundStock(acc + op.delta)) }
                 return abs(replayed - targetRem) < 1e-6
             }
-            if (leftInv.unit == baseInv.unit && rightInv.unit == baseInv.unit &&
+            if (InventoryUnitRules.areDoseUnitsCompatible(leftInv.unit, baseInv.unit) &&
+                InventoryUnitRules.areDoseUnitsCompatible(rightInv.unit, baseInv.unit) &&
                 validCommutative(localOps, leftInv.remaining) && validCommutative(remoteOps, rightInv.remaining)
             ) {
                 var rem = baseInv.remaining
@@ -256,19 +307,64 @@ object CloudThreeWayMerger {
                         allOpsOut[idx] = op.copy(previousRemaining = prev, newRemaining = rem)
                     }
                 }
-                val mergedInv = (if (lTime >= rTime) leftInv else rightInv).copy(
+                val leftMetaTime = leftInv.updatedAt.takeIf { it > 0L } ?: lTime
+                val rightMetaTime = rightInv.updatedAt.takeIf { it > 0L } ?: rTime
+                val metaWinner = pickNewer(leftInv, rightInv, leftMetaTime, rightMetaTime) { MedboxJson.encodeToString(it) }
+                val mergedInv = metaWinner.copy(
                     remaining = rem,
+                    lastReminderAt = mergedReminderAt,
                     updatedAt = max(leftInv.updatedAt, rightInv.updatedAt)
                 )
                 resolvedInvJson = MedboxJson.encodeToString(mergedInv)
             }
         }
 
+        val localPreTime = local.lastPreDeductedAt
+            ?: if (local.preDeductionJson != null) (leftInv?.updatedAt?.takeIf { it > 0L } ?: lTime) else 0L
+        val remotePreTime = remote.lastPreDeductedAt
+            ?: if (remote.preDeductionJson != null) (rightInv?.updatedAt?.takeIf { it > 0L } ?: rTime) else 0L
+        val resolvedPreDeductionJson = choose(
+            base?.preDeductionJson,
+            local.preDeductionJson,
+            remote.preDeductionJson,
+            localPreTime,
+            remotePreTime
+        ) { it ?: "" }
+        val resolvedLastPreDeductedAt = if (resolvedPreDeductionJson != null) {
+            maxNullable(local.lastPreDeductedAt, remote.lastPreDeductedAt)
+        } else {
+            null
+        }
+
         return winnerBase.copy(
             inventoryJson = resolvedInvJson,
+            preDeductionJson = resolvedPreDeductionJson,
+            lastPreDeductedAt = resolvedLastPreDeductedAt,
             deleted = local.deleted && remote.deleted,
             updatedAt = max(lTime, rTime)
         )
+    }
+
+    private val COMMUTATIVE_INVENTORY_SOURCES = setOf("intake", "wizard", "batch_deduct", "undo")
+
+    private fun inventoryMaterialKey(inv: MedicationInventoryData?): String {
+        if (inv == null) return "null"
+        return MedboxJson.encodeToString(inv.copy(lastReminderAt = null, updatedAt = 0L))
+    }
+
+    private fun maxNullable(a: Long?, b: Long?): Long? = when {
+        a == null -> b
+        b == null -> a
+        else -> max(a, b)
+    }
+
+    private fun withMergedReminderAt(
+        rawJson: String?,
+        inv: MedicationInventoryData?,
+        mergedReminderAt: Long?
+    ): String? {
+        if (inv == null || mergedReminderAt == null || inv.lastReminderAt == mergedReminderAt) return rawJson
+        return MedboxJson.encodeToString(inv.copy(lastReminderAt = mergedReminderAt))
     }
 
     private fun <T> mergeById(

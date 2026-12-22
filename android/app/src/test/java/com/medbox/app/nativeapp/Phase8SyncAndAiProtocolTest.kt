@@ -303,6 +303,147 @@ class Phase8SyncAndAiProtocolTest {
     }
 
     @Test
+    fun cloudThreeWayMergerReplaysWizardDeductionAndProtectsStockFromMetadataEdits() {
+        val baseInvJson = MedboxJson.encodeToString(MedicationInventoryData(remaining = 30.0, unit = "片", updatedAt = 1_000L))
+        val baseMed = MedicationEntity(
+            id = "med-w1",
+            name = "降压药",
+            inventoryJson = baseInvJson,
+            createdAt = 1_000L,
+            updatedAt = 1_000L
+        )
+        val baseBundle = CloudMedicineBundle(listOf(baseMed), emptyList(), emptyList(), emptyList(), emptyList())
+
+        // Case 1: Device A sorts 7 days (-7 via wizard) while Device B restocks (+10 via add) -> 30 - 7 + 10 = 33
+        val preJson = """{"date":"2026-12-23","localDate":"2026-12-23","occurrenceIds":["occ:1"],"dosesByOccurrenceId":{"occ:1":7.0},"totalDose":7.0,"deductedAt":2000,"updatedAt":2000,"doseUnit":"片"}"""
+        val opWizard = InventoryOperationEntity(
+            id = "op-a-wizard",
+            medId = "med-w1",
+            action = "deduct",
+            previousRemaining = 30.0,
+            newRemaining = 23.0,
+            delta = -7.0,
+            unit = "片",
+            source = "wizard",
+            canUndo = false,
+            timestamp = 2_000L
+        )
+        val opRestock = InventoryOperationEntity(
+            id = "op-b-restock",
+            medId = "med-w1",
+            action = "add",
+            previousRemaining = 30.0,
+            newRemaining = 40.0,
+            delta = 10.0,
+            unit = "片",
+            source = "manual",
+            canUndo = true,
+            timestamp = 2_500L
+        )
+        val localSorted = CloudMedicineBundle(
+            meds = listOf(
+                baseMed.copy(
+                    inventoryJson = MedboxJson.encodeToString(MedicationInventoryData(remaining = 23.0, unit = "片", updatedAt = 2_000L)),
+                    preDeductionJson = preJson,
+                    lastPreDeductedAt = 2_000L,
+                    updatedAt = 2_000L
+                )
+            ),
+            rules = emptyList(),
+            logs = emptyList(),
+            inventoryLogs = listOf(opWizard),
+            scheduleRevisions = emptyList()
+        )
+        val remoteRestocked = CloudMedicineBundle(
+            meds = listOf(
+                baseMed.copy(
+                    inventoryJson = MedboxJson.encodeToString(MedicationInventoryData(remaining = 40.0, unit = "片", updatedAt = 2_500L)),
+                    updatedAt = 2_500L
+                )
+            ),
+            rules = emptyList(),
+            logs = emptyList(),
+            inventoryLogs = listOf(opRestock),
+            scheduleRevisions = emptyList()
+        )
+        val lr = CloudThreeWayMerger.mergeBundle(baseBundle, localSorted, remoteRestocked)
+        val rl = CloudThreeWayMerger.mergeBundle(baseBundle, remoteRestocked, localSorted)
+        assertEquals(33.0, IntakeAndInventoryRepository.decodeInventory(lr.meds.single().inventoryJson)!!.remaining, 1e-6)
+        assertEquals(33.0, IntakeAndInventoryRepository.decodeInventory(rl.meds.single().inventoryJson)!!.remaining, 1e-6)
+        assertEquals(preJson, lr.meds.single().preDeductionJson)
+        assertEquals(preJson, rl.meds.single().preDeductionJson)
+
+        // Case 2: Device B only edits notes & low-stock lastReminderAt AFTER Device A sorted -> must NOT roll back stock or preDeduction!
+        val remoteNotesOnly = CloudMedicineBundle(
+            meds = listOf(
+                baseMed.copy(
+                    notes = "饭后温水服用",
+                    inventoryJson = MedboxJson.encodeToString(
+                        MedicationInventoryData(remaining = 30.0, unit = "片", lastReminderAt = 2_900L, updatedAt = 1_000L)
+                    ),
+                    updatedAt = 3_000L
+                )
+            ),
+            rules = emptyList(),
+            logs = emptyList(),
+            inventoryLogs = emptyList(),
+            scheduleRevisions = emptyList()
+        )
+        val mergedWithBase = CloudThreeWayMerger.mergeBundle(baseBundle, localSorted, remoteNotesOnly)
+        val mergedNoBase = CloudThreeWayMerger.mergeBundle(null, localSorted, remoteNotesOnly)
+        assertEquals("饭后温水服用", mergedWithBase.meds.single().notes)
+        assertEquals(23.0, IntakeAndInventoryRepository.decodeInventory(mergedWithBase.meds.single().inventoryJson)!!.remaining, 1e-6)
+        assertEquals(2_900L, IntakeAndInventoryRepository.decodeInventory(mergedWithBase.meds.single().inventoryJson)!!.lastReminderAt)
+        assertEquals(preJson, mergedWithBase.meds.single().preDeductionJson)
+        assertEquals(23.0, IntakeAndInventoryRepository.decodeInventory(mergedNoBase.meds.single().inventoryJson)!!.remaining, 1e-6)
+        assertEquals(preJson, mergedNoBase.meds.single().preDeductionJson)
+    }
+
+    @Test
+    fun cloudSyncCoordinatorDecodesWebMultiDayPreDeductionsIntoNativeLedger() {
+        val webPayload = JSONObject("""
+            {
+              "meds": [{
+                "id": "med-multi",
+                "name": "二甲双胍",
+                "preDeduction": {
+                  "localDate": "2026-12-24",
+                  "occurrenceIds": ["occurrence:r1:2026-12-24"],
+                  "dosesByOccurrenceId": {"occurrence:r1:2026-12-24": 1.0},
+                  "totalDose": 1.0,
+                  "updatedAt": 5000,
+                  "doseUnit": "片"
+                },
+                "preDeductionsByDate": {
+                  "2026-12-23": {
+                    "localDate": "2026-12-23",
+                    "occurrenceIds": ["occurrence:r1:2026-12-23"],
+                    "dosesByOccurrenceId": {"occurrence:r1:2026-12-23": 1.0},
+                    "totalDose": 1.0,
+                    "updatedAt": 5000,
+                    "doseUnit": "片"
+                  },
+                  "2026-12-24": {
+                    "localDate": "2026-12-24",
+                    "occurrenceIds": ["occurrence:r1:2026-12-24"],
+                    "dosesByOccurrenceId": {"occurrence:r1:2026-12-24": 1.0},
+                    "totalDose": 1.0,
+                    "updatedAt": 5000,
+                    "doseUnit": "片"
+                  }
+                },
+                "createdAt": 1000,
+                "updatedAt": 5000
+              }]
+            }
+        """)
+        val med = CloudSyncCoordinator.decodeWebMedicineBundle(webPayload).meds.single()
+        assertTrue(IntakeAndInventoryRepository.isOccurrencePreDeducted(med, "occurrence:r1:2026-12-23", "2026-12-23"))
+        assertTrue(IntakeAndInventoryRepository.isOccurrencePreDeducted(med, "occurrence:r1:2026-12-24", "2026-12-24"))
+        assertFalse(IntakeAndInventoryRepository.isOccurrencePreDeducted(med, "occurrence:r1:2026-12-25", "2026-12-25"))
+    }
+
+    @Test
     fun lanSyncCryptoEnvelopeAndPrivateIpv4Guard() {
         val secret = ByteArray(32) { (it + 1).toByte() }
         val sessionId = LanSyncCrypto.createSessionId()

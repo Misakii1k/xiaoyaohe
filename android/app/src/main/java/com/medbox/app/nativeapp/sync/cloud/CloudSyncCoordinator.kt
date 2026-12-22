@@ -750,8 +750,7 @@ class CloudSyncCoordinator(
             val daysJson = o.optJSONArray("daysOfWeek")?.toString() ?: o.optString("daysOfWeekJson", "[]")
             val identityJson = o.optJSONObject("identity")?.toString()
                 ?: o.optString("identityJson").takeIf { it.isNotBlank() }
-            val preDeductionJson = o.optJSONObject("preDeduction")?.toString()
-                ?: o.optString("preDeductionJson").takeIf { it.isNotBlank() }
+            val preDeductionJson = decodeWebPreDeductionJson(o)
             val updatedAt = o.optLong("updatedAt", o.optLong("createdAt", 0L))
             val createdAt = o.optLong("createdAt", updatedAt)
             return MedicationEntity(
@@ -782,6 +781,66 @@ class CloudSyncCoordinator(
                 createdAt = createdAt,
                 updatedAt = updatedAt
             )
+        }
+
+        private fun decodeWebPreDeductionJson(o: JSONObject): String? {
+            val preObj = o.optJSONObject("preDeduction")
+            val byDate = o.optJSONObject("preDeductionsByDate")
+            if (byDate == null || byDate.length() == 0) {
+                return preObj?.toString() ?: o.optString("preDeductionJson").takeIf { it.isNotBlank() }
+            }
+            fun normalizeDay(raw: JSONObject, fallbackDate: String): JSONObject? {
+                val date = raw.field("date").ifBlank { raw.field("localDate") }.ifBlank { fallbackDate }
+                if (date.length != 10) return null
+                val out = JSONObject(raw.toString())
+                out.put("date", date)
+                out.put("localDate", date)
+                val ts = raw.optLong("deductedAt", raw.optLong("updatedAt", 0L))
+                out.put("deductedAt", ts)
+                out.put("updatedAt", ts)
+                out.remove("otherDays")
+                return out
+            }
+            val mergedDays = linkedMapOf<String, JSONObject>()
+            if (preObj != null) {
+                preObj.optJSONObject("otherDays")?.let { existingOther ->
+                    val keys = existingOther.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        existingOther.optJSONObject(k)?.let { normalizeDay(it, k) }
+                            ?.let { mergedDays[it.getString("date")] = it }
+                    }
+                }
+                normalizeDay(preObj, "")?.let { mergedDays[it.getString("date")] = it }
+            }
+            val keys = byDate.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val raw = byDate.optJSONObject(k) ?: continue
+                val day = normalizeDay(raw, k) ?: continue
+                val d = day.getString("date")
+                val existing = mergedDays[d]
+                if (existing == null || day.optLong("deductedAt", 0L) >= existing.optLong("deductedAt", 0L)) {
+                    mergedDays[d] = day
+                }
+            }
+            if (mergedDays.isEmpty()) {
+                return preObj?.toString() ?: o.optString("preDeductionJson").takeIf { it.isNotBlank() }
+            }
+            val sortedDates = mergedDays.keys.sorted()
+            val primaryDate = preObj?.let { it.field("date").ifBlank { it.field("localDate") } }
+                ?.takeIf { it in mergedDays }
+                ?: sortedDates.first()
+            val root = JSONObject(mergedDays.getValue(primaryDate).toString())
+            val otherDaysObj = JSONObject()
+            for (d in sortedDates) {
+                if (d == primaryDate) continue
+                otherDaysObj.put(d, mergedDays.getValue(d))
+            }
+            if (otherDaysObj.length() > 0) {
+                root.put("otherDays", otherDaysObj)
+            }
+            return root.toString()
         }
 
         private fun encodeWebRule(r: ReminderRuleEntity): JSONObject = JSONObject().apply {

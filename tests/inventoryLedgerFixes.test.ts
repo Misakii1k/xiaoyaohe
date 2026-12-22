@@ -36,6 +36,7 @@ import { updateMedication } from '../src/ai/tools/medicationTools';
 import { markMedication } from '../src/ai/tools/scheduleTools';
 import { clearAssistantUndoHistory, executeAssistantUndo } from '../src/ai/assistantUndo';
 import { normalizePillPoints } from '../src/features/pillEngine';
+import { getPreDeductionForDate } from '../src/db/repositories/logsRepo';
 
 vi.mock('../src/features/reminderScheduler', () => ({
   rescheduleMedicationReminders: vi.fn(async () => undefined),
@@ -562,5 +563,30 @@ describe('P0/P1 库存账本、云端与局域网合并、一周分药与撤销�
     }
     const normalized = normalizePillPoints(rawPts, 1000, 1000);
     expect(normalized).toHaveLength(60);
+
+    // 4. 网页端可无缝识别原生 Android v1.6.x 的 preDeduction.otherDays 多日预扣账本
+    const nativeMed = makeMed('m-native-interop', {
+      preDeduction: {
+        date: '2026-12-23',
+        localDate: '2026-12-23',
+        occurrenceIds: ['occurrence:r1:2026-12-23'],
+        dosesByOccurrenceId: { 'occurrence:r1:2026-12-23': 1 },
+        totalDose: 1,
+        deductedAt: 5000,
+        updatedAt: 5000,
+        otherDays: {
+          '2026-12-24': {
+            date: '2026-12-24',
+            occurrenceIds: ['occurrence:r1:2026-12-24'],
+            dosesByOccurrenceId: { 'occurrence:r1:2026-12-24': 2 },
+            totalDose: 2,
+            deductedAt: 5000,
+          },
+        },
+      } as unknown as Medication['preDeduction'],
+    });
+    expect(getPreDeductionForDate(nativeMed, '2026-12-23')?.occurrenceIds).toEqual(['occurrence:r1:2026-12-23']);
+    expect(getPreDeductionForDate(nativeMed, '2026-12-24')?.dosesByOccurrenceId?.['occurrence:r1:2026-12-24']).toBe(2);
+    expect(getPreDeductionForDate(nativeMed, '2026-12-25')).toBeUndefined();
   });
 });

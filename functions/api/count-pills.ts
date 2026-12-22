@@ -12,8 +12,8 @@ const MAX_MOONDREAM_OBJECTS = 250;
 const MAX_IMAGE_DATA_URL_CHARS = 1_500_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
-/** 边缘函数总推理预算（低于客户端 15s 超时，确保及时返回而非整条链挂死） */
-const TOTAL_INFERENCE_BUDGET_MS = 12_500;
+/** 边缘函数总推理预算（低于客户端 28~30s 超时，确保白片与密集片 VLM 兜底有充足推理时间） */
+const TOTAL_INFERENCE_BUDGET_MS = 22_000;
 const STAGE_MIN_BUDGET_MS = 1_200;
 
 async function withStageTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T> {

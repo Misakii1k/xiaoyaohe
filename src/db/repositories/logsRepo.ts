@@ -472,14 +472,96 @@ async function applyOccurrenceAction(
 
 const PRE_DEDUCTION_RETENTION_PAST_DAYS = 14;
 
-/** 获取药品在指定日期的预扣账本（优先多日表，向下兼容单日 preDeduction）。 */
+function normalizePreDeductionEntry(
+  raw: unknown,
+  fallbackDate?: LocalDate,
+): MedicationPreDeductionEntry | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const localDate = (typeof obj.localDate === 'string' && obj.localDate
+    ? obj.localDate
+    : typeof obj.date === 'string' && obj.date
+      ? obj.date
+      : fallbackDate) as LocalDate | undefined;
+  if (!localDate) return undefined;
+  const rawIds = Array.isArray(obj.occurrenceIds) ? obj.occurrenceIds.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
+  const rawDoses = obj.dosesByOccurrenceId && typeof obj.dosesByOccurrenceId === 'object'
+    ? (obj.dosesByOccurrenceId as Record<string, unknown>)
+    : undefined;
+  const dosesByOccurrenceId: Record<string, number> = {};
+  if (rawDoses) {
+    for (const [k, v] of Object.entries(rawDoses)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) dosesByOccurrenceId[k] = roundStock(v);
+    }
+  }
+  const occurrenceIds = [...new Set([...rawIds, ...Object.keys(dosesByOccurrenceId)])];
+  const totalDose = typeof obj.totalDose === 'number' && Number.isFinite(obj.totalDose)
+    ? roundStock(obj.totalDose)
+    : roundStock(Object.values(dosesByOccurrenceId).reduce((sum, v) => sum + v, 0));
+  const updatedAt = typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+    ? obj.updatedAt
+    : typeof obj.deductedAt === 'number' && Number.isFinite(obj.deductedAt)
+      ? obj.deductedAt
+      : 0;
+  const entry: MedicationPreDeductionEntry = {
+    localDate,
+    occurrenceIds,
+    totalDose,
+    doseUnit: typeof obj.doseUnit === 'string' ? obj.doseUnit.trim() : '',
+    updatedAt,
+  };
+  if (Object.keys(dosesByOccurrenceId).length > 0) {
+    entry.dosesByOccurrenceId = dosesByOccurrenceId;
+  }
+  return entry;
+}
+
+function collectPreDeductionMap(med: Medication): Record<string, MedicationPreDeductionEntry> {
+  const map: Record<string, MedicationPreDeductionEntry> = {};
+  const add = (entry: MedicationPreDeductionEntry | undefined) => {
+    if (!entry || entry.occurrenceIds.length === 0) return;
+    const prev = map[entry.localDate];
+    if (!prev || entry.updatedAt >= prev.updatedAt) {
+      map[entry.localDate] = structuredClone(entry);
+    }
+  };
+  if (med.preDeduction) {
+    const rawPre = med.preDeduction as unknown as Record<string, unknown>;
+    const otherDays = rawPre.otherDays;
+    if (otherDays && typeof otherDays === 'object') {
+      for (const [d, item] of Object.entries(otherDays as Record<string, unknown>)) {
+        add(normalizePreDeductionEntry(item, d as LocalDate));
+      }
+    }
+    add(normalizePreDeductionEntry(med.preDeduction));
+  }
+  if (med.preDeductionsByDate) {
+    for (const [d, entry] of Object.entries(med.preDeductionsByDate)) {
+      add(normalizePreDeductionEntry(entry, d as LocalDate));
+    }
+  }
+  return map;
+}
+
+/** 获取药品在指定日期的预扣账本（兼容多日表 preDeductionsByDate、原生 otherDays 及单日 preDeduction）。 */
 export function getPreDeductionForDate(
   med: Medication,
   localDate: LocalDate,
 ): MedicationPreDeductionEntry | undefined {
   const fromMap = med.preDeductionsByDate?.[localDate];
-  if (fromMap && fromMap.localDate === localDate) return fromMap;
-  if (med.preDeduction?.localDate === localDate) return med.preDeduction;
+  if (fromMap) {
+    const normalized = normalizePreDeductionEntry(fromMap, localDate);
+    if (normalized?.localDate === localDate) return normalized;
+  }
+  if (med.preDeduction) {
+    const root = normalizePreDeductionEntry(med.preDeduction);
+    if (root?.localDate === localDate) return root;
+    const otherDays = (med.preDeduction as unknown as { otherDays?: Record<string, unknown> }).otherDays;
+    if (otherDays && otherDays[localDate]) {
+      const fromOther = normalizePreDeductionEntry(otherDays[localDate], localDate);
+      if (fromOther?.localDate === localDate) return fromOther;
+    }
+  }
   return undefined;
 }
 
@@ -489,17 +571,7 @@ export function upsertPreDeductionEntries(
   updates: readonly MedicationPreDeductionEntry[],
   referenceDate: LocalDate,
 ): void {
-  const map: Record<string, MedicationPreDeductionEntry> = {};
-  if (med.preDeductionsByDate) {
-    for (const [d, entry] of Object.entries(med.preDeductionsByDate)) {
-      if (entry && entry.localDate && entry.occurrenceIds.length > 0) {
-        map[d] = structuredClone(entry);
-      }
-    }
-  }
-  if (med.preDeduction?.localDate && med.preDeduction.occurrenceIds.length > 0 && !map[med.preDeduction.localDate]) {
-    map[med.preDeduction.localDate] = structuredClone(med.preDeduction);
-  }
+  const map = collectPreDeductionMap(med);
   for (const entry of updates) {
     if (entry.occurrenceIds.length > 0) {
       map[entry.localDate] = structuredClone(entry);
@@ -538,15 +610,7 @@ export function prunePreDeductionOccurrenceIds(
 ): boolean {
   if (occurrenceIdsToRemove.length === 0) return false;
   const removeSet = new Set(occurrenceIdsToRemove);
-  const map: Record<string, MedicationPreDeductionEntry> = {};
-  if (med.preDeductionsByDate) {
-    for (const [d, entry] of Object.entries(med.preDeductionsByDate)) {
-      if (entry?.localDate) map[d] = structuredClone(entry);
-    }
-  }
-  if (med.preDeduction?.localDate && !map[med.preDeduction.localDate]) {
-    map[med.preDeduction.localDate] = structuredClone(med.preDeduction);
-  }
+  const map = collectPreDeductionMap(med);
   let changed = false;
   for (const [date, entry] of Object.entries(map)) {
     const filteredIds = entry.occurrenceIds.filter((id) => !removeSet.has(id));
