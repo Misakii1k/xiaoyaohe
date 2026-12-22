@@ -90,6 +90,20 @@ async function openPeriodSettingsPanel(page: import('@playwright/test').Page): P
 }
 
 test.describe('period-level reminder settings', () => {
+  test('custom period delete action keeps a 48px target', async ({ page }) => {
+    await clearMedboxData(page);
+    await openPeriodSettingsPanel(page);
+
+    await page.getByRole('button', { name: '添加提醒时段' }).click();
+    await page.getByPlaceholder('例如：下午、夜间、加餐').fill('下午');
+    await page.getByRole('button', { name: '确认添加' }).click();
+    const deleteButton = page.getByRole('button', { name: '删除下午时段' });
+    await expect(deleteButton).toBeVisible();
+    const bounds = await deleteButton.boundingBox();
+    expect(bounds?.width).toBeGreaterThanOrEqual(47.5);
+    expect(bounds?.height).toBeGreaterThanOrEqual(47.5);
+  });
+
   test('renders four slot rows with time and mode summary', async ({ page }) => {
     await clearMedboxData(page);
     await seedMorningMedication(page, 'e2e-med', '测试药', 'strong');

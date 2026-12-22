@@ -256,7 +256,13 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
     : { tone: 'ok', label: '库存充足' };
   const overviewCard = el('div', { class: 'inventory-overview-card', 'data-health': health.tone });
 
-  const header = el('div', { class: 'inventory-overview-header' });
+  const header = createButton({
+    label: '',
+    ariaLabel: '打开库存操作',
+    variant: 'text',
+    onClick: openOperationsSheet,
+  });
+  header.classList.add('inventory-overview-header');
   const shieldWrap = el('div', { class: 'inventory-shield-badge', 'aria-hidden': 'true' });
   shieldWrap.append(health.tone === 'ok'
     ? el('img', { class: 'inventory-shield-img', src: inventoryHealthShieldImg, alt: '' })
@@ -278,9 +284,7 @@ export async function renderMedInventoryPage(root: HTMLElement, signal?: AbortSi
   const chevronWrap = el('div', { class: 'inventory-overview-chevron' });
   chevronWrap.append(icon('chevron-right'));
 
-  header.style.cursor = 'pointer';
-  header.onclick = openOperationsSheet;
-  header.append(shieldWrap, headerText, chevronWrap);
+  header.replaceChildren(shieldWrap, headerText, chevronWrap);
   overviewCard.append(header);
 
   // 「日常服用」只数真的排了时段的药；以前没有排程时会回退成全部药品，数字对不上。

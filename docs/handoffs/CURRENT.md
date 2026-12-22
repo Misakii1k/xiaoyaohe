@@ -1,23 +1,33 @@
 # Current Integration State
 
-Updated: 2026-12-22
-Integration branch: main (同步自 workspace/claude)
-Product version: 1.5.2 (versionCode 114)
-Latest integration tag: v1.5.2
+Updated: 2026-12-21
+Integration branch: main / workspace/gpt
+Product version: 1.6.0 (versionCode 120)
+Latest integration tag: v1.6.0
 
-## Release v1.5.2 (versionCode 114, workspace/claude)
+## Release v1.6.0 (versionCode 120, workspace/gpt)
 
-- **全链路库存账本与双同步合并修复**：`MedicationInventory` 新增独立 `updatedAt` 解耦低库存提醒与档案编辑；修复云端同步与局域网同步双开时旧高库存反杀回推、离线同日重复预扣、调小再调回剂量重扣以及分药向导到达汇总页直接关闭导致漏扣的问题；补齐批扣按真实排程投影、离线闹钟队列异常隔离及 AI 助手改库存流水与安全撤销；云端被动切回前台同步增加 30 秒节流冷却。
-- **提前分明天/一周药盒与白色/密集药片清点升级**：「开始分药」新增自绘分药范围抽屉，支持一键选择「未来 7 天（明起一周）」「明天」「今天」或自定义 1~14 天并写入多日预扣账本；升级云端边缘函数 `functions/api/count-pills.ts`（`max_objects` 提至 250、密集去重半径与小框放宽、`tablet` 白片目标与截断 JSON 抢救）及本地视觉引擎 `pillDetection.ts`（外圈台面先验、紧凑白片豁免与白片专检）；按 `oil-tone` 精简应用内 UI 文案。
-- **验证**：`npm run typecheck` 0 错误；Vitest **124 文件 / 877 项** 100% 通过；Playwright 四视口回归（244 项含新增分药范围抽屉适配）全部通过；两遍签名 APK 构建与 138 个内嵌资源校验通过；`tests/versionManifest.test.ts` 通过。
-- **发布说明**：`docs/releases/1.5.2.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
-- **产物**：APK `21,149,203` 字节（较 v1.5.1 的 `21,140,427` +8,776），SHA-256 `44b0ac95351eee6057ff1091ade77c30c375ad6436c90a8b52977c28d7f38c6f`；Web Bundle `8,501,413` 字节（较 v1.5.1 的 `8,492,583` +8,830），SHA-256 `b8398f98eb6310db2ac536653f69c1a05a2d7e198678c0c05742620bc1fe8443`；`updateScope=web`，`minNativeVersionCode=111`。
+- 原生 Android 完整包升级，合入七日分药、购药单、助手模型管理与按需查询、局域网及云端同步修复。网页包单独构建，旧版需升级原生底座。
+- 版本说明见 docs/releases/1.6.0.md。正式签名 APK 9,234,526 字节，1.5.7 为 22,629,162 字节。移除机内识别引擎并启用代码和资源裁剪。
 
-## Release v1.5.1 (versionCode 113, workspace/claude)
+## Release v1.5.7 (versionCode 119, workspace/gpt)
 
-- **稳定完整版回退发布**：原 `feature/android-native-m3e` 分支的 `v1.5.0`（`versionCode 112`）为纯原生重构早期骨架版，误发为正式 Release 导致全网推送。已将 `v1.5.0` 标记为 Pre-release，并基于稳定完整版 `v1.4.3`（`24bde3b`）在 `workspace/claude` 升版发布 `v1.5.1`（`versionCode 113`），确保已安装 `v1.5.0` 的设备可通过应用内更新直接覆盖安装恢复完整功能与既有数据，同时 `v1.4.3` 用户保持平滑兼容（`updateScope=web`，`minNativeVersionCode=111`）。
-- **发布说明**：`docs/releases/1.5.1.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
-- **产物**：APK `21,140,427` 字节（较 v1.4.3 的 `21,140,651` -224），SHA-256 `55303bea1668a3c15ca19f8515a08138f72d4623260d96f02b102b8731c88eea`；Web Bundle `8,492,583` 字节（较 v1.4.3 的 `8,492,835` -252），SHA-256 `11849fb75ad7cfffe0fbb3aa140b313d1928402ff822fa2a04a93388ea4e5ea5`；`updateScope=web`，`minNativeVersionCode=111`。
+- **药品照片云同步与今日页缩略图**：`CloudSyncCoordinator` 补齐 `photos` 双向同步（自动从头回填历史云端药盒照片、支持上传本地照片），`TodayViewModel`/`TodayScreen` 待服药品行直接展示药盒缩略图。
+- **修复首页百分比波浪圆环与波浪进度条**：`MedboxWavyCircularProgress`/`MedboxWavyLinearProgress` 改为 M3 Expressive 分段底轨与端点波幅平滑收口，消除波浪下方底轨重影，并移除 `TodayProgressCard` 双重弹簧动画。
+- **AI 助手 Markdown 与多类型 Intelligent UI 卡片**：新增原生 `AssistantMarkdownContent`（标题、加粗/斜体/行内代码/删除线/链接、无序/有序列表、引用、代码块、表格与分隔线），并为用药安排、服药统计、库存状态、参考来源、提示与导航等多种智能卡片升级顶部渐变色带、图标徽章与连体圆角行。
+- **发布说明**：`docs/releases/1.5.7.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+
+## Release v1.5.6 (versionCode 118, workspace/gpt)
+
+- **修复旧版 v1.5.0 遗留本地数据库覆盖安装闪退**：`MedboxDatabase.MIGRATION_1_2` 检测 `medications` 是否缺少 `dose_migration_suggestion_json`（早期预发布 `v1.5.0` 骨架残留不兼容 v1 表结构），自动重建 13 张正式 v2 表与索引；`MainActivity` 在本地空库且无正式迁移完成记录时自动触发旧版 IndexedDB 安全导入，避免覆盖升级后闪退。
+- **发布说明**：`docs/releases/1.5.6.md`，2 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
+
+## Release v1.5.5 (versionCode 117, workspace/gpt)
+
+- **纯原生 Android 正式版与 Material 3 Expressive 全站重塑**：取消底部贴底导航与右下角独立 AI 快捷钮，启用纯净 5 项悬浮大胶囊导航（今日/药品/分药/库存/我的）；全站去除 1px 硬灰描边，升级连体圆角色阶卡片、波浪线性/环形进度条、三段弹性形变筛选控件、无硬框填充输入框与有 Z 轴纵深的页面/AI 助手弹出动效，并修复预测式返回叠加与 AI 对话页输入法双倍顶起问题。
+- **提醒、扫码与全站拍照**：闹钟铃声全面切换为 Android 系统原声并接入系统铃声选择器；扫码关闭闹钟支持扫描生活中任意现成二维码/条形码绑定；拍照数药片、AI 助手、添加/编辑药品与个人头像均支持直接拍照。
+- **云端 E2EE 双向同步与 AI 协议闭环**：补齐与网页版 100% 互通的云端 E2EE 双向同步编排器、Responses API 多图与工具协议、以及对话数药片闭环；全量原生单测与发布包校验通过。
+- **发布说明**：`docs/releases/1.5.5.md`，3 条大白话，经 `tone_lint.py` 与 `tests/releaseNotesJargon.test.ts` 校验。
 
 ## Release v1.4.3 (versionCode 111, workspace/claude)
 

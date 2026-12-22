@@ -122,15 +122,15 @@ describe('today page compact fullscreen contracts', () => {
     expect(components).toContain("wrap.dataset.percent = String(percent)");
     expect(components).toContain("ring-num ring-value' + (isFull ? ' is-full' : '')");
 
-    // 样式防御契约：声明 100% 紧凑字号 19px 与 10.5px，防止三位数溢出 78px 环内圈
+    // 样式防御契约：紧凑数值并沿用可读标签字号，防止三位数溢出圆环
     expect(legacyStyles).toContain('.progress-ring.is-full .ring-num');
     expect(legacyStyles).toContain('.progress-ring.is-done .ring-num');
     expect(legacyStyles).toContain('font-size: 19px');
-    expect(legacyStyles).toContain('font-size: 10.5px');
+    expect(legacyStyles).toContain('font-size: var(--md-label-medium-size)');
 
     expect(todayStyles).toContain('.today-summary .progress-ring.is-full .ring-num');
     expect(todayStyles).toContain('.today-summary .progress-ring.is-done .ring-num');
     expect(todayStyles).toContain('font-size: 19px');
-    expect(todayStyles).toContain('font-size: 10.5px');
+    expect(todayStyles).toContain('font-size: var(--md-label-medium-size)');
   });
 });

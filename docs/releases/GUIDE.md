@@ -41,9 +41,12 @@
                                 (客户端全程不直连 GitHub / Azure Blob，避免国内 403 阻断)
                                 │
                                 ▼
-[ Android ApkDistributionPlugin ]
-  下载到应用私有 Cache ──> 校验 SHA256 ──> 唤起系统 FileProvider ──> 安装升级
+[ Android NativeAppUpdater ]
+  4 线程 HTTP Range 断点下载至应用私有 Cache ──> SHA-256 + 包名 + 签名证书 + 防降级四重验签 ──> 静默低优先级通知（前台免打扰） ──> 唤起系统 FileProvider ──> 安装升级
 ```
+
+> [!NOTE]
+> **纯原生 Android 更新变更（阶段 9 起）**：Android 端已完成去 Capacitor/WebView 原生化，**不再下载或应用 Web 增量热更新包（`web-bundle.zip`）**，全量走 `NativeAppUpdater`（复用 `ResumableHttpDownloader` 4 线程断点续传 + `ApkIntegrity` 流式 SHA-256 + 4 重验签）。`public/version.json` 保留 `updateScope: "native"`，确保旧版 v1.4.3 客户端自动识别为完整原生 APK 覆盖升级。
 
 ### 为什么不能直接使用 GitHub Release 直链？
 
@@ -89,7 +92,7 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   ```
 - 配置 `FileProvider`（`res/xml/file_paths.xml` 映射私有 cache 目录）。
-- 原生插件 `ApkDistributionPlugin.java` 负责原生断点/进度流式下载，并在请求头中带上标准化 User-Agent。
+- 纯原生 `NativeAppUpdater.kt`（配合 `ResumableHttpDownloader.java` 与 `ApkIntegrity.java`）负责 4 线程 HTTP Range 断点续传、四重安全校验、静默低优先级通知（`app_update_channel`）与系统安装器拉起。
 
 ---
 

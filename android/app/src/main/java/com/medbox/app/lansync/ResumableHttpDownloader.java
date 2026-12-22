@@ -37,21 +37,21 @@ import java.util.concurrent.atomic.AtomicReference;
  * 4. 单个分片遇弱网断流、超时、429/5xx 时独立退避重连（字节推进即清零连续失败计数），失败后保留 `.part` 供下次续传；
  * 5. 全部字节校验无误后原子移动到目标文件 `destFile` 并清理分片元文件。
  */
-final class ResumableHttpDownloader {
+public final class ResumableHttpDownloader {
 
-    static final int DEFAULT_THREAD_COUNT = 4;
-    static final int MAX_THREAD_COUNT = 8;
-    static final long MIN_MULTITHREAD_BYTES = 256L * 1024L;
-    static final int DEFAULT_MAX_RECONNECT_ATTEMPTS = 6;
-    static final int DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
-    static final int DEFAULT_READ_TIMEOUT_MS = 60_000;
+    public static final int DEFAULT_THREAD_COUNT = 4;
+    public static final int MAX_THREAD_COUNT = 8;
+    public static final long MIN_MULTITHREAD_BYTES = 256L * 1024L;
+    public static final int DEFAULT_MAX_RECONNECT_ATTEMPTS = 6;
+    public static final int DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
+    public static final int DEFAULT_READ_TIMEOUT_MS = 60_000;
     static final int BUFFER_SIZE = 8 * 1024;
     static final int MULTI_BUFFER_SIZE = 64 * 1024;
     static final int MAX_REDIRECTS = 6;
     static final String USER_AGENT =
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 Xiaoyaohe/1.4.3";
 
-    interface ProgressListener {
+    public interface ProgressListener {
         void onProgress(
                 long received,
                 long total,
@@ -63,7 +63,7 @@ final class ResumableHttpDownloader {
         );
     }
 
-    interface DetailedProgressListener {
+    public interface DetailedProgressListener {
         void onProgress(
                 long received,
                 long total,
@@ -133,7 +133,7 @@ final class ResumableHttpDownloader {
     private final int threadCount;
     private final long minMultithreadBytes;
 
-    ResumableHttpDownloader() {
+    public ResumableHttpDownloader() {
         this(
                 DEFAULT_MAX_RECONNECT_ATTEMPTS,
                 1_000L,
@@ -144,7 +144,7 @@ final class ResumableHttpDownloader {
         );
     }
 
-    ResumableHttpDownloader(int threadCount) {
+    public ResumableHttpDownloader(int threadCount) {
         this(
                 DEFAULT_MAX_RECONNECT_ATTEMPTS,
                 1_000L,
@@ -155,7 +155,7 @@ final class ResumableHttpDownloader {
         );
     }
 
-    ResumableHttpDownloader(int maxReconnectAttempts, long retryBaseDelayMs, int connectTimeoutMs, int readTimeoutMs) {
+    public ResumableHttpDownloader(int maxReconnectAttempts, long retryBaseDelayMs, int connectTimeoutMs, int readTimeoutMs) {
         this(
                 maxReconnectAttempts,
                 retryBaseDelayMs,
@@ -166,7 +166,7 @@ final class ResumableHttpDownloader {
         );
     }
 
-    ResumableHttpDownloader(
+    public ResumableHttpDownloader(
             int maxReconnectAttempts,
             long retryBaseDelayMs,
             int connectTimeoutMs,
@@ -182,17 +182,23 @@ final class ResumableHttpDownloader {
         this.minMultithreadBytes = Math.max(1024L, minMultithreadBytes);
     }
 
-    static int clampThreads(int requested) {
+    public static int clampThreads(int requested) {
         if (requested <= 0) return DEFAULT_THREAD_COUNT;
         if (requested > MAX_THREAD_COUNT) return MAX_THREAD_COUNT;
         return requested;
     }
 
-    static File partFileOf(File destFile) {
+    public static String formatBytes(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    public static File partFileOf(File destFile) {
         return new File(destFile.getAbsolutePath() + ".part");
     }
 
-    static File metaFileOf(File destFile) {
+    public static File metaFileOf(File destFile) {
         return new File(destFile.getAbsolutePath() + ".part.meta");
     }
 
@@ -200,7 +206,7 @@ final class ResumableHttpDownloader {
         return new File(destFile.getAbsolutePath() + ".part.meta.tmp");
     }
 
-    static void cleanupPartialFiles(File destFile) {
+    public static void cleanupPartialFiles(File destFile) {
         if (destFile == null) return;
         File part = partFileOf(destFile);
         File meta = metaFileOf(destFile);
@@ -255,7 +261,7 @@ final class ResumableHttpDownloader {
         }
     }
 
-    long download(String initialUrl, File destFile, ProgressListener listener) throws IOException {
+    public long download(String initialUrl, File destFile, ProgressListener listener) throws IOException {
         DetailedProgressListener adapted = listener == null
                 ? null
                 : (received, total, percent, reconnecting, attempt, maxAttempts, resumedFrom, threads, speedBytesPerSec) ->
@@ -263,7 +269,7 @@ final class ResumableHttpDownloader {
         return downloadDetailed(initialUrl, destFile, adapted);
     }
 
-    long downloadDetailed(String initialUrl, File destFile, DetailedProgressListener listener) throws IOException {
+    public long downloadDetailed(String initialUrl, File destFile, DetailedProgressListener listener) throws IOException {
         File parent = destFile.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw new IOException("Cannot create parent dir: " + parent.getAbsolutePath());
@@ -654,7 +660,7 @@ final class ResumableHttpDownloader {
                     long currentTotal = totalReceived.get();
                     throw new IOException(
                             "网络中断，已尝试重连 " + maxReconnectAttempts + " 次（已缓存 "
-                                    + ApkDistributionPlugin.formatBytes(currentTotal) + "，再次点击可续传）："
+                                    + formatBytes(currentTotal) + "，再次点击可续传）："
                                     + transientError.getMessage(),
                             transientError
                     );
@@ -945,7 +951,7 @@ final class ResumableHttpDownloader {
                 if (consecutiveFailures > maxReconnectAttempts) {
                     throw new IOException(
                             "网络中断，已尝试重连 " + maxReconnectAttempts + " 次（已缓存 "
-                                    + ApkDistributionPlugin.formatBytes(offset) + "，再次点击可续传）："
+                                    + formatBytes(offset) + "，再次点击可续传）："
                                     + transientError.getMessage(),
                             transientError
                     );

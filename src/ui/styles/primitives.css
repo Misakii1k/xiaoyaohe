@@ -2,10 +2,10 @@
 .card,
 .slot-card {
   position: relative;
-  border: 1px solid var(--color-border-glass);
-  border-radius: var(--radius-xl);
-  background: var(--color-surface-solid);
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--shape-extra-large);
+  background: var(--md-surface-container-low);
+  box-shadow: var(--m3-elevation-1);
   transition: transform var(--spring-snap-duration) var(--spring-snap), box-shadow var(--duration-fast) var(--ease-out);
 }
 
@@ -13,7 +13,7 @@
 
 /* 悬浮柔和阴影触感 */
 .card:hover {
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--m3-elevation-2);
 }
 
 /* 参考图 1 分类行与参考图 2 图标控件样式：彩色浅底圆形图标 */
@@ -40,20 +40,21 @@
 .btn {
   min-block-size: var(--tap);
   border: 0;
-  border-radius: var(--radius-lg);
-  background: var(--color-primary-gradient);
-  color: var(--color-on-primary);
-  box-shadow: 0 6px 16px rgba(35, 106, 85, 0.22);
-  font-size: var(--fs-body);
+  border-radius: var(--shape-full);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: var(--m3-elevation-0);
+  font-size: var(--md-label-large-size);
+  line-height: var(--md-label-large-line);
   font-weight: 600;
   transition: transform var(--duration-press) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .btn::before { display: none; }
-.btn:active:not([disabled]) { transform: scale(0.97); box-shadow: 0 2px 8px rgba(35, 106, 85, 0.18); }
-.btn.tonal { background: var(--color-primary-soft); color: var(--color-primary); border-color: transparent; box-shadow: none; }
-.btn.outlined { background: rgba(255, 255, 255, 0.8); color: var(--color-primary); border: 1px solid var(--color-primary); box-shadow: none; }
-.btn.text { background: transparent; color: var(--color-primary); border-color: transparent; box-shadow: none; }
+.btn:active:not([disabled]) { transform: scale(0.98); box-shadow: var(--m3-elevation-1); }
+.btn.tonal { background: var(--md-primary-container); color: var(--md-on-primary-container); border-color: transparent; box-shadow: none; }
+.btn.outlined { background: var(--md-surface); color: var(--md-primary); border: 1px solid var(--md-outline); box-shadow: none; }
+.btn.text { background: transparent; color: var(--md-primary); border-color: transparent; box-shadow: none; }
 
 .icon-btn,
 .interaction-icon {
@@ -70,9 +71,10 @@
   gap: var(--space-2);
   min-block-size: var(--tap);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--shape-full);
   cursor: pointer;
-  font-size: var(--fs-body);
+  font-size: var(--md-label-large-size);
+  line-height: var(--md-label-large-line);
   font-weight: 600;
   transition: transform var(--duration-fast) var(--ease-spring), background var(--duration-fast) ease, color var(--duration-fast) ease, box-shadow var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
@@ -90,37 +92,36 @@
 
 .ui-button { padding-inline: var(--space-4); }
 .ui-button-primary {
-  background: var(--color-primary-gradient);
-  color: var(--color-on-primary);
-  box-shadow: 0 4px 14px rgba(35, 106, 85, 0.22);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: var(--m3-elevation-0);
 }
 .ui-button-primary:hover:not([disabled]) {
-  box-shadow: 0 6px 18px rgba(35, 106, 85, 0.28);
-  transform: translateY(-1px);
+  box-shadow: var(--m3-elevation-1);
 }
 .ui-button-primary:active:not([disabled]) {
-  box-shadow: 0 2px 6px rgba(35, 106, 85, 0.16);
-  transform: translateY(0) scale(0.98);
+  box-shadow: var(--m3-elevation-2);
+  transform: scale(0.98);
 }
 
 .ui-button-secondary {
-  background: var(--color-surface-muted);
-  color: var(--color-primary);
-  border-color: var(--color-border);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  border-color: transparent;
 }
 .ui-button-secondary:active:not([disabled]) {
   background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface-muted));
 }
 
 .ui-button-danger {
-  background: var(--color-danger);
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(239, 68, 68, 0.25);
+  background: var(--md-error);
+  color: var(--md-on-error);
+  box-shadow: var(--m3-elevation-0);
 }
 
 .ui-button-text {
   background: transparent;
-  color: var(--color-primary);
+  color: var(--md-primary);
 }
 .ui-button-text:hover:not([disabled]) {
   background: var(--color-primary-soft);
@@ -270,7 +271,7 @@
   align-items: center;
   justify-content: center;
   inline-size: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   border: 0;
   background: transparent;
   color: var(--color-text);
@@ -334,10 +335,11 @@
   position: relative;
   max-block-size: min(80dvh, 720px);
   overflow: auto;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background: var(--color-surface-solid);
+  border-radius: var(--shape-extra-large) var(--shape-extra-large) 0 0;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface);
   padding: var(--space-5);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--m3-elevation-3);
   animation: sheetSlideUp 275ms cubic-bezier(0.2, 0.82, 0.24, 1);
   transform-origin: bottom center;
 }
@@ -372,9 +374,9 @@
   inset-block-start: 0;
   inset-inline-start: 0;
   z-index: 0;
-  border-radius: var(--radius-full);
-  background: var(--color-primary);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--shape-full);
+  background: var(--md-primary-container);
+  box-shadow: var(--m3-elevation-1);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -387,19 +389,21 @@
 .ui-segmented-control button {
   position: relative;
   z-index: 1;
-  min-block-size: 38px;
+  min-block-size: var(--tap);
   border: 0;
-  border-radius: var(--radius-full);
-  background: var(--color-surface-muted);
+  border-radius: var(--shape-full);
+  background: var(--md-surface-container-high);
   padding-inline: var(--space-3);
   color: var(--color-text-muted);
+  font-size: var(--md-label-large-size);
+  line-height: var(--md-label-large-line);
   font-weight: 500;
   transition: color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring);
   cursor: pointer;
 }
 .ui-segmented-control button:active { transform: scale(0.98); }
-.ui-segmented-control button.is-selected { background: transparent; color: var(--color-on-primary); font-weight: 600; box-shadow: none; }
-.status-badge { display: inline-flex; align-items: center; min-block-size: 24px; padding-inline: 10px; border-radius: var(--radius-full); font-size: var(--fs-caption); font-weight: 600; }
+.ui-segmented-control button.is-selected { background: transparent; color: var(--md-on-primary-container); font-weight: 600; box-shadow: none; }
+.status-badge { display: inline-flex; align-items: center; min-block-size: 24px; padding-inline: 10px; border-radius: var(--shape-full); font-size: var(--md-label-medium-size); line-height: var(--md-label-medium-line); font-weight: 600; white-space: nowrap; flex-shrink: 0; min-width: max-content; }
 .status-badge-success { background: var(--tone-ok-bg); color: var(--tone-ok-fg); }
 .status-badge-warning { background: var(--tone-warn-bg); color: var(--tone-warn-fg); }
 .status-badge-danger { background: var(--tone-danger-bg); color: var(--tone-danger-fg); }
@@ -433,12 +437,13 @@
 input,
 select,
 textarea {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
+  border: 1px solid var(--md-outline);
+  border-radius: var(--shape-small);
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface);
   font: inherit;
-  font-size: var(--fs-body);
+  font-size: var(--md-body-large-size);
+  line-height: var(--md-body-large-line);
   transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease, background var(--duration-fast) ease;
 }
 
@@ -446,8 +451,8 @@ input:focus,
 select:focus,
 textarea:focus {
   outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px var(--color-primary-soft);
+  border-color: var(--md-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-primary) 22%, transparent);
 }
 
 /* ============ 自有设计控件：勾选框 / 单选 / 开关 ============
@@ -568,9 +573,9 @@ input[type='number']::-webkit-outer-spin-button {
   inline-size: 100%;
   min-inline-size: 0;
   max-inline-size: 100%;
-  /* 单行控件统一高度 --control-h，并排放在两列表单里上下对齐 */
+  /* The border can stay compact while the 48px step buttons fill the field. */
   block-size: var(--control-h);
-  padding: 3px;
+  padding: 0 3px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -579,10 +584,10 @@ input[type='number']::-webkit-outer-spin-button {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  inline-size: 36px;
-  block-size: 36px;
-  min-block-size: 36px;
-  min-inline-size: 36px;
+  inline-size: var(--tap);
+  block-size: var(--tap);
+  min-block-size: var(--tap);
+  min-inline-size: var(--tap);
   padding: 0;
   border: 0;
   border-radius: calc(var(--radius-md) - 4px);
@@ -784,7 +789,7 @@ a:active,
   min-block-size: var(--tap);
   padding-block: 10px;
   padding-inline-start: 42px;
-  padding-inline-end: 42px;
+  padding-inline-end: calc(var(--tap) + 12px);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -827,8 +832,8 @@ a:active,
   inset-inline-end: 10px;
   display: grid;
   place-items: center;
-  inline-size: 32px;
-  block-size: 32px;
+  inline-size: var(--tap);
+  block-size: var(--tap);
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
@@ -868,7 +873,7 @@ a:active,
   align-items: center;
   gap: var(--space-1);
   flex: 0 0 auto;
-  min-block-size: 38px;
+  min-block-size: var(--tap);
   padding-block: 6px;
   padding-inline: 14px;
   border: 1px solid var(--color-border);
@@ -1611,9 +1616,8 @@ a:active,
 }
 
 /* ---------- 单行表单控件统一高度 ----------
- * 文本框（padding + 行高算出来约 45.6px）、自绘选择器（44px）、步进器（44px）
- * 以前各自算高度，两列并排时会差 1~2px 看起来错位。统一钉死为同一个高度。 */
-:root { --control-h: 46px; }
+ * Text fields and custom controls align while keeping 48px hit areas. */
+:root { --control-h: var(--tap); }
 :is(.field, .medication-field, .inventory-review-field, .settings-sheet-content) > input:is([type='text'], [type='search'], [type='password'], [type='url'], [type='email'], [type='tel'], :not([type])),
 .ui-picker-trigger {
   box-sizing: border-box;

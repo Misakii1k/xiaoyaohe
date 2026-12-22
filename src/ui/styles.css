@@ -6,3 +6,9 @@
 @import './styles/primitives.css';
 @import './styles/pages/assistant.css';
 
+/* Interactive buttons share the design system's minimum hit area. */
+:is(button, [role='button'], summary):not([hidden]) {
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
+}
+

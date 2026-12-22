@@ -1488,12 +1488,14 @@
 
 /* 搜索参考卡：轻量来源胶囊 */
 .ai-content-card.is-search > .ai-markdown blockquote {
-  margin: var(--space-2) 0;
-  padding: 8px 12px;
-  border-inline-start: 3px solid var(--color-primary);
+  display: inline-flex;
+  max-inline-size: 100%;
+  margin: var(--space-1) var(--space-1) var(--space-1) 0;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
   background: var(--color-surface-muted);
   color: var(--color-text);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: var(--radius-full);
   font-size: var(--fs-footnote);
 }
 
@@ -1536,7 +1538,7 @@
 .ai-content-card.is-search > .ai-markdown a::after {
   content: '';
   position: absolute;
-  inset-block: -9px;
+  inset-block: -11px;
   inset-inline: 0;
 }
 
@@ -1591,7 +1593,7 @@
 
 .ai-stats-bar-seg.is-taken { background: var(--tone-ok-fg); }
 .ai-stats-bar-seg.is-missed { background: var(--color-danger); }
-.ai-stats-bar-seg.is-skipped { background: color-mix(in srgb, var(--color-text-muted) 50%, transparent); }
+.ai-stats-bar-seg.is-skipped { background: var(--color-surface-muted); }
 .ai-stats-bar-seg.is-empty { background: var(--color-surface-muted); }
 
 .ai-stats-legend {

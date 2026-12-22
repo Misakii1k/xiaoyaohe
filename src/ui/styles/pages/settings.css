@@ -194,7 +194,7 @@
 
 .settings-page .btn::before { display: none; }
 .settings-page .btn.tonal { border-color: transparent; background: var(--color-primary-soft); color: var(--color-primary); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.settings-page .btn.text { min-inline-size: 44px; padding-inline: var(--space-2); border-color: transparent; background: transparent; color: var(--color-primary); }
+.settings-page .btn.text { min-inline-size: var(--tap); padding-inline: var(--space-2); border-color: transparent; background: transparent; color: var(--color-primary); }
 .settings-page .btn:active:not([disabled]) { transform: translateY(1px); box-shadow: none; }
 
 .settings-section,
@@ -280,7 +280,7 @@
   white-space: nowrap;
   padding-inline: var(--space-2);
   font-size: var(--fs-footnote);
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   justify-content: center;
 }
 
@@ -412,7 +412,7 @@
   text-align: center;
   padding-inline: var(--space-2);
   font-size: var(--fs-footnote);
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   justify-content: center;
 }
 
@@ -676,7 +676,7 @@
   justify-content: center;
   gap: 6px;
   width: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   border: 1.5px dashed var(--color-border);
   border-radius: var(--radius-lg, 14px);
   background: transparent;
@@ -810,8 +810,9 @@
 }
 
 .period-time-delete-btn {
-  inline-size: 38px;
-  block-size: 38px;
+  inline-size: var(--tap);
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
   border-radius: var(--radius-md, 8px);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -825,8 +826,9 @@
 
 /* 列表卡片上的自定义时段删除按钮 */
 .period-card-delete-btn {
-  inline-size: 36px;
-  block-size: 36px;
+  inline-size: var(--tap);
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
   border-radius: 999px;
   border: 0;
   background: transparent;
@@ -1037,7 +1039,7 @@
 .llm-provider-actions .btn.small {
   padding: 4px 12px;
   font-size: 13px;
-  min-block-size: 34px;
+  min-block-size: var(--tap);
   border-radius: var(--radius-full);
 }
 .llm-activate-btn { color: var(--color-primary) !important; font-weight: 600; }
@@ -1097,7 +1099,7 @@
 .lan-sync-device-field { margin-block-end: var(--space-3); }
 .lan-sync-device-input {
   inline-size: 100%;
-  min-block-size: 42px;
+  min-block-size: var(--tap);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -1260,7 +1262,9 @@ fieldset.lan-sync-extras legend {
   flex-shrink: 0;
 }
 .lan-sync-share-pill {
-  padding: 5px 10px;
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
+  padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--color-border);
   background: var(--color-surface-muted);
@@ -1332,7 +1336,7 @@ fieldset.lan-sync-extras legend {
 }
 .lan-sync-syncall-row .btn {
   inline-size: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   border-radius: var(--radius-md);
   font-weight: 600;
 }
@@ -1344,7 +1348,7 @@ fieldset.lan-sync-extras legend {
   justify-content: center;
   gap: var(--space-2);
   min-inline-size: 0;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   font-weight: 600;
 }
 
@@ -1443,7 +1447,7 @@ fieldset.lan-sync-extras legend {
 
 /* 用户信息卡片 */
 .profile-hero-card {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--color-primary-soft, #e6f4ea) 35%, var(--color-surface)), var(--color-surface));
+  background: var(--color-surface-solid);
   border-radius: var(--radius-xl);
   padding: var(--space-4) var(--space-5);
   display: flex;
@@ -1455,7 +1459,7 @@ fieldset.lan-sync-extras legend {
 }
 
 [data-theme='dark'] .profile-hero-card {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--color-primary) 12%, var(--color-surface)), var(--color-surface));
+  background: var(--color-surface-solid);
   border-color: rgba(72, 168, 140, 0.22);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
@@ -1535,9 +1539,10 @@ fieldset.lan-sync-extras legend {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* 用户名是可点按钮（改名）：用内边距把点击热区撑到 44px，负外边距抵消布局位移 */
-  padding: 9px 0;
-  margin-block: -9px;
+  /* Keep the name-edit action aligned with the shared tap target. */
+  min-block-size: var(--tap);
+  padding-block: 0;
+  margin-block: 0;
 }
 
 .profile-user-sub {
@@ -1636,13 +1641,7 @@ fieldset.lan-sync-extras legend {
   inline-size: 52px;
   block-size: 52px;
   border-radius: var(--radius-full);
-  /* 半透明光晕替代实心灰盘，保留圆形但不再"关住"图标 */
-  background: radial-gradient(
-    circle,
-    rgba(35, 106, 85, 0.18) 0%,
-    rgba(35, 106, 85, 0.08) 55%,
-    transparent 80%
-  );
+  background: var(--color-primary-soft);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1653,12 +1652,7 @@ fieldset.lan-sync-extras legend {
 }
 
 [data-theme='dark'] .profile-stat-icon {
-  background: radial-gradient(
-    circle,
-    rgba(52, 211, 153, 0.2) 0%,
-    rgba(52, 211, 153, 0.09) 55%,
-    transparent 80%
-  );
+  background: var(--color-primary-soft);
 }
 
 /* 3D 位图图标：已裁净透明边，适度放大并上移突破卡片边框 */
@@ -2048,8 +2042,7 @@ fieldset.lan-sync-extras legend {
   position: absolute;
   inset: -10px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(35, 106, 85, 0.28) 0%, rgba(42, 131, 105, 0.12) 45%, transparent 70%);
-  filter: blur(8px);
+  background: var(--color-primary-soft);
   z-index: 0;
   pointer-events: none;
 }
@@ -2064,6 +2057,89 @@ fieldset.lan-sync-extras legend {
   display: block;
   box-shadow: 0 8px 24px rgba(35, 106, 85, 0.32);
   flex-shrink: 0;
+}
+
+/* Material 3 Expressive profile and settings navigation */
+.settings-page .panel {
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-solid);
+}
+.settings-page .panel-head {
+  min-block-size: 64px;
+  border-radius: inherit;
+}
+.settings-page .panel-head:hover,
+.settings-page .panel-head:active {
+  background: var(--color-surface-muted);
+}
+.settings-page .panel-icon {
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.settings-page .panel-icon svg {
+  inline-size: 20px;
+  block-size: 20px;
+}
+.settings-page .panel.open .panel-body {
+  background: var(--color-surface-muted);
+}
+.profile-hero-card {
+  background: var(--color-surface-solid);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .profile-hero-card {
+  background: var(--color-surface-solid);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+.profile-stats-grid { gap: var(--space-2); }
+.profile-stat-card {
+  min-block-size: 120px;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .profile-stat-card {
+  background: var(--color-surface-solid);
+  border-color: var(--color-border);
+}
+.profile-stat-label,
+.profile-stat-sub { font-size: var(--fs-caption); }
+.profile-stat-val { font-size: var(--fs-title3); }
+.profile-gear-btn {
+  inline-size: var(--tap);
+  block-size: var(--tap);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-solid);
+  box-shadow: none;
+}
+.profile-gear-action-row {
+  min-block-size: 56px;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-solid);
+}
+.profile-gear-action-sub { font-size: var(--fs-caption); }
+.settings-group-section { gap: var(--space-3); }
+.settings-group-card {
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .settings-group-card {
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+.settings-group-card .panel.open .panel-body {
+  background: var(--color-surface-muted);
+}
+.settings-toggle-row {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-solid);
 }
 
 .settings-about-app-name {
@@ -2091,21 +2167,21 @@ fieldset.lan-sync-extras legend {
 .settings-about-badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 12px;
+  min-block-size: 32px;
+  padding-inline: 12px;
   border-radius: var(--radius-full);
-  background: rgba(37, 99, 235, 0.08);
-  /* #2563eb 在淡蓝底上仅 4.35:1，加深一档满足 AA */
-  color: #1d4ed8;
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.2px;
-  border: 1px solid rgba(37, 99, 235, 0.2);
+  border: 1px solid var(--color-primary);
 }
 
 [data-theme='dark'] .settings-about-badge {
-  background: rgba(37, 99, 235, 0.18);
-  color: #60a5fa;
-  border-color: rgba(96, 165, 250, 0.3);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-color: var(--color-primary);
 }
 
 .settings-about-intro {
@@ -2718,7 +2794,7 @@ fieldset.lan-sync-extras legend {
   margin-block-end: var(--space-1);
 }
 .period-editor-head .btn.text.small {
-  min-block-size: 36px;
+  min-block-size: var(--tap);
   padding-inline: 8px;
   margin-inline-start: -8px;
 }
@@ -3392,7 +3468,7 @@ fieldset.lan-sync-extras legend {
 
 .lan-sync-forget-btn {
   flex: 0 0 auto;
-  min-block-size: 32px;
+  min-block-size: var(--tap);
   padding-inline: 8px;
   font-size: 13px;
 }

@@ -2,11 +2,128 @@
 
 Tool: GPT/Codex
 Branch: `workspace/gpt`
-Updated: 2026-12-15
-Status: v1.4.0（108）取代未发布的 v1.3.16 草稿。
-Latest implementation commit: 9a24153
+Updated: 2026-12-21
+Status: v1.6.0 (120) 正式发布构建
+Latest implementation commit: 38a7511
+
+## 2026-12-21 Release v1.6.0
+
+- 合并 main 的 1.5.1 历史记录，保留工作分支原生代码。Android 原生构建与 Web 分开打包，更新范围 native，最低原生版本码 120。
+- APK 9,234,526 字节，Web 8,493,610 字节。签名及版本核对通过，清单和校验和涵盖两个包。
+- tone_lint、类型检查、864 项 Web 单测、151 项 Android 单测及仪器测试编译通过。浏览器首轮 253/256，另 3 项所在用例组复测 10/10 通过。清单生成后发布相关测试 30/30 通过。
+
+## 2026-12-21 购药单、助手与同步
+
+- 38a7511 购药单改为主题色原生清单，突出整包装数量、规格与缺口，待核对项可展开。保存和分享时后台生成纸质风格 PNG，生成失败提供文字分享。保留按逐日计划计算。
+- 助手新增加密多服务商、模型列表、聊天思考等级及独立识图和增强配置，增强照片需确认。移除自由输入关键词捷径，保留欢迎页三个入口，查询支持指定药名、时段、指标和简答，明细先展示两行。动态状态、字号与底部适配一并更新。
+- LAN 原生 v2 按记录时间合并，库存遵循授权，撤销打卡软删，时间不明或同刻冲突提示。旧 Web v1 不兼容。云同步修复资料、照片、Web 字段、大基线读取和冲突隔离，保留账号与权限边界。
+- 预测式返回、药盒预览绘制优化、软件更新等使用共用展开与状态过渡，动效约定已写入 AGENTS.md。
+- 签名 assembleRelease、testReleaseUnitTest 151 项、compileReleaseAndroidTestKotlin 通过。NX888J install -r 后 SHA-256 一致，9,234,526 字节，上次 9,152,366。覆盖时其他应用在前台，未强行启动。未实测新界面、动画帧率、真实提供商和双机账号同步。未推送或发版，保留两处原有设计 PNG 删除。
+
+## 2026-12-21 助手入口与换盒预览
+
+- b0e61dd 统一四个顶栏的星光入口，启动首次短暂展开。按用户视频调整助手顶部、渐变和大胶囊输入，保留三个首次查询。系统无语音输入 Activity 时使用拍照快捷键。
+- 5b43b75 多日分药换盒时照片解码后展开 4 秒，点按提前收起，表格和截止选择只列星期，汇总保留日期。前台进入每盒按设置自动读药名和合并后的相邻相同用量，保留重听。增加 5 项播报测试。
+- assembleRelease、testReleaseUnitTest 123 项、compileReleaseAndroidTestKotlin 通过。NX888J 覆盖安装后哈希一致，9,152,366 字节，前次 9,152,050。手机另有前台应用，未强行启动，动画和语音实听未核验。未发版，未改两处既有设计 PNG 删除。
+
+## 2026-12-21 旧版布局、配色和交互
+
+- 2a2bff0 恢复 17 个旧头像和 ID，暂不展示自定义头像，旧文件保留。核对时间统一中文，提醒项增距，更新页读取本版说明。首页进度短暂展开，AI 助手随主题并加环绕光带，药品详情增加药盒缩放和记录时间线。
+- 分药统一 1 到 7 天日期条，保留历史草稿和自定义时段的单日入口。对照 v1.4.3 MedInventory.ts 和 inventory.css 恢复概览、折叠筛选、库存卡、右下添加和操作面板，保留原生五类筛选与横滑。未改发版号，未推送。
+- assembleRelease、testReleaseUnitTest 118 项通过，compileReleaseAndroidTestKotlin 通过。NX888J 覆盖并核验签名和哈希，9,152,050 字节，上轮 8,978,405。真机看到首页、库存和七日四格，验证列表左滑偏低、筛选条右滑全部。未继续操作在分批次，未运行会清库的 UI 套件。不同主题、字号、AI 实际生成和长列表还需全面实机回归。保留原有两处设计图删除。
+
+## 2026-12-21 原生精简与纯云识别
+
+- f159c26 首页收起日历和完成时段、支持更正记录和核对异常时间，新增药品详情与批量入库、助手预览与撤销、主题密度和动效、自动同步和家庭授权确认。保留两处原有设计 PNG 删除，未推送或发版。
+- 用户要求 Android 图片识别全部由云端提供。药盒和药单使用设置中已有的 HTTPS 多模态模型，数药使用小药盒 count-pills。每次确认域名才上传，失败不推断零库存。移除本地数药和离线调节项，无 ML Kit。保留手动标记、粘贴填表、条码和系统朗读。Web 未变更。
+- AGP 8.13.2 配合 Kotlin 2.3，开启 R8 和资源裁剪。签名 APK 从含 OCR 的 66,678,076 字节降至 8,978,405 字节，已在 NX888J 覆盖并核对哈希。正式 1.5.7 文件 22,629,162 字节未覆盖。最终包观察到存储页正常，未清个人数据或缓存。
+- assembleRelease、testReleaseUnitTest 117 项通过。仪器测试框架直接压缩报缺少 SuspendToFutureAdapter，临时 init 用 release 签名关闭两项裁剪，仅跑隔离的多日回滚、续分与整批确认、云识别模拟响应 3 项均通过，测试包已移除。此测试包首页实机检查正常。线上数药返回合成图全部 6 个坐标。未使用真实用户图片或模型密钥。真实药盒、真实药片、双机家庭与同步、平板和锁屏仍需验收。
+
+## 2026-12-21 多日分药试装
+
+- b86f11a 在分药页加入 1 至 7 天原生向导，保留单日入口。WeeklyPlan 排除已打卡、已分、过期及需核对的格子，自定义时段单独提示。WeeklySorting 负责私有草稿、重听、确认前重读。WeeklyWizard、WeeklyStart 支持大图、格位、调整截止格与汇总。日期过期、计划或可分范围改变会要求重新核对。
+- SortingLedger 和 IntakeAndInventoryRepository 在现有快照内保存多日预扣和服药扣模式的预留量。InventoryDomainService 按实际日期给库存页和助手计算采购缺口。药品页优化图片、时段图标与网格列表过渡。
+- 本地签名构建 assembleRelease、testReleaseUnitTest 101 项通过。临时 Gradle init 设 testBuildType 为 release，assembleReleaseAndroidTest 后单独运行 MedboxRepositoriesInstrumentedTest#weeklyBatchRollsBackAllMedicinesAndKeepsEveryPrepaidDayAfterUndo，真机内存库 1 项通过，测试包已移除。NX888J 覆盖安装并核验哈希，22,711,082 字节，上轮 22,645,546。观察到多日入口、库存、首盒和续分提示，未操作真实结算。未发版。
+- 后续补充旋转、平板、大字号、跨进程恢复第 4 盒、跨设备与旧端混用验证。旧客户端仅能识别单日，避免用旧版改写多日记录。继续推进拍照填表、提醒时间复核和其他页面细节。已保留两处原有设计图删除。
+
+## 2026-12-21 首屏改版试装
+
+- 用户指出前一包看不出变化、视觉缺少设计感。c109432 修改 MedboxApp 导航和 TodayScreen 进度、周历、记录入口及连体药品行。MedicationsScreen 与 ViewModel 新增布局偏好和剩余天数，InventoryScreen 与 ViewModel 加入照片、效期和计数筛选，SettingsScreen 精简分组与真实统计。
+- :app:assembleRelease :app:testReleaseUnitTest 成功，91 项通过。APK 22,645,546 字节，原版 22,629,162 字节。同签名覆盖试装 NX888J，校验文件哈希并确认启动。未发布、未更改版本。用户操作中观察到今日、药品网格与设置界面，未接管点击，未验证列表重启记忆及库存操作。
+- 旧版迁移后时段时间仍可能与名称不符，保持用户现有设置。后续需提供时间复核与纠错入口。七日分药、动效细化与拍照填表仍待接入。
+
+## 2026-12-21 第十轮收尾与原生修复
+
+- 用户授权其余决策按推荐推进，结束访谈。见 docs/prds/native-experience-v1.0-prd.md 和 docs/audits/2026-12-21-native-experience.md。已确认分设备提醒、同步打卡后取消对应提醒、自动同步与独立家庭药箱。
+- dc06d5f 处理 LegacyIndexedDbMigrator 和 CloudSyncCoordinator 的旧时间字段与计划修订往返。已迁移数据未批量改写。SettingsScreen 沿用时间选择器支持同一时段多个提醒，保存后刷新系统计划。TodayScreen 按实际已服统计。InventoryDomainService 按目标缺口而非预警阈值计算月度补货，计入有效期当日。
+- Android :app:testDebugUnitTest 和 :app:assembleDebug 通过，19 组 91 项全部通过。git diff --cached --check 通过。未做设备验证，需复核闹钟、同步、窄屏及大字号。保留原有两处设计图删除，未暂存。
+- 优先接入逐日排程和多日分药流水，按同一份数据驱动原型中的七日四格、断点、整批结算和月度清单。当前仍按平均日耗估算，尚未合计多日已分未服量。拍照填表、今日页延迟更正、界面密度与设备家庭功能按需求文档继续。
+
+## 2026-12-21 第九轮设置页访谈
+
+- 继 07636e6 后更新 `docs/audits/2026-12-21-native-experience.md` 与本交接。用户采纳精简个人信息、真实统计和分组设置，以及主题色、系统取色、字号、三档密度和动效强度。验收建议与用户已确认的方向分列。
+- 静态核对 SettingsScreen、NativePreferencesStore 和 CloudSyncCoordinator。下一轮确认同账号各设备提醒及跨设备打卡。仅文档，检查 git diff --check，未改产品、构建或推送。保留两项已有图片删除。
+
+## 2026-12-21 第八轮库存与月度购药访谈
+
+- 继 9aed487 后更新 `docs/audits/2026-12-21-native-experience.md` 和本交接。用户确定每月集中采购，按余量逐药补差。预警同时考虑自设天数和下一次分药需求。下轮讨论设置首屏。
+- 静态核对 InventoryDomainService、InventoryViewModel 和 SettingsScreen。现有购药算法以平均日耗估算，建议盒数至少一盒。记录按实际计划和两种扣库存方式核算的待验收示例，暂按 30 天理解约一个月。仅改文档，未改应用或发版，保留已有两项设计图删除。
+
+## 2026-12-21 第六、七轮药品页访谈
+
+- 继 5b074cb 后更新 `docs/audits/2026-12-21-native-experience.md` 与本交接。用户认可分药原型，药品页确定双列和列表切换、点击看详情、长按快捷操作。具体信息与验收步骤见记录。
+- 静态核对 v1.4.3 的 MedList、MedInventory 与 v1.5.7 的 MedicationsScreen、InventoryScreen、InventoryViewModel。下一步确认库存预警与购药习惯，再聊设置。仅改文档，运行 git diff --check，无需构建或发版，保留原有两项图片删除。
+
+## 2026-12-21 原生体验核对及分药交互访谈
+
+- 基线 v1.4.3 与 v1.5.7。见 `docs/audits/2026-12-21-native-experience.md`，记录五轮选择、代码证据与待验证场景。先让用户体验一周分药，再继续其他页面的访谈。
+- 仅更新核对记录和本交接。对话内原型独立于产品，用示例数据演示，未访问真实药箱。静态核对 23 处文档引用。原型通过脚本检查和 Chromium 320、390、614、736、960 宽度的六盒日期、格位与按钮位置检查，另测缺药调整、暂存继续、汇总、再次体验、深色和减少动态效果。
+- 未改应用，无需产品构建或版本变更。未做真机验证，优先复核旧版 timeLocal 导入、过期药显示和多日预扣。保留两项既有设计图删除，未推送。
+
+## 2026-12-21 Release v1.5.7 (versionCode 119)
+
+- 补齐 `CloudSyncCoordinator` 药盒照片 `photos` 双向同步（本地无图时自动从游标 0 回填），并在今日页待服药品行展示真实药品缩略图。
+- 修复 `MedboxWavyCircularProgress`/`MedboxWavyLinearProgress` 波浪下底轨重叠问题，按 M3 Expressive 规范拆分剩余轨道并在 0%/100% 平滑收口。
+- 新增 `AssistantMarkdown.kt` 原生富文本 Markdown 渲染，并全面升级 `AssistantStructuredCard` 适配多种 Intelligent UI 卡片（顶部渐变色带、渐变图标徽章、连体圆角行与原位打卡）。
+
+## 2026-12-21 Release v1.5.6 (versionCode 118)
+
+- 修复此前安装过早期预发布 `v1.5.0` 骨架的真机（如 NX888J）升级后因 `medbox_native.db` v1 表结构不兼容触发 Room `IllegalStateException: Migration didn't properly handle: medications` 导致启动闪退的问题：`MedboxDatabase.MIGRATION_1_2` 检测并重建正式 v2 表，`MainActivity` 自动重迁旧版 IndexedDB 数据。
+
+## 2026-12-21 Release v1.5.5 (versionCode 117)
+
+- 0c62e48 补齐纯原生 Android 云端 E2EE 双向同步（`CloudCrypto`/`CloudSyncClient`/`CloudSyncCoordinator`）、AI Responses API 与对话数药片工具闭环，修复预测式返回叠加与 AI 助手输入法顶起问题。
+- 闹钟铃声全面改为系统原声并接入系统铃声选择器；扫码关闭闹钟支持扫描任意生活二维码/条形码绑定；全站 4 处图片入口补齐直接拍照。
+- 完成全站 Material 3 Expressive 视觉重塑：纯净 5 项悬浮胶囊底栏（取消右下角独立 AI 钮）、连体圆角色阶卡片、波浪进度条、三段弹性形变筛选栏、无硬框填充输入框与共享组件去硬框。
+- 保留 2 处既有设计图片删除未提交。
+
+## 2026-12-20 原生提醒、扫码与视觉反馈
+
+- 70cbe7f 修改 android/app/src 下闹钟桥接、分组打卡、偏好、提醒计划和设置，补上测试强提醒与扫码解锁码。助手按文字输入、查询、回答等状态显示青绿反馈，今日进度与拍照数药同步调整。无语音输入。
+- CloudSyncClient、LoginTicket 和 CloudQr 对齐旧版登录授权，已登录设备确认，新设备轮询。云端记录只检查首批，未导入，完整云同步仍需适配。LanInvitation、LanQr 和 LanSyncManager 实现原生 v2 双端扫码合并，库存双方同意才传，不含照片、账号和旧版 v1 互通。
+- assembleDebug 与 testDebugUnitTest 77/77。独立 uiinspect 包真机 Phase5/6/7/8 和 AlarmAndIntake 共 20/20，含入口、双库回环与助手撤销。测试包已卸载。扫码登录仅本地模拟服务，待双机实扫、锁屏响铃和线上授权验证。未发版，保留两处既有图片删除。
+
+## 2026-12-20 原生 UI 与设置动效
+
+- 原生 MainActivity、MedboxApp、ui 共享组件与页面，恢复旧图、四页操作和 AI 查询卡，缩小标准字号与图标，保留关怀模式。设置增加首屏主题切换、分组色与滑动转场。五张资源来自 src/assets/images3d。
+- 标准包 assembleDebug + testDebugUnitTest 72/72。独立包 com.medbox.app.uiinspect 真机 Phase5、Phase6、Phase8 助手 12 项通过，Phase7 设置持久化测试同步现有脱敏说明后单独重跑通过。Phase6 新增长药名 1.0/1.3 字号回归，传 captureScreens=true 可写测试缓存截图。
+- 只在 GPT 工作树处理。原有忽略的 Capacitor 产物转存 android/.gradle/legacy-assets-74602e7，保留两处既有图片删除。未推送，未动原版安装。测试包已卸载。手机拒绝录屏，未验证动画帧率，仍需 Android 17 实机验收。
+
+## Material 3 Expressive 第一阶段 2026-12-20
+
+- `design/design.md` 更新为 2.0.0，确定青绿品牌色、Material 语义角色、实色表面、48px 触控热区，以及先迁真实页面再切原生入口的流程。
+- `src/ui/styles/tokens.css` 新增浅色与深色语义色、形状刻度、字阶和阴影等级，并将全局触控热区调整为 48px。
+- `src/ui/styles/primitives.css` 让共享卡片、按钮、分段控件、输入框和底部抽屉使用 Material 语义令牌。`src/ui/styles/pages/today.css` 迁移日期选择、进度卡、时段筛选、药品行、空状态和打卡主按钮。
+- `docs/architecture/material3-expressive-migration.md` 记录分阶段方案、验收点和原生迁移风险。另一个本地 `feature/android-native-m3e` 工作树的 Compose 演示壳层仍有示例数据和占位页，不能切换生产入口。旧 IndexedDB 到 Room 的迁移协议尚未实现。
+- 验证：`npm run build` 通过，包含 TypeScript 检查与 Web 生产构建。浏览器中核对今日页浅色和深色显示，并将主题偏好恢复为“跟随系统”。未运行单测或 Android 真机验证。
+- 本轮未递增产品版本，也未生成或发布 APK。根 `medbox` 工作树已有的两项设计图片删除状态仍未纳入本分支。
+- 后续先迁移今日页真实服药数据闭环，再扩展药品、库存、分药、历史、设置和 AI 助手，最后评估 Compose 入口替换。
 
 ## Release v1.4.0 (versionCode 108)
+
+- 生产实测：Pages 的 main 部署实际为 Preview，生产标识为 workspace/claude。本次从 5141547 的 dist 和 functions 直接部署到生产（ac645161），未变更 Claude 分支。后续发版需核实生产分支和新部署，不能只看 main 的状态。
+- 正式站点临时账号注册、创建家庭、同步、备份、WebSocket 101 与注销通过，临时数据已清理。4 项正常更新链路检查通过，完整下载两个包并比对 SHA-256 均一致。未跑异常请求检查。
+- GitHub Actions 首轮 dosageScanSortSync 测试失败，重跑单测通过，随后缺少 Android 签名配置停止。正式附件使用本地签名构建。d595a35 调整首次加载等待后 320px 页面动效 3 项复测通过。
 
 - 9a24153 将账号、同步、家庭药箱和实时连接统一到小药盒域名，解决当前网络直连 Worker 超时。客户端与 Pages 需一起更新。预览环境实测临时账号注册、创建家庭、同步、备份、实时连接与注销通过。
 - 849 项单测、前端及 Worker 类型检查通过。浏览器回归补齐 Pages 转发后，四视口云流程均通过。并行冷启动出现页面加载超时，单独复测。Android 双机锁屏与后台仍需真机验证。
@@ -316,3 +433,49 @@ Polish the new medication-history experience so the information hierarchy remain
 - Removed only reproducible ignored output/cache directories (`.playwright-cli/`, `.wrangler/`, `dev-dist/`, `output/`, `tmp/`) and stale local development logs; the production `dist/` was regenerated by the verification build.
 - Verification after cleanup: `npm run typecheck` passed; `npm test` passed (50 files, 294 tests); `npm run build` passed; all moved `.mjs` audit scripts passed `node --check`.
 - Existing LAN update and UI/Android modifications remain uncommitted and were not rewritten or deleted.
+
+## Material 3 Expressive migration 2026-12-20
+
+- Continued the staged migration on `workspace/gpt` in the Codex worktree. Product version remains `1.4.3` / versionCode `111`. No push or release was performed.
+- Unified the app shell navigation, medication search/category/cards, and inventory overview/filter/status styles with the existing Material semantic tokens. Interactive navigation and filter targets are at least 48px. Medication names remain allowed to wrap, and status badges remain on one line.
+- Replaced the remaining active blur and radial/conic glow treatments in `legacy.css`, `scanner.css`, and `settings.css` with solid semantic fills. Updated stale shell comments that described glass effects.
+- Updated `docs/architecture/material3-expressive-migration.md` with this migration slice and remaining visual acceptance work.
+- `npm run build` passed after UI changes, including typecheck and web build. Vite reported the existing `reminderPeriodsRepo.ts` mixed dynamic/static import warning. No unit tests were run.
+- Checked the local browser preview for the medication page and empty inventory page. No medication data was created. The temporary Vite server was stopped after preview.
+- The two pre-existing deleted design PNGs remain untouched and unstaged.
+- Next work should migrate the core inventory populated states and settings/scanner/assistant flows in small slices, then check light/dark, 320px, and landscape layouts.
+- Follow-up slice completed: settings profile cards, category panels, group containers, and toggle rows were aligned to solid surfaces, shared shapes, and larger touch targets. `npm run build` passed, and the settings home was visually checked in the local browser at desktop width. No business data was changed.
+- Further Material 3 slice: unified shared interactive hit areas at 48px, aligned picker and stepper controls, enlarged scan/pill-counter/settings/editor actions, changed scan and wizard progress styling, and changed search citation callouts to compact solid pills. Kept status badges compact and non-wrapping.
+- The narrow history calendar now scrolls inside its card, keeping every day cell at least 48px wide. A strict 48px visible interactive target audit across ten primary and settings routes passes in light and dark themes at 320px.
+- Updated the design specification and visible-button E2E guard from 44px to 48px. Updated the full-state progress ring contract to use the shared readable label token.
+- Verification: `npm test` passed (122 files / 864 tests), `npm run build` passed, and the focused Playwright batch passed 112/112 across phone, tablet landscape, and desktop. The production build still reports the pre-existing mixed dynamic/static import warning for `reminderPeriodsRepo.ts`.
+- The migration remains in progress. Settings subpages, populated inventory states, history, broader assistant content, and physical Android verification still need review. The separate native prototype worktree was not changed. Version remains 1.4.3 / 111. No push or release was performed.
+- The pre-existing deletions of the two design PNG files remain unstaged.
+
+### Material 3 Expressive follow-up 2026-12-20
+
+- Continued only in `worktrees/medbox-gpt` on `workspace/gpt`. The separate `medbox` worktree on `feature/android-native-m3e` was left untouched.
+- Tightened the settings delete and LAN share target sizes, changed the About badge to Material primary-container roles, and kept the profile hero on solid surfaces in its base and final rules.
+- Made the inventory overview action a shared keyboard-operable button, raised restock presets to 48px, and migrated the scanner secondary action to solid semantic surfaces.
+- Replaced active legacy button, status-card, and sticky inventory edge gradients. Increased AI search source hit areas to 48px, changed the skipped statistics segment to an opaque surface, and aligned the design document selector contract with the implementation.
+- Added an inventory E2E guard for keyboard access and preset hit areas.
+- Verification after changes: `npm test` passed (122 files / 864 tests), `npm run build` passed, `e2e/viewport-overflow.spec.ts` passed (64 tests), and the inventory keyboard/preset E2E passed in all four projects. The build still emits the existing mixed dynamic/static import warning for `reminderPeriodsRepo.ts`.
+- Static scan found no blur filters or active decorative gradients in the migrated styles. The remaining gradients are the tiny chevron shape in the native-select fallback.
+- Broader visual acceptance remains open for settings subpages, populated inventory states, assistant search rendering, and physical Android behavior. No APK or release was made. Product version remains `1.4.3` / versionCode `111`.
+- The two pre-existing design PNG deletions remain unstaged.
+
+### Settings and assistant target follow-up 2026-12-20
+
+- Matched the design spec's AI check-in class to the implementation and clarified that expressive hero emphasis uses solid semantic fills.
+- Raised settings text controls to the shared 48px inline minimum. Added a custom reminder delete target check and a paired-device LAN share target assertion.
+- Verification: custom reminder deletion target passed across all four Playwright projects. The paired-device sync layout and share target check passed across all four projects with one worker. AI card and primary route regression passed 20/20.
+- A run of the sync check with eight workers hit a 15-second initial settings heading timeout. The same test passed on a single phone project and then all four projects with one worker.
+- The first implementation slice is committed as `b2f78d6`. The current settings guard and doc alignment are the follow-up slice. No remote push, release, APK, or product version change.
+- Added an AI search-source link target assertion to `e2e/assistant-cards.spec.ts`; the full assistant card file passed 16/16 across four Playwright projects with one worker. Its pseudo-element expansion is included in the measured interactive height.
+- `npm test` and `npm run build` had passed immediately before this E2E-only addition. No app source changed in this follow-up. Two pre-existing design PNG deletions remain unstaged.
+- Remaining acceptance work is broader visual review of settings subpages, populated inventory states and history in both themes, plus physical Android verification. The current E2E suite verifies representative fixtures and does not replace device checks.
+- Latest implementation commit: `ad668e2` (`test(ui): guard assistant source hit area`). Full Playwright regression passed 256/256 across phone-320, phone-390, tablet-landscape, and desktop with one worker. No app source changed in this verification pass.
+- User clarified the product goal is near-zero Web and native Android. The production `workspace/gpt` app remains the Vite/TypeScript Capacitor WebView app. Read-only inspection of the separate `feature/android-native-m3e` worktree found uncommitted Compose prototype changes, but its app module still depends on Capacitor and `MedboxApp.kt` contains sample medication data and Phase 3 placeholder routes. No Room/DataStore layer or complete core flows were found. Do not treat this prototype as a completed native migration.
+- Continue native migration only in an authorized worktree/branch with its matching handoff. Required gates include real persistent data, parity for medication/reminder/inventory/history/settings/sync/AI flows, IndexedDB-to-Room migration, removal of Capacitor from the final app, and Android device verification. Existing Web E2E results are not native acceptance.
+- User requested a detailed plan for another AI to execute. Added `docs/plans/2026-12-20-native-android-m3e-migration.md` with current-state evidence, staged implementation, exact file areas, migration safeguards, test commands, device gates, and completion criteria. No application code or dependencies were changed in this plan-only pass; the brief dependency edit was reverted before finishing.
+- User paused implementation and requested planning only. Do not begin code migration in this worktree until the user or the assigned implementing Agent resumes it.

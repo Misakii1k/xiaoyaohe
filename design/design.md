@@ -1,9 +1,46 @@
 # 小药盒 (medbox) 系统级 UI/UX 设计规范
 
-> **版本**：1.1.0  
-> **更新时间**：2026-10-10  
-> **适用工程**：`medbox/` (Android Capacitor + TypeScript PWA)  
+> **版本**：2.1.0（Android 纯原生 Jetpack Compose M3E 落定）
+> **更新时间**：2026-12-20
+> **适用工程**：Android 纯原生 Jetpack Compose + Material 3 Expressive（`android/app/src/main/java/com/medbox/app/nativeapp/`）；独立 Web PWA 位于 `src/`，不再作为 Android 依赖。
 > **定位**：跨多工具（Claude / GPT / Grok / Trae-Qoder / 人类工程师）的**唯一设计真理源（Single Source of Truth）**。任何 UI 修改、新增页面或重构必须严格遵守本规范。
+
+## Material 3 Expressive 改造方向
+
+小药盒从本规范 v1.1 开始迁移到 Google Material 3 Expressive。整体感受保持清晰、温和、可信，使用青绿品牌色、明确的表面层级、易读字阶和有节制的形状变化。设计语言统一到 Material 语义角色，同时保留小药盒自己的颜色、药品内容和操作顺序。
+
+- **Android 纯原生落定**：Android 端已完成从 Capacitor WebView 到 Kotlin + Jetpack Compose + Material 3 Expressive 的全量原生化迁出（入口 `com.medbox.app.nativeapp.MainActivity`）。日常使用零 WebView、零 HTML/CSS/JS、零 `io.github.kyant0:backdrop` 液态玻璃。独立网页端如需运行仍由 `src/` 独立构建，不再作为 Android 依赖。
+- **控件与组件映射**：Android 原生共享组件位于 `android/app/src/main/java/com/medbox/app/nativeapp/ui/theme/` 与 `ui/components/`（`MedboxTheme`、`MedboxButton`、`MedboxStatusBadge`、`MedboxSlotChip`、`MedboxSegmentedControl`、`MedboxStepper`、`MedboxTimePickerSheet`、`MedboxDatePickerSheet`、`MedboxBottomSheet`、`MedboxSnackbarHost`、`MedboxConfirmDialog`、`MedboxEmptyState`、`MedboxScaffold`）；Web 端沿用 `src/ui/primitives/`。
+- **颜色与实色表面**：颜色使用 Material 语义角色。Android 支持系统动态取色（同时保持 4 个服药时段色与成功/警告/危险状态色独立不变），Web 使用品牌青绿固定色板。全端统一实色微质感表面 + 1dp 物理微边框，彻底禁用液态玻璃模糊与折射滤镜。
+- **核心交互铁律**：所有主要可交互热区 ≥ 48dp（关怀大字模式 ≥ 52dp）、正文底线 ≥ 14sp、等宽数字 `tnum`、长药名自然换行、状态/时段胶囊严禁折行、一键原位服药（含 AI 助手用药卡内原位「已服」）+ 5 秒可撤销 Snackbar（减弱动效下使用独立墙钟计时）+ 准确取消系统通知、edge-to-edge 安全区统一走 `WindowInsets`。
+
+### Material 语义角色
+
+| 角色 | 小药盒映射 | 使用方式 |
+|---|---|---|
+| `primary` / `onPrimary` | 品牌青绿 / 主色上正文 | 主要操作与关键选中态 |
+| `primaryContainer` / `onPrimaryContainer` | 浅青绿表面 / 深青绿正文 | 次级强调、轻量选中与提示 |
+| `secondary` / `onSecondary` | 中性灰绿 | 次要动作与辅助图标 |
+| `surface` / `onSurface` | 纯白或深炭表面 / 正文 | 页面、卡片、抽屉和输入区 |
+| `surfaceContainerLow` / `surfaceContainer` | 低层级 / 中层级实色表面 | 分组、导航和卡片层级 |
+| `outline` / `outlineVariant` | 可读边线 / 轻分隔线 | 控件边界和内容分组 |
+| `error` / `errorContainer` | 错误前景 / 错误底色 | 过期、危险操作与失败反馈 |
+
+浅色模式使用品牌色 `#236A55` 作为 `primary`，深色模式使用 `#48A88C`。文本与填充色配对后必须通过现有对比度门槛。成功、警告、危险状态继续使用独立语义色，不把品牌色误作所有状态色。
+
+### 字体、形状与触控
+
+- 正文默认不小于 14px，关键药品名和服药状态优先级高于装饰与辅助说明。数字使用等宽数字，长药名允许自然换行。
+- 形状按 extraSmall 4px、small 8px、medium 12px、large 16px、extraLarge 28px 和 full 圆形建立刻度。页面根据内容层级选择刻度，不为每个组件另造圆角值。
+- 可交互热区至少 48px。标签、时段和状态胶囊保持单行。
+- 主要页面用轻快而短的状态变化。大面积面板不做弹跳；系统减少动态效果时移除位移动画。
+
+### 分阶段落地
+
+1. **设计系统**：先统一语义颜色、字阶、形状、表面与动效令牌，再同步 CSS primitives 和 Compose theme。
+2. **代表页面**：从今日服药页开始，接入真实排程、服药打卡、撤销和通知关闭，然后扩展药品、库存、分药、历史和设置。
+3. **平台迁移**：Compose 页面与现有数据服务共用稳定边界。数据库迁移必须可重复、可回滚并验证数据数量与关键字段。
+4. **入口切换**：仅在核心业务、提醒、同步、AI、备份和升级链路完成真实设备验收后切换 Android 主入口。
 
 ---
 
@@ -36,7 +73,7 @@ graph LR
   B --> B4[零模糊滤镜 / 极致流畅 60fps]
   
   C --> C1[最小字号 14px 底线]
-  C --> C2[触控热区 ≥ 44px]
+  C --> C2[触控热区 ≥ 48px]
   C --> C3[高对比色彩矩阵 ≥ 4.5:1]
   C --> C4[200% 弹性无损缩放]
 ```
@@ -65,11 +102,9 @@ graph LR
 
 #### 品牌主色 (Brand & Accents)
 - **Primary / 品牌主色**：
-  - 浅色：`--color-primary: #236a55` (清爽青绿，沉稳高对比) | 渐变：`--color-primary-gradient: linear-gradient(135deg, #236a55 0%, #175940 100%)` | 按下态：`--color-primary-pressed: #175940`
-  - 深色：`--color-primary: #48a88c` (柔和草青) | 渐变：`linear-gradient(135deg, #48a88c 0%, #368f74 100%)` | 按下态：`--color-primary-pressed: #368f74`
-- **Hero / 层次渐变**：
-  - 浅色：`--color-hero-gradient: linear-gradient(135deg, #236a55 0%, #34785c 50%, #4a8c72 100%)`
-  - 深色：`linear-gradient(135deg, #48a88c 0%, #57b594 50%, #74d6a2 100%)`
+  - 浅色使用 `--color-primary: #236a55` 和 `--color-primary-pressed: #175940`，保持清爽青绿与高对比。
+  - 深色使用 `--color-primary: #48a88c` 和 `--color-primary-pressed: #368f74`，适配深色背景。
+- **Hero / 重点表面**：根据文字对比度使用 `primary` 或 `primaryContainer` 纯色填充。层级由字号、形状、留白和表面明度建立，不使用装饰渐变。
 - **Soft / 强调浅底**：
   - 浅色：`--color-primary-soft: #e3ede6` | 深色：`--color-primary-soft: #183329`
 - **On-Primary / 主色上文本**：
@@ -149,7 +184,7 @@ graph LR
 
 ### 2.4 间距、圆角与热区 (Spacing, Radii & Tap Targets)
 
-- **触控热区基准**：`--tap: 44px`（所有可点击元素的点击盒模型严格不得小于 44×44 CSS px）。
+- **触控热区基准**：`--tap: 48px`（所有可点击元素的点击盒模型严格不得小于 48×48 CSS px）。
 - **间距递进 (Spacing Token)**：
   - `--space-1: 4px` (微距、图标与文字内嵌微调)
   - `--space-2: 8px` (紧凑元素间距、输入框内边距)
@@ -160,10 +195,10 @@ graph LR
   - `--space-7: 32px` (大模块留白)
   - `--space-8: 40px` (页面底部留白)
 - **圆角层级 (Border Radii)**：
-  - `--radius-sm: 10px` (输入框、紧凑小按钮、选项条目)
-  - `--radius-md: 16px` (标准卡片、折叠面板、对话框主卡)
-  - `--radius-lg: 20px` (主操作大卡片、浮动弹窗主体)
-  - `--radius-xl: 26px` (今日主面板、大尺寸悬浮层、底部抽屉顶角)
+  - `--radius-sm: 8px` (输入框、紧凑小按钮、选项条目)
+  - `--radius-md: 12px` (标准卡片、折叠面板、对话框主卡)
+  - `--radius-lg: 16px` (主操作大卡片、浮动弹窗主体)
+  - `--radius-xl: 28px` (今日主面板、大尺寸悬浮层、底部抽屉顶角)
   - `--radius-full: 999px` (胶囊 Pill、徽标 Badge、圆形图标)
 
 ---
@@ -179,13 +214,13 @@ graph LR
   - 使用 `flex-wrap: wrap` 与 `min-inline-size: 0` 保证在系统字体放大至 200% 时，药品名称、剂量单位和打卡按钮自动向下折行，不破坏布局。
 
 ### 3.2 触控目标与无障碍热区 (WCAG 2.5.5)
-- 所有独立交互元素（按钮、开关、Tab 选项、列表展开 Chevron、Chip 胶囊）必须满足 `min-block-size: var(--tap)` (44px)。
-- 视觉紧凑的次级小图标（如 24px 的删除图标），必须通过伪元素或透明内边距扩展至 44px 的有效命中区域：
+- 所有独立交互元素（按钮、开关、Tab 选项、列表展开 Chevron、Chip 胶囊）必须满足 `min-block-size: var(--tap)` (48px)。
+- 视觉紧凑的次级小图标（如 24px 的删除图标），必须通过伪元素或透明内边距扩展至 48px 的有效命中区域：
   ```css
   .icon-btn-compact {
     inline-size: 24px;
     block-size: 24px;
-    padding: 10px; /* 实际触控区 44x44px */
+    padding: 12px; /* 实际触控区 48x48px */
   }
   ```
 
@@ -242,7 +277,7 @@ flowchart TD
 | **描边按钮 (Outlined)** | `.btn.outlined` | 白色实底 + 1px 主色边框 | 备选操作、更换照片、重试 |
 | **危险按钮 (Danger)** | `.ui-button-danger` | 红色背景 (`--color-danger`) + 白字 | 删除药品、清空记录、解绑同步 |
 | **文本按钮 (Text)** | `.btn.text` 或 `.ui-button-text` | 无边框实底 + 主色文字 | 取消、跳过、返回上一步 |
-| **顶栏胶囊 (Topbar Pill)**| `.topbar-pill` | 药丸形态 + 图标 + 文字 (36px高/44px热区) | 顶栏快捷操作（如「+ 添加」、「✦ AI 助手」） |
+| **顶栏胶囊 (Topbar Pill)**| `.topbar-pill` | 药丸形态 + 图标 + 文字 (48px热区) | 顶栏快捷操作（如「+ 添加」、「✦ AI 助手」） |
 
 - **触摸动效**：`.btn:active:not([disabled]) { transform: scale(0.97); }`。
 - **异步加载态**：使用 `withBusyState(btn, asyncFn)` 统一包裹，按钮自动进入 `disabled` 状态并渲染 `spinner()`，严禁手写不一致的加载文字。
@@ -344,7 +379,7 @@ flowchart TD
      - `剩余天数 <= 3 天`：展示红色预警徽标 (`.status-badge-danger: 缺药预警`)。
      - `过期时间 < 30 天`：展示黄色临期徽标 (`.status-badge-warning: 即将过期`)。
 2. **四角盒照裁剪 (Box Photo 4-Corner Crop)**：
-   - 取景器覆盖半透明蒙层 (`--scrim`)，四角提供 44×44px 的可拖拽水滴锚点。
+   - 取景器覆盖半透明蒙层 (`--scrim`)，四角提供 48×48px 的可拖拽水滴锚点。
    - 底部操作栏提供「顺时针旋转 90°」、「自动透视矫正」、「重拍」与「完成裁剪」四项清晰按钮。
 
 ### 5.3 AI 小助手与结构化卡片体系 (AI Assistant & Card System)
@@ -354,7 +389,7 @@ flowchart TD
 1. **全站统一右上角入口与纯全屏形态**：
    - 入口统一为全站顶栏最右侧的「✦ AI 助手」胶囊（`.topbar-ai-pill`），覆盖五大主 Tab（今日 / 药品 / 分药 / 库存含空态 / 我的）及 AI 设置页（`/settings/ai`），彻底移除历史遗留悬浮球 `.ai-launcher`。
    - 点开即进入**纯全屏对话页**（取消半屏浮动与拖拽变形）：`background: var(--color-bg)` 搭配实色顶栏与输入区（`var(--color-surface-solid)` + `1px solid var(--color-border)`）；宽屏自动居中 `780px` 阅读列。
-   - **顶栏状态透明化**：左侧为返回钮 + 盒宝圆像 + 标题与可点击的「当前模型 · 权限模式」直切副行；右侧为「新对话」「历史对话」「更多操作」三枚轻量 44px 图标钮。
+   - **顶栏状态透明化**：左侧为返回钮 + 盒宝圆像 + 标题与可点击的「当前模型 · 权限模式」直切副行；右侧为「新对话」「历史对话」「更多操作」三枚轻量 48px 图标钮。
    - **超时自动开启新对话**：空闲超过 2 小时再次打开时自动开启新一轮对话，旧会话归档保留在「历史对话」抽屉中，可随时切回或单段删除。
 2. **动态场景欢迎页与无气泡文档流**：
    - 空对话态呈现盒宝圆像、时段问候、本地实时药箱态势摘要（待服数 / 低库存提醒）与 2×2 场景引导卡（今日用药安排、拍单/药盒录入、算算该买哪些药、用药安全检查）。
@@ -363,7 +398,7 @@ flowchart TD
    - **用药安排卡 (Schedule Card)**：
      - 采用实色微质感卡片底板，顶部标题栏标示时钟图标与「今日安排」，右上角提供轻量次级「完整日程」跳转按钮。
      - 条目展示药名、剂量以及防折行时段胶囊（`white-space: nowrap; flex-shrink: 0; min-width: max-content;`）。
-     - 待服条目右侧内嵌次级微型「已服」打卡按钮（`.ai-action-btn-sm`）。
+     - 待服条目右侧内嵌次级微型「已服」打卡按钮（`.ai-item-take-btn`），最小热区为 48px。
      - **原位打卡与容错闭环**：点击按钮原地置为禁用与加载态，打卡成功后立即调用通知模块关闭系统对应推送通知，原位切换为绿底已服状态胶囊（`.ai-status-badge.ok`），同时触发全局居中 Toast，并附带「撤销」动作（保留 5 秒）。用户点击撤销即可一键逆转状态并恢复打卡按钮。
    - **服药统计卡 (Stats Card)**：
      - **大数字达成率主角**：卡片核心呈现 32px 大字号达成率（`.ai-stats-hero`，700 字重）。
@@ -375,7 +410,7 @@ flowchart TD
    - **搜索参考卡 (Search Card)**：
      - 淘汰繁重深层的 blockquote 引用块，采用轻量来源小胶囊或链接行展示参考来源，轻盈不压迫。
    - **快捷导航卡 (Navigation Card)**：
-     - 扁平精致卡片，微图标 + 标题 + 说明文案 + 导航箭头，触控热区严格满足 `min-block-size: var(--tap)` (44px)，点击平滑路由跳转。
+     - 扁平精致卡片，微图标 + 标题 + 说明文案 + 导航箭头，触控热区严格满足 `min-block-size: var(--tap)` (48px)，点击平滑路由跳转。
 
 ### 5.4 局域网家庭同步 (LAN Family Sync)
 
@@ -531,3 +566,22 @@ const timeCtrl = createTimeControl({
      npm run build:web
      ```
    - 在 Playwright 四视口测试（320px、390px、平板横屏、桌面）下无溢出与布局撕裂。
+
+### 7.4 Android Jetpack Compose 原生代码映射与验收门禁
+
+```text
+android/app/src/main/java/com/medbox/app/nativeapp/
+├── MainActivity.kt               # 纯原生 LAUNCHER（enableEdgeToEdge、零 WebView 冷启动）
+├── MedboxApp.kt                  # 自适应导航壳（手机 NavigationBar / ≥768dp 平板 NavigationRail）
+├── ui/theme/                     # Color.kt, Type.kt (14sp 底线 + tnum + 关怀大字), Shape.kt, MedboxTheme.kt
+├── ui/components/                # MedboxButtons, MedboxChips, MedboxSegmentedControl, MedboxStepper,
+│                                 # MedboxPickers, MedboxSheetsAndDialogs, MedboxFeedback, MedboxScaffold
+└── ui/{today,medications,sorting,history,inventory,assistant,settings,migration}/
+```
+
+- **Android 原生提交前必跑门禁**：
+  ```powershell
+  cd android
+  .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+  ```
+- **真机 Compose UI 与无障碍门禁**：覆盖 320dp 窄屏、840dp 平板、浅/深色、动态取色、关怀大字 52dp 热区、减弱动效 5 秒撤销、TalkBack 语义角色与 edge-to-edge 安全区。

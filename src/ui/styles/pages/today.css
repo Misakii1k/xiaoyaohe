@@ -65,12 +65,13 @@
   align-items: center;
   gap: 4px;
   padding: 2px 10px;
-  min-block-size: 26px;
+  min-block-size: var(--tap);
   border-radius: var(--radius-full);
   border: 1px solid var(--color-primary);
   background: var(--color-primary-soft);
   color: var(--color-primary);
-  font-size: 12px;
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -119,7 +120,8 @@
 }
 
 .week-range-label {
-  font-size: 12px;
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   color: var(--color-text-muted);
 }
@@ -135,12 +137,12 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
+  inline-size: var(--tap);
+  block-size: var(--tap);
+  border-radius: var(--shape-full);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface-variant);
   cursor: pointer;
   padding: 0;
   transition: background 0.15s ease, color 0.15s ease, transform var(--duration-press) var(--ease-out);
@@ -171,12 +173,13 @@
   flex-direction: column;
   gap: 6px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   color: var(--color-text-muted);
   padding: 9px 0 8px;
-  border-radius: 14px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border-radius: var(--shape-large);
+  background: var(--md-surface-container-low);
+  border: 1px solid var(--md-outline-variant);
   cursor: pointer;
   position: relative;
   transition: transform var(--duration-press) var(--ease-out), background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
@@ -195,19 +198,19 @@
   line-height: 1.1;
 }
 
-/* 选中高亮态：实心墨绿填充与纯白文字 */
+/* 选中日期使用主色容器，保留周历其他日期的阅读层级。 */
 .day.selected {
-  background: var(--color-primary, #236a55);
-  border-color: var(--color-primary, #236a55);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary, #236a55) 25%, transparent);
+  background: var(--md-primary-container);
+  border-color: var(--md-primary);
+  box-shadow: var(--m3-elevation-1);
 }
 
 .day.selected span.day-name {
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--md-on-primary-container);
 }
 
 .day.selected b {
-  color: #ffffff;
+  color: var(--md-on-primary-container);
 }
 
 /* 现实今日小绿点指示器 */
@@ -234,11 +237,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
-  background: var(--color-surface);
-  border-radius: 18px;
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
+  padding: 20px;
+  background: var(--md-surface-container-low);
+  border-radius: var(--shape-extra-large);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: var(--m3-elevation-1);
   gap: var(--space-3, 12px);
 }
 
@@ -261,7 +264,7 @@
 .today-summary .progress-ring.is-full .ring-unit,
 .today-summary .progress-ring.is-done .ring-unit,
 .today-summary .progress-ring .ring-unit.is-full {
-  font-size: 10.5px;
+  font-size: var(--md-label-medium-size);
   margin-left: 1px;
 }
 
@@ -274,25 +277,26 @@
 }
 
 .summary .large {
-  font-size: 32px;
-  line-height: 1.1;
+  font-size: var(--md-headline-medium-size);
+  line-height: var(--md-headline-medium-line);
   letter-spacing: -1px;
   font-weight: 600;
   color: var(--color-text);
 }
 
 .summary .large span {
-  font-size: 18px;
-  color: var(--color-text-muted);
+  font-size: var(--md-title-medium-size);
+  line-height: var(--md-title-medium-line);
+  color: var(--md-on-surface-variant);
   letter-spacing: 0;
   font-weight: 400;
 }
 
 .summary p {
-  font-size: var(--fs-footnote, 13px);
-  color: var(--color-text-muted);
+  font-size: var(--md-body-medium-size);
+  line-height: var(--md-body-medium-line);
+  color: var(--md-on-surface-variant);
   margin: 4px 0 0;
-  line-height: 1.4;
 }
 
 .today-summary.is-all-done {
@@ -308,7 +312,8 @@
   border-radius: var(--radius-full);
   background: var(--color-primary-soft);
   color: var(--color-primary);
-  font-size: 12px;
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -334,7 +339,8 @@
 }
 
 .time-label .tag {
-  font-size: 12px;
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   padding: 3px 8px;
   border-radius: var(--radius-sm, 6px);
@@ -347,11 +353,11 @@
 }
 
 .dose.today-focus-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg, 16px);
-  padding: 16px;
-  box-shadow: var(--shadow-sm);
+  background: var(--md-surface-container-low);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--shape-large-increased);
+  padding: 20px;
+  box-shadow: var(--m3-elevation-1);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -407,7 +413,8 @@
 }
 
 .dose-meta h3 {
-  font-size: 15px;
+  font-size: var(--md-title-medium-size);
+  line-height: var(--md-title-medium-line);
   font-weight: 700;
   color: var(--color-text);
   margin: 0;
@@ -417,14 +424,14 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
-  line-height: 1.35;
+  line-height: var(--md-title-medium-line);
 }
 
 .dose-meta p {
-  font-size: var(--fs-caption, 12px);
-  color: var(--color-text-muted);
+  font-size: var(--md-body-medium-size);
+  line-height: var(--md-body-medium-line);
+  color: var(--md-on-surface-variant);
   margin: 0;
-  line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -441,9 +448,9 @@
 }
 
 .dose-bottom small {
-  font-size: var(--fs-caption, 12px);
-  color: var(--color-text-muted);
-  line-height: 1.4;
+  font-size: var(--md-body-medium-size);
+  color: var(--md-on-surface-variant);
+  line-height: var(--md-body-medium-line);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -452,12 +459,13 @@
 
 .primary.today-primary-btn {
   min-inline-size: 96px;
-  min-block-size: var(--tap, 44px);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  border-radius: var(--radius-md, 10px);
+  min-block-size: max(48px, var(--tap, 44px));
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  border-radius: var(--shape-full);
   padding: 0 18px;
-  font-size: var(--fs-subheadline, 13px);
+  font-size: var(--md-label-large-size);
+  line-height: var(--md-label-large-line);
   font-weight: 600;
   border: none;
   cursor: pointer;
@@ -466,8 +474,8 @@
 }
 
 .primary.today-primary-btn:hover {
-  background: var(--color-primary-hover, #1a5443);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary) 28%, transparent);
+  background: var(--color-primary-pressed, #175940);
+  box-shadow: var(--m3-elevation-1);
 }
 
 .primary.today-primary-btn:active {
@@ -525,13 +533,14 @@
 }
 
 .today-filter-pill {
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  min-block-size: var(--tap, 44px);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface-variant);
+  min-block-size: max(48px, var(--tap, 44px));
   padding: 6px 14px;
-  border-radius: var(--radius-full);
-  font-size: var(--fs-caption, 12px);
+  border-radius: var(--shape-full);
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -545,10 +554,10 @@
 }
 
 .today-filter-pill.active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  border-color: var(--color-primary);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-primary) 25%, transparent);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-color: var(--md-primary);
+  box-shadow: var(--m3-elevation-1);
 }
 
 /* 药品时段列表与卡片 */
@@ -560,11 +569,11 @@
 }
 
 .today-time-group.is-next-focus {
-  background: var(--color-surface-solid);
-  border: 1.5px solid color-mix(in srgb, var(--color-primary) 42%, var(--color-border));
-  border-radius: var(--radius-lg, 16px);
-  padding: 12px;
-  box-shadow: var(--shadow-md);
+  background: var(--md-surface-container-low);
+  border: 1px solid var(--md-primary);
+  border-radius: var(--shape-extra-large);
+  padding: 16px;
+  box-shadow: var(--m3-elevation-1);
 }
 
 .today-time-group.is-completed-group {
@@ -592,9 +601,10 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-full);
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  font-size: 12px;
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
@@ -603,15 +613,15 @@
 }
 
 .today-slot-badge {
-  inline-size: 30px;
-  block-size: 30px;
-  border-radius: 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--shape-medium);
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
   display: grid;
   place-items: center;
   color: var(--color-primary);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--m3-elevation-0);
   flex-shrink: 0;
 }
 
@@ -631,7 +641,8 @@
 }
 
 .today-time-status-pill {
-  font-size: 12px;
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   padding: 3px 10px;
   border-radius: var(--radius-full);
@@ -659,13 +670,14 @@
   min-block-size: var(--tap);
   padding: 0 12px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-primary);
-  font-size: 12px;
+  border: 1px solid var(--md-outline);
+  background: var(--md-surface);
+  color: var(--md-primary);
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--m3-elevation-0);
   transition: transform var(--duration-press) var(--ease-out), background 0.18s ease, box-shadow 0.18s ease;
   white-space: nowrap;
   flex-shrink: 0;
@@ -691,13 +703,14 @@
 }
 
 .today-batch-take-btn.is-primary {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--md-primary);
+  border-color: var(--md-primary);
+  color: var(--md-on-primary);
   padding: 0 16px;
-  font-size: 13px;
+  font-size: var(--md-label-large-size);
+  line-height: var(--md-label-large-line);
   font-weight: 700;
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--color-primary) 28%, transparent);
+  box-shadow: var(--m3-elevation-0);
 }
 
 .today-batch-take-btn.is-primary svg {
@@ -725,14 +738,14 @@
 }
 
 .today-card-item {
-  background: var(--color-surface-solid);
-  border-radius: var(--radius-md, 14px);
-  padding: 12px 14px;
+  background: var(--md-surface);
+  border-radius: var(--shape-large);
+  padding: 16px;
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: var(--m3-elevation-1);
   transition: transform var(--duration-press) var(--ease-out), box-shadow 0.2s ease, opacity 0.28s ease, background 0.25s ease, border-color 0.25s ease;
   cursor: pointer;
 }
@@ -778,10 +791,10 @@
 }
 
 .today-card-name {
-  font-size: var(--fs-headline, 16px);
+  font-size: var(--md-title-medium-size);
+  line-height: var(--md-title-medium-line);
   font-weight: 600;
   color: var(--color-text);
-  line-height: 1.3;
   /* 药名是安全信息：与药品列表一致，完整换行，不做单行省略 */
   white-space: normal;
   overflow: visible;
@@ -789,9 +802,9 @@
 }
 
 .today-card-meta {
-  font-size: var(--fs-caption-sm, 13px);
-  color: var(--color-text-muted);
-  line-height: 1.4;
+  font-size: var(--md-body-medium-size);
+  color: var(--md-on-surface-variant);
+  line-height: var(--md-body-medium-line);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -806,7 +819,8 @@
 
 .today-stock-tag {
   /* 设计规范 caption 底线 14px、严禁 <12px：原 10px 在强光下基本读不清 */
-  font-size: var(--fs-caption-sm, 13px);
+  font-size: var(--md-label-medium-size);
+  line-height: var(--md-label-medium-line);
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 4px;
@@ -858,10 +872,10 @@
 }
 
 .today-radio-btn.taken {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
+  background: var(--md-primary);
+  border-color: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-primary) 18%, transparent);
 }
 
 .today-radio-btn.taken svg {
@@ -883,12 +897,12 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 16px 20px 32px;
+  padding: 20px 24px 32px;
   gap: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg, 16px);
-  box-shadow: var(--shadow-sm);
+  background: var(--md-surface-container-low);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--shape-extra-large);
+  box-shadow: var(--m3-elevation-1);
   /* 让盒宝从卡片顶部探头 */
   position: relative;
   overflow: visible;
@@ -909,14 +923,16 @@
 }
 
 .today-empty-title {
-  font-size: var(--fs-title2, 20px);
+  font-size: var(--md-title-large-size);
+  line-height: var(--md-title-large-line);
   font-weight: 700;
   color: var(--color-text);
 }
 
 .today-empty-sub {
-  font-size: var(--fs-body, 14px);
-  color: var(--color-text-muted);
+  font-size: var(--md-body-large-size);
+  line-height: var(--md-body-large-line);
+  color: var(--md-on-surface-variant);
   max-inline-size: 300px;
   line-height: 1.5;
 }
@@ -924,7 +940,7 @@
 .today-empty-card .btn,
 .today-empty-card button {
   flex: 0 0 auto;
-  min-block-size: var(--tap, 44px);
+  min-block-size: max(48px, var(--tap, 44px));
 }
 
 /* 契约兼容样式 */
@@ -956,11 +972,11 @@
   }
   .day {
     padding: 6px 0 8px;
-    font-size: 12px;
-    border-radius: 10px;
+    font-size: var(--md-label-medium-size);
+    border-radius: var(--shape-large);
   }
   .day b {
-    font-size: 13px;
+    font-size: var(--md-body-large-size);
   }
   .today-summary,
   .today-summary.summary,
@@ -981,7 +997,8 @@
   .primary.today-primary-btn,
   .secondary.today-secondary-btn {
     padding: 0 12px;
-    font-size: 12px;
+    font-size: var(--md-label-large-size);
+    line-height: var(--md-label-large-line);
   }
 }
 
@@ -997,35 +1014,31 @@
 [data-theme='dark'] .today-time-group.is-next-focus,
 [data-theme='dark'] .today-card-item,
 [data-theme='dark'] .day {
-  background: var(--color-surface);
-  border-color: var(--color-border);
+  background: var(--md-surface-container-low);
+  border-color: var(--md-outline-variant);
 }
 
 [data-theme='dark'] .today-time-group.is-next-focus {
-  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+  border-color: var(--md-primary);
 }
 
-/* 暗色下恢复「今日」格的主色填充：上一条 (0,2,0) 的 .day 会把 .current 也刷成 surface，
-   本条 (0,3,0) 更高特异性，确保今日格仍为主色底 + 深色字（on-primary）。 */
+/* 暗色下今日日期保留清晰轮廓，选中日期使用主色容器。 */
 [data-theme='dark'] .day.current {
-  background: var(--color-primary);
   border-color: var(--color-primary);
 }
 
-/* 同理：选中格也会被 .day 覆盖成 surface 底，导致暗色下点选后与未选中格完全同色
-   （实测对比度 1.0，完全看不出选中）。此处恢复主色填充并配深色字。 */
 [data-theme='dark'] .day.selected {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  box-shadow: 0 4px 14px rgba(72, 168, 140, 0.35);
+  background: var(--md-primary-container);
+  border-color: var(--md-primary);
+  box-shadow: var(--m3-elevation-1);
 }
 
 [data-theme='dark'] .day.selected b {
-  color: var(--color-on-primary);
+  color: var(--md-on-primary-container);
 }
 
 [data-theme='dark'] .day.selected span.day-name {
-  color: color-mix(in srgb, var(--color-on-primary) 78%, transparent);
+  color: var(--md-on-primary-container);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1038,7 +1051,7 @@
   }
 }
 
-/* 周切换按钮视觉 32px，点击热区向外扩到 44px */
+/* 周切换按钮使用完整触控热区 */
 .week-nav-btn::before {
   content: '';
   position: absolute;
@@ -1084,7 +1097,7 @@
 
 :root[data-care='on'] .today-summary .progress-ring.is-full .ring-unit,
 :root[data-care='on'] .today-summary .progress-ring.is-done .ring-unit {
-  font-size: 12px;
+  font-size: var(--md-label-medium-size);
 }
 
 :root[data-care='on'] .time-label {
@@ -1105,7 +1118,7 @@
 }
 
 :root[data-care='on'] .day span.day-name {
-  font-size: 12.5px;
+  font-size: var(--md-label-medium-size);
   font-weight: 600;
 }
 
@@ -1190,10 +1203,10 @@
   }
 
   .today-timeline .today-time-group {
-    border-radius: var(--radius-lg);
+    border-radius: var(--shape-extra-large);
     padding: var(--space-3);
-    border: 1px solid var(--color-border);
-    background: var(--color-surface-solid);
+    border: 1px solid var(--md-outline-variant);
+    background: var(--md-surface-container-low);
     gap: 0;
   }
 

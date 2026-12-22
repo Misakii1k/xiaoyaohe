@@ -17,6 +17,15 @@ test('renders assistant card variants, tool trace and code copy without overflow
   await expect(panel.locator('.ai-content-card.is-inventory')).toBeVisible();
   await expect(panel.locator('.ai-content-card.is-stats')).toBeVisible();
   await expect(panel.locator('.ai-content-card.is-search')).toBeVisible();
+  const sourceLinkTargets = await panel.locator('.ai-content-card.is-search > .ai-markdown a').evaluateAll((links) =>
+    links.map((link) => {
+      const rect = link.getBoundingClientRect();
+      const target = getComputedStyle(link, '::after');
+      return rect.height + Math.abs(parseFloat(target.insetBlockStart)) + Math.abs(parseFloat(target.insetBlockEnd));
+    }),
+  );
+  expect(sourceLinkTargets.length).toBeGreaterThan(0);
+  expect(sourceLinkTargets.every((height) => height >= 47.5)).toBe(true);
   await expect(panel.locator('.ai-bubble .ai-content-card')).toHaveCount(0);
 
   const layout = await page.evaluate(() => {
@@ -160,7 +169,7 @@ test('places the unified AI assistant pill at the top-right across all primary t
     // AI 助手必须是顶栏中最靠右的按钮，且无横向溢出、无旧悬浮球
     expect(metrics!.pillRight).toBeGreaterThanOrEqual(metrics!.maxRight - 1);
     expect(metrics!.pillRight).toBeLessThanOrEqual(metrics!.viewportWidth + 1);
-    expect(metrics!.pillHeight).toBeGreaterThanOrEqual(44);
+    expect(metrics!.pillHeight).toBeGreaterThanOrEqual(48);
     expect(metrics!.bodyWidth).toBeLessThanOrEqual(metrics!.viewportWidth);
     expect(metrics!.launcherCount).toBe(0);
   }

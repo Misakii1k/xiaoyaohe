@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -43,7 +44,8 @@ object AlarmAudioPlayer {
     fun start(context: Context) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("medication_alarm_v1", Context.MODE_PRIVATE)
-        val ringtonePref = prefs.getString("alarm_ringtone", "morning_energy") ?: "morning_energy"
+        val rawPref = prefs.getString("alarm_ringtone", "system")?.trim().orEmpty()
+        val ringtonePref = if (rawPref.isEmpty() || rawPref == "morning_energy") "system" else rawPref
 
         // 防重入：若当前已在播放相同铃声，保持播放，避免界面拉起时声音卡顿打断
         if (active && currentPlayingPref == ringtonePref && (mediaPlayer != null || ringtone != null)) {
@@ -97,61 +99,32 @@ object AlarmAudioPlayer {
             Log.w(TAG, "Failed to inspect or adjust alarm stream volume", t)
         }
 
-        var playedCustom = false
-        if (ringtonePref == "morning_energy") {
-            try {
-                val resId = appContext.resources.getIdentifier("morning_energy", "raw", appContext.packageName)
-                val targetResId = if (resId != 0) resId else R.raw.morning_energy
-                if (targetResId != 0) {
-                    val attributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-
-                    val afd = appContext.resources.openRawResourceFd(targetResId)
-                    if (afd != null) {
-                        val mp = MediaPlayer().apply {
-                            setAudioAttributes(attributes)
-                            setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                            isLooping = true
-                            prepare()
-                            start()
-                        }
-                        afd.close()
-                        mediaPlayer = mp
-                        playedCustom = true
-                        currentPlayingPref = ringtonePref
-                    }
+        // 全部使用 Android 系统原声：优先播放用户选定的系统铃声 URI，未选或失效时回退系统默认闹钟铃声
+        try {
+            if (ringtonePref != "silent") {
+                var alertUri: Uri? = if (ringtonePref != "system") {
+                    runCatching { Uri.parse(ringtonePref) }.getOrNull()
+                } else {
+                    null
                 }
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to start custom morning_energy via openRawResourceFd, trying fallback", t)
-                try {
-                    val mp = MediaPlayer.create(appContext, R.raw.morning_energy)
-                    if (mp != null) {
-                        @Suppress("DEPRECATION")
-                        mp.setAudioStreamType(AudioManager.STREAM_ALARM)
-                        mp.isLooping = true
-                        mp.start()
-                        mediaPlayer = mp
-                        playedCustom = true
-                        currentPlayingPref = ringtonePref
-                    }
-                } catch (t2: Throwable) {
-                    Log.e(TAG, "Failed to start custom morning_energy MediaPlayer fallback", t2)
+                if (alertUri == null) {
+                    alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 }
-            }
-        }
-
-        if (!playedCustom) {
-            try {
-                var alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 if (alertUri == null) {
                     alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 }
                 if (alertUri == null) {
                     alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 }
-                val r = if (alertUri != null) RingtoneManager.getRingtone(appContext, alertUri) else null
+                var r = if (alertUri != null) RingtoneManager.getRingtone(appContext, alertUri) else null
+                if (r == null && ringtonePref != "system") {
+                    val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    if (fallbackUri != null) {
+                        r = RingtoneManager.getRingtone(appContext, fallbackUri)
+                    }
+                }
                 if (r != null) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         r.audioAttributes = AudioAttributes.Builder()
@@ -168,11 +141,11 @@ object AlarmAudioPlayer {
                     } catch (ignored: Throwable) {}
                     r.play()
                     ringtone = r
-                    currentPlayingPref = "system"
+                    currentPlayingPref = ringtonePref
                 }
-            } catch (t: Throwable) {
-                Log.e(TAG, "Failed to start ringtone", t)
             }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to start system ringtone", t)
         }
 
         try {

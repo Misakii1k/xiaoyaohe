@@ -22,7 +22,17 @@
 .inventory-overview-header {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 14px;
+  inline-size: 100%;
+  min-block-size: var(--tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
 .inventory-shield-badge {
@@ -450,7 +460,9 @@
 }
 
 .inventory-preset-pill {
-  padding: 5px 12px;
+  min-inline-size: var(--tap);
+  min-block-size: var(--tap);
+  padding: 0 12px;
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -561,13 +573,7 @@
 
 /* 按钮条上方留一段淡出，滚动时下面的字段看起来是「滚进去」而不是被硬切。 */
 .inventory-sheet-actions::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 100%;
-  block-size: 14px;
-  background: linear-gradient(to top, var(--color-surface-solid), transparent);
-  pointer-events: none;
+  content: none;
 }
 
 .inventory-sheet-actions > .ui-button {
@@ -585,7 +591,7 @@
 .inventory-sheet-number input,
 .inventory-sheet-field input {
   inline-size: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   padding: 0 var(--space-3);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -674,7 +680,7 @@
 
 .inventory-picker-search {
   inline-size: 100%;
-  min-block-size: 44px;
+  min-block-size: var(--tap);
   padding-inline-start: 40px;
   padding-inline-end: 38px;
   background: var(--color-surface-muted);
@@ -1050,7 +1056,7 @@
 .inventory-adjust-controls > input {
   flex: 1 1 auto;
   min-inline-size: 0;
-  min-block-size: 42px;
+  min-block-size: var(--tap);
   padding: 0 var(--space-3);
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
@@ -2237,7 +2243,7 @@
 
 .review-unit-input {
   inline-size: 56px;
-  min-block-size: 40px;
+  min-block-size: var(--tap);
   padding: 0 8px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
@@ -2297,4 +2303,55 @@
 
 .review-expiry-copy {
   line-height: 1.45;
+}
+
+/* Material 3 Expressive inventory overview and item hierarchy */
+.inventory-overview-card {
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+}
+.inventory-overview-title { font-size: var(--fs-title3); line-height: 1.35; }
+.inventory-overview-subtitle { font-size: var(--fs-footnote); }
+.inventory-stats-row { gap: var(--space-2); padding-block-start: var(--space-3); }
+.inventory-stat-label { font-size: var(--fs-caption); }
+.inventory-stat-val { font-size: var(--fs-title3); }
+.inventory-filter-pill {
+  min-block-size: 48px;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  font-size: var(--fs-footnote);
+}
+.inventory-filter-pill.active { box-shadow: none; }
+.inventory-card-item {
+  min-block-size: 80px;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+}
+.inventory-card-thumb { border-radius: var(--radius-lg); }
+.inventory-card-name { font-size: var(--fs-subheadline); line-height: 1.4; }
+.inventory-card-spec,
+.inventory-card-days { font-size: var(--fs-footnote); line-height: 1.4; }
+.inventory-status-pill {
+  min-block-size: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
+}
+.inventory-search-input-wrap .search-icon { inset-inline-start: var(--space-4); }
+.inventory-filter-btn { border-radius: var(--radius-lg); box-shadow: none; }
+[data-theme='dark'] .inventory-overview-card,
+[data-theme='dark'] .inventory-card-item,
+[data-theme='dark'] .inventory-filter-pill {
+  background: var(--color-surface-solid);
+  border-color: var(--color-border);
+}
+[data-theme='dark'] .inventory-filter-pill.active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
 }

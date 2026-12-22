@@ -1,0 +1,1089 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "285087e20f7c5c5da8ad4c12ba53c237",
+    "entities": [
+      {
+        "tableName": "medications",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `dosage_text` TEXT NOT NULL, `amount_per_dose` TEXT NOT NULL, `dose_quantity` REAL, `dose_unit` TEXT, `dose_source_text` TEXT, `dose_review_required` INTEGER NOT NULL, `dose_migration_suggestion_json` TEXT, `slots_json` TEXT NOT NULL, `meal_rels_json` TEXT NOT NULL, `meal_rels_by_slot_json` TEXT, `days_of_week_json` TEXT NOT NULL, `reminder_mode` TEXT NOT NULL, `inventory_json` TEXT, `expiry_local_date` TEXT, `expiry_source_timestamp` INTEGER, `identity_json` TEXT, `pre_deduction_json` TEXT, `last_pre_deducted_at` INTEGER, `notes` TEXT NOT NULL, `deleted` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `extra_json` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dosageText",
+            "columnName": "dosage_text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amountPerDose",
+            "columnName": "amount_per_dose",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "doseQuantity",
+            "columnName": "dose_quantity",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "doseUnit",
+            "columnName": "dose_unit",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "doseSourceText",
+            "columnName": "dose_source_text",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "doseReviewRequired",
+            "columnName": "dose_review_required",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "doseMigrationSuggestionJson",
+            "columnName": "dose_migration_suggestion_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "slotsJson",
+            "columnName": "slots_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mealRelsJson",
+            "columnName": "meal_rels_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mealRelsBySlotJson",
+            "columnName": "meal_rels_by_slot_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "daysOfWeekJson",
+            "columnName": "days_of_week_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reminderMode",
+            "columnName": "reminder_mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "inventoryJson",
+            "columnName": "inventory_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "expiryLocalDate",
+            "columnName": "expiry_local_date",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "expirySourceTimestamp",
+            "columnName": "expiry_source_timestamp",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "identityJson",
+            "columnName": "identity_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "preDeductionJson",
+            "columnName": "pre_deduction_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastPreDeductedAt",
+            "columnName": "last_pre_deducted_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraJson",
+            "columnName": "extra_json",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_medications_deleted_updated",
+            "unique": false,
+            "columnNames": [
+              "deleted",
+              "updated_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_medications_deleted_updated` ON `${TABLE_NAME}` (`deleted`, `updated_at`)"
+          }
+        ]
+      },
+      {
+        "tableName": "reminder_rules",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `med_id` TEXT NOT NULL, `slot` TEXT NOT NULL, `time` TEXT NOT NULL, `days_of_week_json` TEXT NOT NULL, `cycle_active_days` INTEGER, `cycle_rest_days` INTEGER, `cycle_start_date` TEXT, `cycle_start_needs_review` INTEGER NOT NULL, `reminder_mode` TEXT NOT NULL, `escalate_json` TEXT, `enabled` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `extra_json` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medId",
+            "columnName": "med_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slot",
+            "columnName": "slot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "time",
+            "columnName": "time",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "daysOfWeekJson",
+            "columnName": "days_of_week_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cycleActiveDays",
+            "columnName": "cycle_active_days",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "cycleRestDays",
+            "columnName": "cycle_rest_days",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "cycleStartDate",
+            "columnName": "cycle_start_date",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "cycleStartNeedsReview",
+            "columnName": "cycle_start_needs_review",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reminderMode",
+            "columnName": "reminder_mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "escalateJson",
+            "columnName": "escalate_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "enabled",
+            "columnName": "enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraJson",
+            "columnName": "extra_json",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_reminder_rules_med_id",
+            "unique": false,
+            "columnNames": [
+              "med_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_reminder_rules_med_id` ON `${TABLE_NAME}` (`med_id`)"
+          },
+          {
+            "name": "idx_reminder_rules_deleted_enabled",
+            "unique": false,
+            "columnNames": [
+              "deleted",
+              "enabled"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_reminder_rules_deleted_enabled` ON `${TABLE_NAME}` (`deleted`, `enabled`)"
+          }
+        ]
+      },
+      {
+        "tableName": "intake_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `occurrence_id` TEXT, `schedule_revision_id` TEXT, `source_rule_id` TEXT, `med_id` TEXT NOT NULL, `slot` TEXT NOT NULL, `due_at` INTEGER NOT NULL, `status` TEXT NOT NULL, `acted_at` INTEGER, `pre_deducted` INTEGER NOT NULL, `inventory_delta` REAL, `inventory_operation_log_id` TEXT, `deleted` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `extra_json` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "occurrenceId",
+            "columnName": "occurrence_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "scheduleRevisionId",
+            "columnName": "schedule_revision_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceRuleId",
+            "columnName": "source_rule_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "medId",
+            "columnName": "med_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slot",
+            "columnName": "slot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dueAt",
+            "columnName": "due_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actedAt",
+            "columnName": "acted_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "preDeducted",
+            "columnName": "pre_deducted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "inventoryDelta",
+            "columnName": "inventory_delta",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "inventoryOperationLogId",
+            "columnName": "inventory_operation_log_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraJson",
+            "columnName": "extra_json",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_intake_logs_due_at",
+            "unique": false,
+            "columnNames": [
+              "due_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_intake_logs_due_at` ON `${TABLE_NAME}` (`due_at`)"
+          },
+          {
+            "name": "idx_intake_logs_med_id",
+            "unique": false,
+            "columnNames": [
+              "med_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_intake_logs_med_id` ON `${TABLE_NAME}` (`med_id`)"
+          },
+          {
+            "name": "idx_intake_logs_occurrence_id",
+            "unique": false,
+            "columnNames": [
+              "occurrence_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_intake_logs_occurrence_id` ON `${TABLE_NAME}` (`occurrence_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "schedule_revisions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `med_id` TEXT NOT NULL, `source_rule_id` TEXT NOT NULL, `effective_date` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `slot` TEXT NOT NULL, `time` TEXT NOT NULL, `days_of_week_json` TEXT NOT NULL, `cycle_json` TEXT, `cycle_start_date` TEXT, `dose_json` TEXT, `review_flags_json` TEXT NOT NULL, `snapshot_json` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medId",
+            "columnName": "med_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceRuleId",
+            "columnName": "source_rule_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "effectiveDate",
+            "columnName": "effective_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enabled",
+            "columnName": "enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slot",
+            "columnName": "slot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "time",
+            "columnName": "time",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "daysOfWeekJson",
+            "columnName": "days_of_week_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cycleJson",
+            "columnName": "cycle_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "cycleStartDate",
+            "columnName": "cycle_start_date",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "doseJson",
+            "columnName": "dose_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "reviewFlagsJson",
+            "columnName": "review_flags_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "snapshotJson",
+            "columnName": "snapshot_json",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_schedule_revisions_med_id",
+            "unique": false,
+            "columnNames": [
+              "med_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_schedule_revisions_med_id` ON `${TABLE_NAME}` (`med_id`)"
+          },
+          {
+            "name": "idx_schedule_revisions_rule_effective",
+            "unique": false,
+            "columnNames": [
+              "source_rule_id",
+              "effective_date"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_schedule_revisions_rule_effective` ON `${TABLE_NAME}` (`source_rule_id`, `effective_date`)"
+          }
+        ]
+      },
+      {
+        "tableName": "inventory_operations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `med_id` TEXT NOT NULL, `action` TEXT NOT NULL, `previous_remaining` REAL NOT NULL, `new_remaining` REAL NOT NULL, `delta` REAL NOT NULL, `unit` TEXT NOT NULL, `source` TEXT NOT NULL, `can_undo` INTEGER NOT NULL, `intake_log_id` TEXT, `undone_log_id` TEXT, `note` TEXT, `timestamp` INTEGER NOT NULL, `extra_json` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medId",
+            "columnName": "med_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "action",
+            "columnName": "action",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "previousRemaining",
+            "columnName": "previous_remaining",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "newRemaining",
+            "columnName": "new_remaining",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "delta",
+            "columnName": "delta",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "unit",
+            "columnName": "unit",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canUndo",
+            "columnName": "can_undo",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "intakeLogId",
+            "columnName": "intake_log_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "undoneLogId",
+            "columnName": "undone_log_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraJson",
+            "columnName": "extra_json",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_inventory_ops_med_time",
+            "unique": false,
+            "columnNames": [
+              "med_id",
+              "timestamp"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_inventory_ops_med_time` ON `${TABLE_NAME}` (`med_id`, `timestamp`)"
+          },
+          {
+            "name": "idx_inventory_ops_intake_id",
+            "unique": false,
+            "columnNames": [
+              "intake_log_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_inventory_ops_intake_id` ON `${TABLE_NAME}` (`intake_log_id`)"
+          },
+          {
+            "name": "idx_inventory_ops_undone_id",
+            "unique": false,
+            "columnNames": [
+              "undone_log_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_inventory_ops_undone_id` ON `${TABLE_NAME}` (`undone_log_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "reminder_periods",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`slot` TEXT NOT NULL, `name` TEXT, `is_custom` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `time` TEXT NOT NULL, `extra_times_json` TEXT NOT NULL, `mode` TEXT NOT NULL, `escalate_json` TEXT, `state` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, `extra_json` TEXT, PRIMARY KEY(`slot`))",
+        "fields": [
+          {
+            "fieldPath": "slot",
+            "columnName": "slot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isCustom",
+            "columnName": "is_custom",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enabled",
+            "columnName": "enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "time",
+            "columnName": "time",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraTimesJson",
+            "columnName": "extra_times_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mode",
+            "columnName": "mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "escalateJson",
+            "columnName": "escalate_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraJson",
+            "columnName": "extra_json",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "slot"
+          ]
+        }
+      },
+      {
+        "tableName": "assistant_messages",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `session_id` TEXT, `role` TEXT NOT NULL, `content` TEXT NOT NULL, `blocks_json` TEXT, `tool_steps_json` TEXT, `reasoning` TEXT, `created_at` INTEGER NOT NULL, `extra_json` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "content",
+            "columnName": "content",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blocksJson",
+            "columnName": "blocks_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "toolStepsJson",
+            "columnName": "tool_steps_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "reasoning",
+            "columnName": "reasoning",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraJson",
+            "columnName": "extra_json",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_assistant_messages_created_at",
+            "unique": false,
+            "columnNames": [
+              "created_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_assistant_messages_created_at` ON `${TABLE_NAME}` (`created_at`)"
+          },
+          {
+            "name": "idx_assistant_messages_session_id",
+            "unique": false,
+            "columnNames": [
+              "session_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_assistant_messages_session_id` ON `${TABLE_NAME}` (`session_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "photos",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `med_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `mime_type` TEXT NOT NULL, `file_path` TEXT NOT NULL, `byte_size` INTEGER NOT NULL, `sha256` TEXT NOT NULL, `original_file_path` TEXT, `original_sha256` TEXT, `at` INTEGER NOT NULL, `extra_json` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medId",
+            "columnName": "med_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mimeType",
+            "columnName": "mime_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "filePath",
+            "columnName": "file_path",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "byteSize",
+            "columnName": "byte_size",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sha256",
+            "columnName": "sha256",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originalFilePath",
+            "columnName": "original_file_path",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "originalSha256",
+            "columnName": "original_sha256",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "at",
+            "columnName": "at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extraJson",
+            "columnName": "extra_json",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_photos_med_id",
+            "unique": false,
+            "columnNames": [
+              "med_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_photos_med_id` ON `${TABLE_NAME}` (`med_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "push_states",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `payload_json` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadJson",
+            "columnName": "payload_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_push_states_updated_at",
+            "unique": false,
+            "columnNames": [
+              "updated_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_push_states_updated_at` ON `${TABLE_NAME}` (`updated_at`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_lan_metadata",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `entity_type` TEXT, `entity_id` TEXT, `clock` INTEGER NOT NULL, `device_id` TEXT, `deleted` INTEGER NOT NULL, `payload_json` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entityType",
+            "columnName": "entity_type",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "entityId",
+            "columnName": "entity_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "clock",
+            "columnName": "clock",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deviceId",
+            "columnName": "device_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadJson",
+            "columnName": "payload_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        }
+      },
+      {
+        "tableName": "cloud_sync_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`account_id` TEXT NOT NULL, `cursor` TEXT, `remote_json` TEXT NOT NULL, `base_json` TEXT NOT NULL, `local_hashes_json` TEXT NOT NULL, `pushed_revs_json` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`account_id`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "account_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cursor",
+            "columnName": "cursor",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "remoteJson",
+            "columnName": "remote_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "baseJson",
+            "columnName": "base_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "localHashesJson",
+            "columnName": "local_hashes_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pushedRevsJson",
+            "columnName": "pushed_revs_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "account_id"
+          ]
+        }
+      },
+      {
+        "tableName": "legacy_archive_kv",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`store_name` TEXT NOT NULL, `record_key` TEXT NOT NULL, `payload_json` TEXT NOT NULL, `imported_at` INTEGER NOT NULL, PRIMARY KEY(`store_name`, `record_key`))",
+        "fields": [
+          {
+            "fieldPath": "storeName",
+            "columnName": "store_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordKey",
+            "columnName": "record_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadJson",
+            "columnName": "payload_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "importedAt",
+            "columnName": "imported_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "store_name",
+            "record_key"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '285087e20f7c5c5da8ad4c12ba53c237')"
+    ]
+  }
+}

@@ -689,30 +689,41 @@ describe('release version validation', () => {
         androidVersionCode: 111,
       }),
     ).toEqual({ version: '1.4.3', versionCode: 111 });
+
     expect(
       validateReleaseVersions({
-        packageVersion: '1.5.0',
-        lockVersion: '1.5.0',
-        androidVersionName: '1.5.0',
-        androidVersionCode: 112,
+        packageVersion: '1.5.5',
+        lockVersion: '1.5.5',
+        androidVersionName: '1.5.5',
+        androidVersionCode: 117,
       }),
-    ).toEqual({ version: '1.5.0', versionCode: 112 });
+    ).toEqual({ version: '1.5.5', versionCode: 117 });
+
     expect(
       validateReleaseVersions({
-        packageVersion: '1.5.1',
-        lockVersion: '1.5.1',
-        androidVersionName: '1.5.1',
-        androidVersionCode: 113,
+        packageVersion: '1.5.6',
+        lockVersion: '1.5.6',
+        androidVersionName: '1.5.6',
+        androidVersionCode: 118,
       }),
-    ).toEqual({ version: '1.5.1', versionCode: 113 });
+    ).toEqual({ version: '1.5.6', versionCode: 118 });
+
     expect(
       validateReleaseVersions({
-        packageVersion: '1.5.2',
-        lockVersion: '1.5.2',
-        androidVersionName: '1.5.2',
-        androidVersionCode: 114,
+        packageVersion: '1.5.7',
+        lockVersion: '1.5.7',
+        androidVersionName: '1.5.7',
+        androidVersionCode: 119,
       }),
-    ).toEqual({ version: '1.5.2', versionCode: 114 });
+    ).toEqual({ version: '1.5.7', versionCode: 119 });
+    expect(
+      validateReleaseVersions({
+        packageVersion: '1.6.0',
+        lockVersion: '1.6.0',
+        androidVersionName: '1.6.0',
+        androidVersionCode: 120,
+      }),
+    ).toEqual({ version: '1.6.0', versionCode: 120 });
   });
 
   it('requires plain-language notes for the current release version', () => {
@@ -927,7 +938,7 @@ describe('Android-only distribution contract', () => {
 
     expect(packageJson).toMatchObject({
       name: 'xiaoyaohe',
-      version: '1.5.2',
+      version: '1.6.0',
       description: expect.stringContaining('Android App'),
       dependencies: { qrcode: expect.any(String) },
       devDependencies: { '@types/qrcode': expect.any(String) },

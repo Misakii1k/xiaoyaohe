@@ -7,7 +7,7 @@ import { seedVisualFixtures } from './visual-fixtures';
  * 覆盖 320x700 / 390x844 / 430x932 三个视口：
  *   1. 无水平滚动（页面级）
  *   2. 药品名 / 时段标签 / 状态胶囊不发生中文竖排折行
- *   3. 主 CTA 触控高度 >= 44px（var(--tap)）
+ *   3. 主 CTA 触控高度 >= 48px（var(--tap)）
  *
  * 视口在文件内用 test.use 覆盖，因此不会改动 playwright.config.ts 的既有 project，
  * 也不会让其他 spec 多跑额外视口。
@@ -29,6 +29,34 @@ async function openPage(page: Page, path: string, needsSeed: boolean): Promise<v
   await page.goto(path);
   await page.waitForTimeout(900);
 }
+
+test('primary routes keep visible interactive controls at least 48px in both themes', async ({ page }) => {
+  await seedVisualFixtures(page);
+  const routes = ['/today', '/meds', '/scan', '/inventory', '/history', '/settings', '/settings/appearance', '/settings/reminders', '/settings/ai', '/settings/sync'];
+  const failures: string[] = [];
+
+  for (const theme of ['light', 'dark']) {
+    for (const route of routes) {
+      await page.goto(`/#${route}`);
+      await page.waitForTimeout(250);
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      const undersized = await page.evaluate(() => {
+        const result: string[] = [];
+        const nodes = document.querySelectorAll<HTMLElement>('button:not([hidden]), [role="button"]:not([hidden]), summary:not([hidden])');
+        for (const node of nodes) {
+          const style = getComputedStyle(node);
+          if (style.display === 'none' || style.visibility === 'hidden' || !node.getClientRects().length) continue;
+          const rect = node.getBoundingClientRect();
+          if (rect.width < 47.5 || rect.height < 47.5) result.push(`${node.className || node.tagName} ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`);
+        }
+        return result;
+      });
+      failures.push(...undersized.map((item) => `${theme} ${route}: ${item}`));
+    }
+  }
+
+  expect(failures, failures.join('\n')).toEqual([]);
+});
 
 for (const vp of VIEWPORTS) {
   test.describe(`viewport ${vp.name}`, () => {
@@ -79,26 +107,24 @@ for (const vp of VIEWPORTS) {
       expect(offenders, `疑似竖排折行: ${offenders.join('; ')}`).toHaveLength(0);
     });
 
-    test('今日页 主 CTA 触控高度 >= 44px', async ({ page }: { page: Page }) => {
+    test('今日页可见按钮触控高度 >= 48px', async ({ page }: { page: Page }) => {
       await openPage(page, '/#/today', true);
 
       const small = await page.evaluate(() => {
-        const sels = ['.today-primary-btn', '.today-ai-btn', '.med-fab-add', '.btn'];
         const bad: string[] = [];
-        for (const sel of sels) {
-          for (const el of Array.from(document.querySelectorAll(sel))) {
-            const node = el as HTMLElement;
-            const cs = getComputedStyle(node);
-            if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-            const h = node.getBoundingClientRect().height;
-            const minH = parseFloat(cs.minBlockSize || cs.minHeight || '0');
-            if (h < 44 && minH < 44) bad.push(`${sel} h=${h.toFixed(1)} min=${minH}`);
+        const controls = document.querySelectorAll<HTMLElement>('button:not([hidden]), [role="button"]:not([hidden]), summary:not([hidden])');
+        for (const node of controls) {
+          const cs = getComputedStyle(node);
+          if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+          const rect = node.getBoundingClientRect();
+          if (rect.width < 47.5 || rect.height < 47.5) {
+            bad.push(`${node.className || node.tagName} ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`);
           }
         }
         return bad;
       });
 
-      expect(small, `触控高度不足 44px: ${small.join('; ')}`).toHaveLength(0);
+      expect(small, `触控高度不足 48px: ${small.join('; ')}`).toHaveLength(0);
     });
   });
 }
@@ -300,10 +326,14 @@ test.describe('设置分层页防截断与防重叠回归', () => {
 
       // 每台已配对设备：IP 地址与共用库存按钮不能相交重叠
       const overlaps: string[] = [];
+      const undersizedShares: string[] = [];
       for (const row of Array.from(document.querySelectorAll<HTMLElement>('.lan-sync-peer-row'))) {
         const addr = row.querySelector<HTMLElement>('.lan-sync-peer-addr')?.getBoundingClientRect();
         const pill = row.querySelector<HTMLElement>('.lan-sync-share-pill')?.getBoundingClientRect();
         if (addr && pill) {
+          if (pill.width < 47.5 || pill.height < 47.5) {
+            undersizedShares.push(`${pill.width.toFixed(1)}x${pill.height.toFixed(1)}`);
+          }
           const hitX = addr.right > pill.left - 2 && addr.left < pill.right;
           const hitY = addr.bottom > pill.top && addr.top < pill.bottom;
           if (hitX && hitY) overlaps.push(`addr.right=${addr.right} pill.left=${pill.left}`);
@@ -318,6 +348,7 @@ test.describe('设置分层页防截断与防重叠回归', () => {
       return {
         truncatedTitles,
         overlaps,
+        undersizedShares,
         descToBtnGap,
         docScroll: document.documentElement.scrollWidth,
         docClient: document.documentElement.clientWidth,
@@ -326,6 +357,7 @@ test.describe('设置分层页防截断与防重叠回归', () => {
 
     expect(syncCheck.truncatedTitles).toEqual([]);
     expect(syncCheck.overlaps).toEqual([]);
+    expect(syncCheck.undersizedShares).toEqual([]);
     expect(syncCheck.descToBtnGap).toBeGreaterThanOrEqual(8);
     expect(syncCheck.docScroll).toBeLessThanOrEqual(syncCheck.docClient);
   });

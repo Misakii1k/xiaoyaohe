@@ -8,8 +8,19 @@ ext {
        注意：2.0.x 线全部要求 minCompileSdk=37 + AGP 9.1，Capacitor 8 官方矩阵
        （AGP 8.13 + compileSdk 36）不支持，升级 backdrop 前须先升 Android 工程矩阵。 */
     kotlinVersion = '2.3.10'
+    kspVersion = '2.3.6'
     jbComposeVersion = '1.10.3'
     androidxComposeVersion = '1.10.3'
+    material3Version = '1.4.0'
+    materialIconsVersion = '1.7.8'
+    lifecycleVersion = '2.9.4'
+    coroutinesVersion = '1.10.2'
+    serializationVersion = '1.8.1'
+    roomVersion = '2.7.2'
+    datastoreVersion = '1.2.0'
+    navigationComposeVersion = '2.9.6'
+    workVersion = '2.10.5'
+    okhttpVersion = '4.12.0'
     /* 扫码解除强制提醒：相机 + 条码识别（bundled 版，无需 Firebase） */
     cameraxVersion = '1.6.2'
     mlkitBarcodeVersion = '17.3.0'
