@@ -256,7 +256,7 @@ export function openTextStockInSheet(params: {
   const title = el('h2', { class: 'inventory-sheet-title', text: '文字或订单入库' });
   const hint = el('p', {
     class: 'inventory-sheet-hint',
-    text: '直接输入或粘贴购药清单、网购订单文字，支持按盒/瓶自动换算。',
+    text: '输入或粘贴购药清单、订单文字，支持按盒或按瓶换算。',
   });
 
   const textarea = el('textarea', {
@@ -281,7 +281,7 @@ export function openTextStockInSheet(params: {
         textarea.value = textarea.value.trim() ? `${textarea.value.trim()}\n${clip.trim()}` : clip.trim();
         textarea.focus();
       } catch {
-        toast('无法读取剪贴板，请长按输入框手动粘贴');
+        toast('无法读取剪贴板，请长按输入框粘贴');
       }
     },
   });
@@ -312,7 +312,7 @@ export function openTextStockInSheet(params: {
         busy = undefined;
         const items = reconcileInventorySpeechItems(result.items, meds);
         if (items.length === 0) {
-          toast('没有从文字里识别出药品和数量，请补充药名和数量再试');
+          toast('未识别出药品和数量，请补充后再试');
           return;
         }
         onReview(items, { sourceLabel: '文字订单' });
@@ -374,7 +374,7 @@ export function openBatchManualRestockSheet(params: {
   const title = el('h2', { class: 'inventory-sheet-title', text: '批量按盒 / 按瓶补货' });
   const hint = el('p', {
     class: 'inventory-sheet-hint',
-    text: '点右侧加号快速增加盒数或瓶数，未填过单盒数量的药可直接顺手补填，确认后一次入库。',
+    text: '点击右侧加号增减盒数或瓶数，缺少单盒规格可直接补填。',
   });
 
   const search = el('input', {
@@ -624,7 +624,7 @@ export function openScanStockInSheet(params: {
   const title = el('h2', { class: 'inventory-sheet-title', text: '连续扫码入库' });
   const hint = el('p', {
     class: 'inventory-sheet-hint',
-    text: '对准药盒条码或药监追溯码连续扫，已知药品自动 +1 盒/瓶；扫完点下方按钮统一核对入库。',
+    text: '连续扫描药盒条码，已知药品自动加 1 盒或 1 瓶，扫完统一核对入库。',
   });
 
   const viewport = el('div', { id: containerId, class: 'stockin-scan-viewport' });
@@ -840,7 +840,7 @@ export function openScanStockInSheet(params: {
             });
             const first = reconcileInventorySpeechItems(res.items, meds)[0];
             if (!first) {
-              toast('没认出药名，请直接绑定已有药品或换角度再拍');
+              toast('未识别出药名，请绑定已有药品或换角度重拍');
               return;
             }
             const matched = first.matchedMedId ? meds.find((m) => m.id === first.matchedMedId) : undefined;

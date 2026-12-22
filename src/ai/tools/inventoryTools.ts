@@ -1,6 +1,9 @@
 import {
+  getMed,
+  listLogs,
   listMeds,
   listRules,
+  listScheduleRevisions,
   putMed,
   saveMedicationProfile,
   updateMedicationInventory,
@@ -213,8 +216,20 @@ export const editInventory: AssistantTool = {
         if (logId) {
           const res = await undoInventoryOperation(logId);
           if (res.ok) return res.message;
+          // 绝不绕过撤回冲突校验用旧快照强写覆盖期间新增的库存变动
+          throw new Error(res.message);
         }
-        const restoredMed = structuredClone(latestMed);
+        const current = await getMed(latestMed.id);
+        if (!current) {
+          throw new Error(`找不到药品「${latestMed.name}」，无法撤销`);
+        }
+        if (
+          current.inventory?.remaining !== committedInventory.remaining
+          || current.inventory?.unit !== committedInventory.unit
+        ) {
+          throw new Error(`撤回冲突：「${latestMed.name}」库存已被其他操作更新，请先刷新核对`);
+        }
+        const restoredMed = structuredClone(current);
         restoredMed.inventory = prevInventory ? structuredClone(prevInventory) : undefined;
         await putMed(restoredMed);
         try { await rescheduleMedicationReminders(); } catch { /* 兜底 */ }
@@ -387,7 +402,12 @@ export const batchDeductInventoryTool: AssistantTool = {
   async run(args) {
     const days = Math.max(1, Number(args.days) || 7);
     const name = str(args.medName);
-    const [meds, rules] = await Promise.all([listMeds(), listRules()]);
+    const [meds, rules, revisions, logs] = await Promise.all([
+      listMeds(),
+      listRules(),
+      listScheduleRevisions(),
+      listLogs(),
+    ]);
     let targetMeds = meds.filter((m) => m.inventory && !m.deleted);
     if (name) {
       targetMeds = targetMeds.filter((m) => m.name.toLocaleLowerCase('zh-CN').includes(name.toLocaleLowerCase('zh-CN')));
@@ -396,10 +416,17 @@ export const batchDeductInventoryTool: AssistantTool = {
       return { ok: false, 提示: name ? `没找到带库存且匹配「${name}」的药品` : '当前没有已设置库存的药品' };
     }
 
-    const preview = calculateBatchDeductionPreview(targetMeds, rules, days);
+    const preview = calculateBatchDeductionPreview(targetMeds, rules, days, {
+      revisions: revisions.length > 0 ? revisions : undefined,
+      logs,
+    });
     const deductItems = preview.items
       .filter((i) => i.deductQuantity > 0)
-      .map((i) => ({ medId: i.medId, quantity: i.deductQuantity }));
+      .map((i) => ({
+        medId: i.medId,
+        quantity: i.deductQuantity,
+        ...(i.occurrences?.length ? { preDeductOccurrences: i.occurrences } : {}),
+      }));
 
     if (deductItems.length === 0) {
       return { ok: false, 提示: '选中的药品日均用量均为 0，无需扣减' };
@@ -870,23 +897,26 @@ export const batchRestockInventoryTool: AssistantTool = {
       summary: committedEntries.map((e) => `${e.medName} ${e.prevText} → ${e.nextText}`).join('；'),
       async undo() {
         let restored = 0;
+        const skippedConflicts: string[] = [];
         for (const entry of [...committedEntries].reverse()) {
           if (entry.logId) {
             const res = await undoInventoryOperation(entry.logId);
             if (res.ok) {
               restored += 1;
-              continue;
+            } else {
+              skippedConflicts.push(`${entry.medName}（${res.message}）`);
             }
-          }
-          const latest = (await listMeds()).find((m) => m.id === entry.medId);
-          if (latest) {
-            const restoredMed = structuredClone(latest);
-            restoredMed.inventory = entry.prevInventory ? structuredClone(entry.prevInventory) : undefined;
-            await putMed(restoredMed);
-            restored += 1;
+          } else {
+            skippedConflicts.push(`${entry.medName}（缺少可撤回流水记录）`);
           }
         }
         try { await rescheduleMedicationReminders(); } catch { /* 兜底 */ }
+        if (restored === 0 && skippedConflicts.length > 0) {
+          throw new Error(`未能撤回：${skippedConflicts.join('；')}`);
+        }
+        if (skippedConflicts.length > 0) {
+          return `已撤回 ${restored} 种药品入库；以下因后续有新库存变动未强行覆盖：${skippedConflicts.join('；')}`;
+        }
         return `已撤回本批 ${restored} 种药品的入库记录`;
       },
     });

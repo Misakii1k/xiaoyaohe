@@ -584,7 +584,9 @@ export function mergeInventoryEntryItems(items: readonly InventorySpeechItem[]):
     const key = [
       normalizeEntryKey(item.name),
       normalizeEntryKey(item.inventory.unit),
-      item.entryMode === 'package' ? `pkg:${normalizeEntryKey(item.packageUnit || item.inventory.packageUnit || '盒')}` : 'unit',
+      item.entryMode === 'package'
+        ? `pkg:${normalizeEntryKey(item.packageUnit || item.inventory.packageUnit || '盒')}:${item.inventory.packageQuantity ?? ''}`
+        : 'unit',
     ].join('\u0000');
     if (item.action !== 'add') {
       addIndex.delete(key);

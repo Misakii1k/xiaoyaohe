@@ -137,6 +137,8 @@ export interface MedicationInventory {
   sourceNote?: string;
   /** 最近一次提醒时间，避免低库存提醒刷屏 */
   lastReminderAt?: number;
+  /** 最近一次真实库存字段变更时间戳（独立于药品资料 updatedAt 与低库存提醒时间，防同步误覆盖） */
+  updatedAt?: number;
 }
 
 export type InventorySource = 'manual' | 'ai' | 'intake' | 'wizard' | 'batch' | 'undo';
@@ -168,6 +170,8 @@ export interface InventoryOperationLog {
   undoneLogId?: string;
   /** Device-local intake whose stock effect this operation represents. */
   intakeLogId?: string;
+  /** 本次分药向导或批量预扣关联的具体服药时段 ID 列表，用于多端合并去重与撤回清理。 */
+  occurrenceIds?: string[];
 }
 
 export type MedicationReminderMode = 'strong' | 'fullscreen-short' | 'fullscreen-persistent';
@@ -180,6 +184,16 @@ export const MEDICATION_REMINDER_MODE_LABEL: Record<MedicationReminderMode, stri
 
 export function normalizeMedicationReminderMode(value: unknown): MedicationReminderMode {
   return value === 'fullscreen-short' || value === 'fullscreen-persistent' ? value : 'strong';
+}
+
+export interface MedicationPreDeductionEntry {
+  localDate: LocalDate;
+  occurrenceIds: string[];
+  totalDose: number;
+  doseUnit: string;
+  updatedAt: number;
+  /** 各服药时段对应的已预扣剂量，用于同日剂量变更时的差额补扣与调小提示 */
+  dosesByOccurrenceId?: Record<string, number>;
 }
 
 /** 药品 */
@@ -226,15 +240,9 @@ export interface Medication {
   /** 最近一次分药向导预扣库存的时间戳（UTC 毫秒）；保留用于兼容旧数据。 */
   lastPreDeductedAt?: number;
   /** 当前分药日已成功预扣的具体服药时段，避免补计划后整味药都被误判为已扣。 */
-  preDeduction?: {
-    localDate: LocalDate;
-    occurrenceIds: string[];
-    totalDose: number;
-    doseUnit: string;
-    updatedAt: number;
-    /** 各服药时段对应的已预扣剂量，用于同日剂量变更时的差额补扣与调小提示 */
-    dosesByOccurrenceId?: Record<string, number>;
-  };
+  preDeduction?: MedicationPreDeductionEntry;
+  /** 按日期索引的多日预扣账本（支持提前分明日/一周药盒及跨日防重扣）。 */
+  preDeductionsByDate?: Record<string, MedicationPreDeductionEntry>;
   /** @deprecated 旧字段：with_meal slot + 单值 mealRel；inflateMed 会迁移 */
   mealRel?: 'before' | 'after' | 'with' | 'none';
 }

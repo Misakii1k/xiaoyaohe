@@ -1,6 +1,8 @@
 // 按顺序分药向导：一盒一盒弹卡展示「药盒长什么样、放哪些格、每格几粒」。
 // 逐盒步骤只做引导，完成页确认后由调用方按具体服药时段预扣库存。
-import { SLOT_LABEL, formatMealRels, type MealRel, type Medication, type Slot } from '../db/schema';
+import { SLOT_LABEL, WEEKDAY_LABEL, formatMealRels, type LocalDate, type MealRel, type Medication, type Slot } from '../db/schema';
+import { localDateDayOfWeek } from '../domain/medicationSchedule';
+import { roundStock } from '../features/inventory';
 import {
   getInventoryDeductionMode,
 } from '../features/inventoryDeductionMode';
@@ -24,6 +26,8 @@ import { doseFormLabel } from './MedOnboardWizard';
 
 export interface SortWizardEntry {
   occurrenceId: string;
+  /** 可选：多日分药时标注该时段所属日期（YYYY-MM-DD） */
+  localDate?: LocalDate;
   slot: Slot;
   timeLocal: string;
   /** 每格放多少：结构化剂量或自由文本，空串显示“按医嘱” */
@@ -37,9 +41,15 @@ export interface SortWizardItem {
   med: Medication;
   photoUrl?: string;
   entries: SortWizardEntry[];
-  /** 今天为停药期：这盒今天不用分 */
+  /** 今天或所选时段内均为停药期：这盒不用分 */
   isRest: boolean;
   expired: boolean;
+  /** 所选分药总天数（默认 1；提前分一周药盒时为 7） */
+  totalDays?: number;
+  /** 本味药在所选范围内实际需要分药的日期（已排序去重） */
+  activeDates?: LocalDate[];
+  /** 范围说明，如「明天（12/23）」或「未来 7 天（12/23–12/29）」 */
+  rangeLabel?: string;
 }
 
 /**
@@ -51,13 +61,18 @@ export interface SortWizardSummary {
     medId: string;
     medName: string;
     /** 本次可安全预扣的具体时段；剂量未结构化的时段不会进入此数组。 */
-    entries: Array<{ occurrenceId: string; quantity: number; unit: string }>;
+    entries: Array<{ occurrenceId: string; localDate?: LocalDate; quantity: number; unit: string }>;
     totalDose: number;
     doseUnit?: string;
     /** 实际分装的时段数（不含停药/过期项，包含剂量待复核项） */
     entryCount: number;
   }>;
   completedAt: number;
+}
+
+export interface SortWizardCommitReport {
+  statusText?: string;
+  warnings?: string[];
 }
 
 export interface SortWizardHandle {
@@ -74,14 +89,19 @@ export function buildSortWizardSummary(
       .map((item) => {
         const entries = item.entries.flatMap((entry) =>
           entry.occurrenceId && Number.isFinite(entry.doseQuantity) && (entry.doseQuantity as number) > 0 && entry.doseUnit?.trim()
-            ? [{ occurrenceId: entry.occurrenceId, quantity: entry.doseQuantity as number, unit: entry.doseUnit.trim() }]
+            ? [{
+                occurrenceId: entry.occurrenceId,
+                ...(entry.localDate ? { localDate: entry.localDate } : {}),
+                quantity: entry.doseQuantity as number,
+                unit: entry.doseUnit.trim(),
+              }]
             : [],
         );
         return {
           medId: item.med.id,
           medName: item.med.name,
           entries,
-          totalDose: entries.reduce((sum, entry) => sum + entry.quantity, 0),
+          totalDose: roundStock(entries.reduce((sum, entry) => sum + entry.quantity, 0)),
           doseUnit: entries[0]?.unit,
           entryCount: item.entries.length,
         };
@@ -99,13 +119,17 @@ registerRouteTransitionCleanup(() => {
 
 export function openSortWizard(
   items: readonly SortWizardItem[],
-  options: { onComplete?: (summary: SortWizardSummary) => Promise<void> | void } = {},
+  options: { onComplete?: (summary: SortWizardSummary) => Promise<SortWizardCommitReport | void> | SortWizardCommitReport | void } = {},
 ): SortWizardHandle {
   if (items.length === 0) return { close: () => undefined };
 
   let step = 0; // 0..items.length-1 为逐盒卡，items.length 为完成卡
   let disposed = false;
   let completing = false;
+  let commitPromise: Promise<SortWizardCommitReport | void> | null = null;
+  let commitReport: SortWizardCommitReport | undefined;
+  let summarySubEl: HTMLParagraphElement | null = null;
+  let summaryWarningsEl: HTMLDivElement | null = null;
 
   // 骨架沿用 .med-wizard（进度点/过渡动画共用认药向导那套样式），
   // 弹层生命周期统一交给 openBottomSheet。
@@ -224,7 +248,7 @@ export function openSortWizard(
       photoZone.append(img);
     } else {
       const empty = el('div', { class: 'med-wizard-photo-empty' });
-      empty.append(icon('pill'), el('strong', { html: '还没有药盒照片' }), el('span', { html: '在药品编辑页拍一张，下次照着盒子找' }));
+      empty.append(icon('pill'), el('strong', { html: '还没有药盒照片' }), el('span', { html: '在编辑页拍照，方便对照找药' }));
       photoZone.append(empty);
     }
 
@@ -257,33 +281,122 @@ export function openSortWizard(
     card.append(identity, plan);
 
     if (item.expired) {
-      plan.append(banner('warn', '这盒药已经过了有效期，先别分进盒子，尽快换新的。'));
+      plan.append(banner('warn', '已过有效期，不要分装，尽快更换。'));
     }
 
     if (item.isRest) {
-      plan.append(banner('info', '今天是这味药的停药期，这盒今天不用分。'));
+      const restCopy = (item.totalDays ?? 1) > 1
+        ? `${item.rangeLabel || '这段时间'}停药，不用分装。`
+        : '今天停药，不用分装。';
+      plan.append(banner('info', restCopy));
       return card;
     }
 
-    // 时段格：放哪格、几点吃、每格几粒、饭前饭后
+    const totalDays = item.totalDays ?? 1;
+    const isMultiDay = totalDays > 1;
+    const activeDates = item.activeDates?.length
+      ? item.activeDates
+      : [...new Set(item.entries.map((e) => e.localDate).filter((d): d is LocalDate => Boolean(d)))].sort();
+    const numericEntries = item.entries.filter((e) => Number.isFinite(e.doseQuantity) && (e.doseQuantity as number) > 0 && e.doseUnit?.trim());
+    const totalDose = roundStock(numericEntries.reduce((sum, e) => sum + (e.doseQuantity as number), 0));
+    const totalUnit = numericEntries[0]?.doseUnit?.trim() ?? '';
+
+    if (isMultiDay) {
+      const activeDayCount = activeDates.length || totalDays;
+      const dayDesc = activeDayCount >= totalDays
+        ? `每天分装（共 ${activeDayCount} 天）`
+        : `分装 ${activeDayCount} 天（${activeDates.map((d) => `周${WEEKDAY_LABEL[localDateDayOfWeek(d)]}`).join('、')}）`;
+      const rangeBar = el('div', { class: 'med-wizard-range-bar' });
+      rangeBar.append(
+        el('span', { class: 'med-wizard-range-tag', text: item.rangeLabel || `共 ${totalDays} 天` }),
+        el('span', { class: 'med-wizard-range-desc', text: dayDesc }),
+      );
+      if (totalDose > 0 && totalUnit) {
+        rangeBar.append(el('strong', { class: 'med-wizard-range-total', text: `合计 ${totalDose}${totalUnit}` }));
+      }
+      plan.append(rangeBar);
+    } else if (item.rangeLabel) {
+      const rangeBar = el('div', { class: 'med-wizard-range-bar' });
+      rangeBar.append(el('span', { class: 'med-wizard-range-tag', text: item.rangeLabel }));
+      if (totalDose > 0 && totalUnit) {
+        rangeBar.append(el('strong', { class: 'med-wizard-range-total', text: `合计 ${totalDose}${totalUnit}` }));
+      }
+      plan.append(rangeBar);
+    }
+
+    // 时段格：放哪格、几点吃、每格几粒、饭前饭后；支持多日与同段多条规则
     const slots = el('div', { class: 'med-wizard-slots' });
-    const entryBySlot = new Map(item.entries.map((entry) => [entry.slot, entry]));
+    const entriesBySlot = new Map<Slot, SortWizardEntry[]>();
+    for (const entry of item.entries) {
+      const list = entriesBySlot.get(entry.slot);
+      if (list) list.push(entry);
+      else entriesBySlot.set(entry.slot, [entry]);
+    }
     for (const slot of SLOT_ORDER) {
-      const entry = entryBySlot.get(slot);
-      const cell = el('div', { class: 'med-wizard-slot' + (entry ? ' is-active' : '') });
+      const slotEntries = entriesBySlot.get(slot) ?? [];
+      const first = slotEntries[0];
+      const cell = el('div', { class: 'med-wizard-slot' + (first ? ' is-active' : '') });
       cell.append(icon(SLOT_ICON[slot]));
       cell.append(el('span', { class: 'med-wizard-slot-name', html: SLOT_LABEL[slot] }));
-      if (entry) {
-        cell.append(el('strong', { class: 'med-wizard-slot-amount', text: entry.doseLabel || '按医嘱' }));
-        const extra = [entry.timeLocal, formatMealRels(entry.mealRels)].filter(Boolean).join(' ');
-        if (extra) cell.append(el('span', { class: 'med-wizard-slot-meal', text: extra }));
+      if (first) {
+        if (isMultiDay) {
+          cell.append(el('strong', { class: 'med-wizard-slot-amount', text: first.doseLabel || '按医嘱' }));
+          cell.append(el('span', { class: 'med-wizard-slot-count', text: `×${slotEntries.length}格` }));
+          const uniqueTimes = [...new Set(slotEntries.map((e) => e.timeLocal))];
+          const extra = [uniqueTimes.slice(0, 2).join('/'), formatMealRels(first.mealRels)].filter(Boolean).join(' ');
+          if (extra) cell.append(el('span', { class: 'med-wizard-slot-meal', text: extra }));
+        } else if (slotEntries.length > 1) {
+          const allHaveNum = slotEntries.every((e) => Number.isFinite(e.doseQuantity) && e.doseUnit?.trim());
+          const slotUnit = first.doseUnit?.trim() ?? '';
+          const sumDose = allHaveNum ? roundStock(slotEntries.reduce((s, e) => s + (e.doseQuantity as number), 0)) : 0;
+          const label = sumDose > 0 && slotUnit
+            ? `${slotEntries.length}次 共${sumDose}${slotUnit}`
+            : `${slotEntries.length}次 ${first.doseLabel || '按医嘱'}`;
+          cell.append(el('strong', { class: 'med-wizard-slot-amount', text: label }));
+          const extra = [slotEntries.map((e) => e.timeLocal).join('、'), formatMealRels(first.mealRels)].filter(Boolean).join(' ');
+          if (extra) cell.append(el('span', { class: 'med-wizard-slot-meal', text: extra }));
+        } else {
+          cell.append(el('strong', { class: 'med-wizard-slot-amount', text: first.doseLabel || '按医嘱' }));
+          const extra = [first.timeLocal, formatMealRels(first.mealRels)].filter(Boolean).join(' ');
+          if (extra) cell.append(el('span', { class: 'med-wizard-slot-meal', text: extra }));
+        }
       } else {
         cell.append(el('span', { class: 'med-wizard-slot-amount is-none', html: '—' }));
       }
       slots.append(cell);
     }
-    plan.append(el('h4', { class: 'med-wizard-plan-title', text: '分装时段与用量' }), slots);
+    plan.append(el('h4', { class: 'med-wizard-plan-title', text: isMultiDay ? '每格分装用量与格数' : '分装时段与用量' }), slots);
     return card;
+  }
+
+  function renderCommitReport(): void {
+    if (summarySubEl && commitReport?.statusText) {
+      summarySubEl.textContent = commitReport.statusText;
+    }
+    if (summaryWarningsEl) {
+      summaryWarningsEl.replaceChildren();
+      const warnings = commitReport?.warnings ?? [];
+      summaryWarningsEl.hidden = warnings.length === 0;
+      for (const msg of warnings) {
+        summaryWarningsEl.append(banner('warn', msg));
+      }
+    }
+  }
+
+  function commitOnce(): Promise<SortWizardCommitReport | void> {
+    if (!commitPromise) {
+      const summary = buildSortWizardSummary(items);
+      commitPromise = Promise.resolve(options.onComplete?.(summary))
+        .then((report) => {
+          if (report && typeof report === 'object') {
+            commitReport = report;
+            if (!disposed) renderCommitReport();
+          }
+          return report;
+        })
+        .catch(() => undefined);
+    }
+    return commitPromise;
   }
 
   function buildSummary(): HTMLElement {
@@ -291,13 +404,22 @@ export function openSortWizard(
     const check = el('div', { class: 'med-wizard-check', 'aria-hidden': 'true' } as any);
     check.append(icon('check'));
     const sorted = items.filter((item) => !item.isRest && !item.expired).length;
-    const title = el('h3', { class: 'med-wizard-name', html: `${sorted} 盒药都分好了` });
+    const rangePrefix = items.find((item) => item.rangeLabel)?.rangeLabel;
+    const title = el('h3', {
+      class: 'med-wizard-name',
+      text: rangePrefix ? `${rangePrefix} · ${sorted} 盒药都分好了` : `${sorted} 盒药都分好了`,
+    });
+    const defaultSub = getInventoryDeductionMode() === 'intake'
+      ? '分药不扣库存，确认服药后再扣减。'
+      : '正在结算库存…';
     const sub = el('p', {
       class: 'med-wizard-sub',
-      text: getInventoryDeductionMode() === 'intake'
-        ? '到点会提醒服药；本次分药不扣库存，在「今天」确认服药后再扣减。'
-        : '到点会提醒服药；完成分药后将自动扣减库存，确认服药时不重复扣。',
-    });
+      text: commitReport?.statusText ?? defaultSub,
+    }) as HTMLParagraphElement;
+    summarySubEl = sub;
+    const warningsBox = el('div', { class: 'med-wizard-summary-warnings' }) as HTMLDivElement;
+    warningsBox.hidden = true;
+    summaryWarningsEl = warningsBox;
     const list = el('div', { class: 'med-wizard-summary-list' });
     for (const item of items) {
       const row = el('div', { class: 'med-wizard-summary-row' });
@@ -310,20 +432,28 @@ export function openSortWizard(
         thumb.append(icon('pill'));
       }
       const copy = el('div', { class: 'med-wizard-summary-copy' });
+      const uniqueSlots = [...new Set(item.entries.map((entry) => SLOT_LABEL[entry.slot]))];
+      const numericEntries = item.entries.filter((e) => Number.isFinite(e.doseQuantity) && (e.doseQuantity as number) > 0 && e.doseUnit?.trim());
+      const itemTotal = roundStock(numericEntries.reduce((sum, e) => sum + (e.doseQuantity as number), 0));
+      const itemUnit = numericEntries[0]?.doseUnit?.trim() ?? '';
+      const totalSuffix = (item.totalDays ?? 1) > 1 && itemTotal > 0 && itemUnit
+        ? ` · 共 ${itemTotal}${itemUnit}`
+        : '';
       copy.append(
         el('strong', { text: item.med.name }),
         el('span', {
           text: item.isRest
-            ? '今天停药，没有分'
+            ? '所选时间停药，没有分'
             : item.expired
               ? '药品已过期，没有分'
-              : item.entries.map((entry) => SLOT_LABEL[entry.slot]).join('、') || '时段待补',
+              : (uniqueSlots.join('、') || '时段待补') + totalSuffix,
         }),
       );
       row.append(thumb, copy);
       list.append(row);
     }
-    view.append(check, title, sub, list);
+    view.append(check, title, sub, warningsBox, list);
+    renderCommitReport();
     return view;
   }
 
@@ -351,17 +481,19 @@ export function openSortWizard(
     stage.append(view);
     stage.scrollTop = 0;
     updateChrome();
+    // 进入「都分好了」汇总页即刻落账（幂等单次），避免用户看到「都分好了」直接返回/关闭导致漏扣库存。
+    if (step >= items.length) {
+      void commitOnce();
+    }
     speakCurrentStep();
   }
 
   function complete(navigateToToday: boolean): void {
     if (disposed || completing) return;
     completing = true;
-    const summary = buildSortWizardSummary(items);
-    dispose();
-    void Promise.resolve(options.onComplete?.(summary))
-      .catch(() => undefined)
+    void commitOnce()
       .finally(() => {
+        dispose();
         if (navigateToToday) navigate('/today');
       });
   }

@@ -11,6 +11,7 @@ import {
 import {
   defaultEscalate,
   type InventoryOperationLog,
+  type InventorySource,
   type Medication,
   type MedicationReminderMode,
   type ReminderRule,
@@ -107,6 +108,7 @@ function inventoriesEqual(left: Medication['inventory'], right: Medication['inve
   return left.remaining === right.remaining
     && left.unit === right.unit
     && left.packageQuantity === right.packageQuantity
+    && left.packageUnit === right.packageUnit
     && left.lowThreshold === right.lowThreshold
     && left.sourceNote === right.sourceNote
     && left.lastReminderAt === right.lastReminderAt;
@@ -161,7 +163,13 @@ export async function saveMedicationProfile(
   draft: Medication,
   options:
     | { isNew: true }
-    | { isNew: false; expectedInventory?: Medication['inventory']; expectedProfile: Medication },
+    | {
+        isNew: false;
+        expectedInventory?: Medication['inventory'];
+        expectedProfile: Medication;
+        inventorySource?: InventorySource;
+        inventorySourceNote?: string;
+      },
 ): Promise<MedicationProfileCommitResult> {
   const d = await db();
   const tx = d.transaction(['meds', 'inventoryLogs'], 'readwrite');
@@ -171,11 +179,17 @@ export async function saveMedicationProfile(
     const stored = await medStore.get(draft.id);
     if (options.isNew) {
       if (stored) throw new MedicationInventoryError('inventory-conflict', '该药品已存在，请刷新后重试');
+      const now = Date.now();
       const created = normalizeMedication(structuredClone(draft));
-      created.updatedAt = Date.now();
+      if (created.inventory) {
+        created.inventory.updatedAt = now;
+      }
+      created.updatedAt = now;
       delete (created as Medication & { mealRel?: unknown }).mealRel;
       await medStore.put(created);
       await tx.done;
+      notifyDataChanged('meds');
+      if (created.inventory) notifyDataChanged('inventory');
       return { med: created };
     }
     if (!stored) throw new MedicationIntakeError('medication-not-found', '找不到对应药品');
@@ -199,8 +213,14 @@ export async function saveMedicationProfile(
       )) {
         throw new MedicationInventoryError('invalid-intent', '库存数量或单位无效');
       }
+      const now = Date.now();
       committedInventory = draft.inventory
-        ? { ...structuredClone(draft.inventory), remaining: roundStock(draft.inventory.remaining), unit: draft.inventory.unit.trim() }
+        ? {
+            ...structuredClone(draft.inventory),
+            remaining: roundStock(draft.inventory.remaining),
+            unit: draft.inventory.unit.trim(),
+            updatedAt: now,
+          }
         : undefined;
       const previousRemaining = fresh.inventory?.remaining ?? 0;
       const nextRemaining = committedInventory?.remaining ?? 0;
@@ -215,8 +235,8 @@ export async function saveMedicationProfile(
         newRemaining: nextRemaining,
         delta,
         unit: committedInventory?.unit || fresh.inventory?.unit || '片',
-        source: 'manual',
-        sourceNote: '编辑药品时修改库存',
+        source: options.inventorySource ?? 'manual',
+        sourceNote: options.inventorySourceNote ?? '编辑药品时修改库存',
         timestamp: nextInventoryOperationTimestamp(medLogs),
         canUndo: delta !== 0 && Boolean(
           fresh.inventory
@@ -231,6 +251,7 @@ export async function saveMedicationProfile(
       ...structuredClone(draft),
       // 分药预扣由库存事务维护，不属于编辑页草稿；保存资料时始终保留数据库新值。
       preDeduction: fresh.preDeduction ? structuredClone(fresh.preDeduction) : undefined,
+      preDeductionsByDate: fresh.preDeductionsByDate ? structuredClone(fresh.preDeductionsByDate) : undefined,
       lastPreDeductedAt: fresh.lastPreDeductedAt,
       inventory: committedInventory,
       updatedAt: Date.now(),
@@ -239,6 +260,8 @@ export async function saveMedicationProfile(
     await medStore.put(committed);
     if (inventoryLog) await inventoryLogStore.put(inventoryLog);
     await tx.done;
+    notifyDataChanged('meds');
+    if (inventoryEdited || inventoryLog) notifyDataChanged('inventory');
     return { med: committed, inventoryLog };
   } catch (error) {
     try { tx.abort(); } catch { /* Transaction may already be closed. */ }

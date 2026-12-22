@@ -12,11 +12,13 @@ import {
 import type { PanelChip } from '../pages/settings/types';
 
 const statusEvent = 'medbox:sync-status';
+const PASSIVE_VISIBILITY_SYNC_COOLDOWN_MS = 30_000;
 let current: { id: string; status: string; conflicts: Conflict[] } | undefined;
 let pending = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let started = false;
 let failures = 0;
+let lastSuccessSyncAt = 0;
 
 const CORE_CATEGORIES: Category[] = ['medicine', 'periods', 'photos', 'profile'];
 const EXTRA_CATEGORIES: Category[] = ['appearance', 'chats', 'providers', 'secrets'];
@@ -86,6 +88,7 @@ async function execute(action: Action, expected?: Session) {
       },
     });
     failures = 0;
+    lastSuccessSyncAt = Date.now();
     const at = new Date().toLocaleString();
     localStorage.setItem('medbox.sync.at.' + user.id, at);
     const mergeHint = autoMerged > 0 ? `（已自动合并 ${autoMerged} 项最新数据）` : '';
@@ -123,7 +126,9 @@ export function startCloudSync() {
     schedule();
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) schedule();
+    if (!document.hidden && Date.now() - lastSuccessSyncAt >= PASSIVE_VISIBILITY_SYNC_COOLDOWN_MS) {
+      schedule();
+    }
   });
   setInterval(() => {
     if (!document.hidden && navigator.onLine) schedule();
@@ -352,7 +357,7 @@ export function createCloudSyncSections(user: Session, signal?: AbortSignal): Cl
       el('label', { class: 'cloud-sheet-row' }, [
         el('span', { class: 'cloud-sheet-row-copy' }, [
           el('span', { class: 'cloud-sheet-row-title', text: '每天同步后备份一次' }),
-          el('span', { class: 'cloud-sheet-row-sub', text: '内容未变动时复用最近备份，默认保留 30 天' }),
+          el('span', { class: 'cloud-sheet-row-sub', text: '内容未变化时复用最近备份，保留 30 天' }),
         ]),
         dailyInput,
       ]),
@@ -371,7 +376,7 @@ export function createCloudSyncSections(user: Session, signal?: AbortSignal): Cl
       listWrap.replaceChildren();
       if (!latestListing) return;
       if (!latestListing.items.length) {
-        listWrap.append(el('div', { class: 'cloud-empty-state', text: '还没有云端备份，点上方「立即备份」即可创建。' }));
+        listWrap.append(el('div', { class: 'cloud-empty-state', text: '还没有云端备份，点击上方「立即备份」即可创建。' }));
         return;
       }
       const card = el('div', { class: 'cloud-sheet-card' });

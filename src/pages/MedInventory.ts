@@ -1,8 +1,10 @@
 import '../ui/styles/pages/inventory.css';
 import {
   getMed,
+  listLogs,
   listMeds,
   listRules,
+  listScheduleRevisions,
   listRecentInventoryOperations,
   undoInventoryOperation,
   batchDeductInventory,
@@ -1514,7 +1516,7 @@ function openRestockShareSheet(sorted: Medication[], rulesByMedId: Map<string, R
   const title = el('h2', { class: 'inventory-sheet-title', text: '需购买清单' });
   const hint = el('p', {
     class: 'inventory-sheet-hint',
-    text: '支持选择备药天数，导出对账卡片图片或纯文字清单，方便买药时快速核对。',
+    text: '选择备药天数，导出图片卡片或文字清单。',
   });
 
   const controls = el('div', { class: 'restock-share-controls' });
@@ -1628,8 +1630,8 @@ function openRestockShareSheet(sorted: Medication[], rulesByMedId: Map<string, R
     latestText = buildRestockShareText(plan);
 
     const summaryNote = isUrgentOnly
-      ? `仅筛选剩余 ≤ 7 天 / 低预警 / 临期过期的药（按补足 30 天算购买量）· 共 ${plan.needToBuy.length} 种需购`
-      : `筛选不够吃 ${targetDays} 天及临期过期的药 · 共 ${plan.needToBuy.length} 种需购`;
+      ? `剩余 ≤ 7 天、低预警或临期过期（按 30 天补足）· 共 ${plan.needToBuy.length} 种`
+      : `不足 ${targetDays} 天及临期过期 · 共 ${plan.needToBuy.length} 种`;
     scopeHint.textContent = summaryNote;
 
     if (selectedFormat === 'text') {
@@ -1641,7 +1643,7 @@ function openRestockShareSheet(sorted: Medication[], rulesByMedId: Map<string, R
     }
 
     previewHost.replaceChildren(
-      el('div', { class: 'restock-share-loading', text: '正在生成高清对账卡片…' }),
+      el('div', { class: 'restock-share-loading', text: '正在生成对账卡片…' }),
     );
     try {
       const png = await renderRestockCardPng(plan);
@@ -1654,7 +1656,7 @@ function openRestockShareSheet(sorted: Medication[], rulesByMedId: Map<string, R
       img.src = png.dataUrl;
       previewHost.replaceChildren(
         img,
-        el('p', { class: 'restock-share-img-tip', text: '图片已按高清比例生成，可直接分享给家人或在药店对照核验。' }),
+        el('p', { class: 'restock-share-img-tip', text: '图片已生成，可直接分享或保存。' }),
       );
     } catch {
       if (seq !== renderSeq) return;
@@ -1682,7 +1684,7 @@ function openRestockShareSheet(sorted: Medication[], rulesByMedId: Map<string, R
 /** 分享前选范围：需购买清单 / 全部库存。 */
 function openShareSheet(sorted: Medication[], rulesByMedId: Map<string, ReminderRule[]>): void {
   const title = el('h2', { class: 'inventory-sheet-title', text: '分享库存清单' });
-  const hint = el('p', { class: 'inventory-sheet-hint', text: '选要分享的范围；需购买清单支持文字和对账卡片图片两种形式。' });
+  const hint = el('p', { class: 'inventory-sheet-hint', text: '选择分享范围；需购买清单支持图片和文字。' });
   const actions = el('div', { class: 'inventory-sheet-actions' });
   let sheet: BottomSheetHandle | undefined;
   actions.append(createButton({
@@ -2126,10 +2128,12 @@ function renderInventoryReviewEntry(
       ariaLabel: `${entry.item.name}识别数量`,
     });
     quantityStepper.input.disabled = entry.saved;
-    quantityStepper.input.addEventListener('input', () => {
+    const onQuantityChange = () => {
       entry.item.inventory.remaining = Number(quantityStepper.input.value);
       entry.error = undefined;
-    });
+    };
+    quantityStepper.input.addEventListener('input', onQuantityChange);
+    quantityStepper.input.addEventListener('change', onQuantityChange);
     const unit = el('input', {
       type: 'text',
       value: entry.item.inventory.unit,
@@ -2305,13 +2309,13 @@ async function openInventoryHistorySheet(root: HTMLElement, signal?: AbortSignal
   let sheetHandle: BottomSheetHandle | undefined;
 
   const content = el('div', { class: 'inventory-history-sheet-content' });
-  const title = el('h3', { text: '近三天历史操作记录', class: 'sheet-title' });
-  const subtitle = el('p', { text: '显示近 3 天的所有库存变动与服药扣减，每项标注明确的操作来源。', class: 'sheet-subtitle' });
+  const title = el('h3', { text: '近 3 天库存记录', class: 'sheet-title' });
+  const subtitle = el('p', { text: '近 3 天的库存调整与服药扣减记录。', class: 'sheet-subtitle' });
 
   content.append(title, subtitle);
 
   if (logs.length === 0) {
-    content.append(emptyState('clock', '暂无操作历史', '近三天内没有发生任何库存调整或扣减记录。'));
+    content.append(emptyState('clock', '暂无操作历史', '近 3 天暂无库存变动。'));
   } else {
     const listEl = el('div', { class: 'inventory-history-list' });
     for (const logItem of logs) {
@@ -2371,10 +2375,14 @@ async function openInventoryHistorySheet(root: HTMLElement, signal?: AbortSignal
 async function openBatchDeductSheet(root: HTMLElement, meds: Medication[], rules: ReminderRule[], signal?: AbortSignal): Promise<void> {
   let days = 7;
   let sheetHandle: BottomSheetHandle | undefined;
+  const [revisions, logs] = await Promise.all([
+    listScheduleRevisions().catch(() => []),
+    listLogs().catch(() => []),
+  ]);
 
   const content = el('div', { class: 'batch-deduct-sheet-content' });
-  const title = el('h3', { text: '一次性预扣库存与变动对比', class: 'sheet-title' });
-  const subtitle = el('p', { text: '在确认扣减前，查看本次预扣与当前库存的具体变动区别。', class: 'sheet-subtitle' });
+  const title = el('h3', { text: '批量预扣库存', class: 'sheet-title' });
+  const subtitle = el('p', { text: '确认前核对本次扣减和预计剩余。', class: 'sheet-subtitle' });
 
   const daysRow = el('div', { class: 'days-select-row' });
   const daysOptions = [3, 7, 14, 30];
@@ -2382,9 +2390,16 @@ async function openBatchDeductSheet(root: HTMLElement, meds: Medication[], rules
 
   const previewContainer = el('div', { class: 'batch-preview-container' });
 
+  function buildPreview() {
+    return calculateBatchDeductionPreview(meds, rules, days, {
+      revisions: revisions.length > 0 ? revisions : undefined,
+      logs,
+    });
+  }
+
   function renderPreview() {
     previewContainer.replaceChildren();
-    const preview = calculateBatchDeductionPreview(meds, rules, days);
+    const preview = buildPreview();
     const summary = el('div', { class: 'preview-summary-badge', text: preview.summaryText });
 
     const diffList = el('div', { class: 'preview-diff-list' });
@@ -2445,10 +2460,14 @@ async function openBatchDeductSheet(root: HTMLElement, meds: Medication[], rules
     variant: 'primary',
     onClick: async () => {
       sheetHandle?.close();
-      const preview = calculateBatchDeductionPreview(meds, rules, days);
+      const preview = buildPreview();
       const deductItems = preview.items
         .filter((i) => i.deductQuantity > 0)
-        .map((i) => ({ medId: i.medId, quantity: i.deductQuantity }));
+        .map((i) => ({
+          medId: i.medId,
+          quantity: i.deductQuantity,
+          ...(i.occurrences?.length ? { preDeductOccurrences: i.occurrences } : {}),
+        }));
 
       if (deductItems.length === 0) {
         toast('没有需要扣减的药品');

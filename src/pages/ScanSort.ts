@@ -14,6 +14,7 @@ import { formatExpiry, type ProductKey } from '../features/gs1';
 import {
   deleteRule,
   createMedicationBatch,
+  getMed,
   listMeds,
   listRulesByMed,
   listScheduleRevisions,
@@ -29,6 +30,7 @@ import {
   SLOTS,
   SLOT_DEFAULT_TIME,
   SLOT_LABEL,
+  WEEKDAY_LABEL,
   defaultEscalate,
   formatMealRelsBySlot,
   mealRelsFromBySlot,
@@ -54,7 +56,7 @@ import { aHash } from '../features/phash';
 import { setPendingPrefill } from '../ai/pendingPrefill';
 import { setPendingMedicationBatch } from '../ai/pendingMedicationBatch';
 import { openMedOnboardWizard } from '../ui/MedOnboardWizard';
-import { openSortWizard, type SortWizardEntry, type SortWizardItem } from '../ui/SortWizard';
+import { openSortWizard, type SortWizardCommitReport, type SortWizardEntry, type SortWizardItem } from '../ui/SortWizard';
 import {
   getInventoryDeductionMode,
   getInventoryDeductionModeDescription,
@@ -64,15 +66,17 @@ import {
   type InventoryDeductionMode,
 } from '../features/inventoryDeductionMode';
 import { INVENTORY_DEDUCTION_MODE_OPTIONS } from '../ui/inventoryDeductionSheet';
-import { addLocalDays, isMedicationExpiredOn, projectScheduleDate, toLocalDate } from '../domain/medicationSchedule';
+import { addLocalDays, isMedicationExpiredOn, localDateDayOfWeek, projectScheduleDate, toLocalDate } from '../domain/medicationSchedule';
 import { rescheduleMedicationReminders } from '../features/reminderScheduler';
 import { applyExplicitDose, createMedicationDraft } from '../domain/medicationDraft';
 import { suggestStructuredDose } from '../features/inventory';
 import { openPillCounterSheet } from '../features/pillCounter';
 import { openPillCountFollowupSheet } from '../features/pillCounterFollowup';
 import type { PillDetectionMode } from '../features/pillEngine';
+import { openBottomSheet, type BottomSheetHandle } from '../ui/primitives/BottomSheet';
 import { createButton } from '../ui/primitives/Button';
 import { createSegmentedControl } from '../ui/primitives/SegmentedControl';
+import { createStepper } from '../ui/primitives/Stepper';
 
 type ScanMode = 'code' | 'sheet' | 'pill';
 
@@ -254,12 +258,12 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     const sortInfo = el('div', { class: 'scan-hero-info' });
     sortInfo.append(
       el('div', { class: 'scan-hero-title', text: '开始分药' }),
-      el('div', { class: 'scan-hero-sub', text: '按时间分装药品' })
+      el('div', { class: 'scan-hero-sub', text: '今天、明天或一周' })
     );
     const sortArrow = el('div', { class: 'scan-hero-arrow' });
     sortArrow.append(icon('chevron-right'));
     sortCard.append(sortIcon, sortInfo, sortArrow);
-    sortCard.onclick = () => void startSortWizard();
+    sortCard.onclick = () => openSortRangeSheet();
 
     // 扫一扫认药
     const scanCard = el('button', {
@@ -425,55 +429,220 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
     buildHome();
   }
 
-  /** 按顺序分药：把今天的服药安排按药分组，弹卡一盒一盒带着放 */
-  async function startSortWizard(): Promise<void> {
+  function formatShortDateWithWeekday(date: LocalDate): string {
+    const [, month, day] = date.split('-');
+    return `${Number(month)}/${Number(day)} 周${WEEKDAY_LABEL[localDateDayOfWeek(date)]}`;
+  }
+
+  function formatSortRangeLabel(startDate: LocalDate, days: number, today: LocalDate): string {
+    const tomorrow = addLocalDays(today, 1);
+    if (days === 1) {
+      if (startDate === today) return '';
+      if (startDate === tomorrow) return `明天（${formatShortDateWithWeekday(startDate)}）`;
+      return formatShortDateWithWeekday(startDate);
+    }
+    const endDate = addLocalDays(startDate, days - 1);
+    const shortSpan = `${Number(startDate.slice(5, 7))}/${Number(startDate.slice(8, 10))}–${Number(endDate.slice(5, 7))}/${Number(endDate.slice(8, 10))}`;
+    if (days === 7 && startDate === tomorrow) return `未来 7 天（${shortSpan}）`;
+    return `连续 ${days} 天（${shortSpan}）`;
+  }
+
+  /** 分药前选择分药范围：支持晚上提前分明天、提前分一周（7 天）或分今天 */
+  function openSortRangeSheet(): void {
+    if (disposed || sortLaunching) return;
+    const now = new Date();
+    const today = toLocalDate(now);
+    const tomorrow = addLocalDays(today, 1);
+    const isEvening = now.getHours() >= 18;
+    let sheetHandle: BottomSheetHandle | null = null;
+    let customStart: 'today' | 'tomorrow' = isEvening ? 'tomorrow' : 'today';
+    let customDays = 7;
+
+    const launch = (startDate: LocalDate, days: number) => {
+      sheetHandle?.close();
+      void startSortWizard({
+        startDate,
+        days,
+        rangeLabel: formatSortRangeLabel(startDate, days, today),
+      });
+    };
+
+    const content = el('div', { class: 'sort-range-sheet' });
+    content.append(
+      el('h3', { class: 'sort-range-title', text: '选择分药日期' }),
+      el('p', {
+        class: 'sort-range-sub',
+        text: getInventoryDeductionMode() === 'sort'
+          ? '按实际排程逐盒分装，分完自动扣库存。'
+          : '按实际排程逐盒分装，确认服药后扣库存。',
+      }),
+    );
+
+    const presets = el('div', { class: 'sort-range-presets' });
+    const weekEnd = addLocalDays(tomorrow, 6);
+    const presetDefs = [
+      {
+        title: '未来 7 天（明起一周）',
+        desc: `${formatShortDateWithWeekday(tomorrow)} – ${formatShortDateWithWeekday(weekEnd)}`,
+        highlight: isEvening,
+        onClick: () => launch(tomorrow, 7),
+      },
+      {
+        title: '明天',
+        desc: `${formatShortDateWithWeekday(tomorrow)} · 1 天`,
+        highlight: false,
+        onClick: () => launch(tomorrow, 1),
+      },
+      {
+        title: '今天',
+        desc: `${formatShortDateWithWeekday(today)} · 1 天`,
+        highlight: !isEvening,
+        onClick: () => launch(today, 1),
+      },
+    ];
+    for (const preset of presetDefs) {
+      const btn = el('button', {
+        type: 'button',
+        class: 'sort-range-preset-btn' + (preset.highlight ? ' is-recommended' : ''),
+      } as any);
+      const copy = el('div', { class: 'sort-range-preset-copy' });
+      copy.append(
+        el('strong', { text: preset.title }),
+        el('span', { text: preset.desc }),
+      );
+      btn.append(copy, icon('chevron-right'));
+      btn.onclick = preset.onClick;
+      presets.append(btn);
+    }
+
+    const customCard = el('div', { class: 'sort-range-custom' });
+    customCard.append(el('div', { class: 'sort-range-custom-label', text: '自定义天数' }));
+    const startControl = createSegmentedControl<'today' | 'tomorrow'>(
+      '分药起始日',
+      [
+        { value: 'today', label: '从今天起' },
+        { value: 'tomorrow', label: '从明天起' },
+      ],
+      customStart,
+      (next) => {
+        customStart = next;
+        updateCustomHint();
+      },
+    );
+    const daysRow = el('div', { class: 'sort-range-custom-row' });
+    const daysStepper = createStepper({
+      value: customDays,
+      min: 1,
+      max: 14,
+      step: 1,
+      ariaLabel: '分药天数',
+    });
+    const onDaysChange = () => {
+      const parsed = Number(daysStepper.input.value);
+      customDays = Number.isFinite(parsed) ? Math.max(1, Math.min(14, Math.round(parsed))) : 1;
+      updateCustomHint();
+    };
+    daysStepper.input.addEventListener('input', onDaysChange);
+    daysStepper.input.addEventListener('change', onDaysChange);
+    const customHint = el('div', { class: 'sort-range-custom-hint' });
+    const customStartBtn = createButton({
+      label: '开始分药',
+      variant: 'secondary',
+      onClick: () => launch(customStart === 'tomorrow' ? tomorrow : today, customDays),
+    });
+    const updateCustomHint = () => {
+      const start = customStart === 'tomorrow' ? tomorrow : today;
+      const end = addLocalDays(start, customDays - 1);
+      customHint.textContent = customDays === 1
+        ? `${formatShortDateWithWeekday(start)}（共 1 天）`
+        : `${formatShortDateWithWeekday(start)} – ${formatShortDateWithWeekday(end)}（共 ${customDays} 天）`;
+    };
+    updateCustomHint();
+    daysRow.append(el('span', { class: 'sort-range-days-caption', text: '连续天数' }), daysStepper.root, el('span', { class: 'sort-range-days-unit', text: '天' }));
+    customCard.append(startControl, daysRow, customHint, customStartBtn);
+
+    content.append(presets, customCard);
+    sheetHandle = openBottomSheet({
+      label: '选择分药范围',
+      content: [content],
+    });
+  }
+
+  /** 按顺序分药：支持单日（今天/明天）与多日（如提前分未来 7 天一周药盒），弹卡一盒一盒带着放 */
+  async function startSortWizard(
+    plan?: { startDate?: LocalDate; days?: number; rangeLabel?: string },
+  ): Promise<void> {
     if (disposed || sortLaunching) return;
     sortLaunching = true;
     try {
       const [meds, revisions] = await Promise.all([listMeds(), listScheduleRevisions()]);
       if (disposed) return;
       const today = toLocalDate(new Date());
+      const startDate = plan?.startDate ?? today;
+      const days = Math.max(1, Math.min(14, Math.round(plan?.days ?? 1)));
+      const rangeLabel = plan?.rangeLabel ?? formatSortRangeLabel(startDate, days, today);
+      const dates: LocalDate[] = Array.from({ length: days }, (_, idx) => addLocalDays(startDate, idx));
       const medById = new Map(meds.map((med) => [med.id, med]));
-      const grouped = new Map<string, { entries: SortWizardEntry[]; earliest: number }>();
-      for (const projection of projectScheduleDate(revisions, today)) {
-        const med = medById.get(projection.revision.medId);
-        if (!med) continue;
-        let group = grouped.get(med.id);
-        if (!group) {
-          group = { entries: [], earliest: projection.dueAt };
-          grouped.set(med.id, group);
-        }
-        group.earliest = Math.min(group.earliest, projection.dueAt);
-        if (projection.isRest || !projection.occurrence) continue;
-        const medHasDose = Number.isFinite(med.doseQuantity) && (med.doseQuantity as number) > 0 && !!med.doseUnit?.trim();
-        let effectiveDoseQuantity = projection.occurrence.doseQuantity;
-        let effectiveDoseUnit = projection.occurrence.doseUnit;
-        if (medHasDose) {
-          effectiveDoseQuantity = med.doseQuantity;
-          effectiveDoseUnit = med.doseUnit!.trim();
-        } else if (med.amountPerDose?.trim()) {
-          const suggested = suggestStructuredDose(med.amountPerDose, med.inventory?.unit);
-          if (suggested) {
-            effectiveDoseQuantity = suggested.quantity;
-            effectiveDoseUnit = suggested.unit;
+      const grouped = new Map<string, {
+        entries: SortWizardEntry[];
+        earliest: number;
+        activeDates: Set<LocalDate>;
+        sawAnySchedule: boolean;
+        allExpired: boolean;
+      }>();
+
+      for (const date of dates) {
+        for (const projection of projectScheduleDate(revisions, date)) {
+          const med = medById.get(projection.revision.medId);
+          if (!med) continue;
+          const expiredOnDate = isMedicationExpiredOn(med, date);
+          let group = grouped.get(med.id);
+          if (!group) {
+            group = {
+              entries: [],
+              earliest: projection.dueAt,
+              activeDates: new Set<LocalDate>(),
+              sawAnySchedule: false,
+              allExpired: true,
+            };
+            grouped.set(med.id, group);
           }
+          group.earliest = Math.min(group.earliest, projection.dueAt);
+          group.sawAnySchedule = true;
+          if (!expiredOnDate) group.allExpired = false;
+          if (projection.isRest || !projection.occurrence || expiredOnDate) continue;
+          const medHasDose = Number.isFinite(med.doseQuantity) && (med.doseQuantity as number) > 0 && !!med.doseUnit?.trim();
+          let effectiveDoseQuantity = projection.occurrence.doseQuantity;
+          let effectiveDoseUnit = projection.occurrence.doseUnit;
+          if (medHasDose) {
+            effectiveDoseQuantity = med.doseQuantity;
+            effectiveDoseUnit = med.doseUnit!.trim();
+          } else if (med.amountPerDose?.trim()) {
+            const suggested = suggestStructuredDose(med.amountPerDose, med.inventory?.unit);
+            if (suggested) {
+              effectiveDoseQuantity = suggested.quantity;
+              effectiveDoseUnit = suggested.unit;
+            }
+          }
+          const doseLabel = effectiveDoseQuantity && effectiveDoseUnit
+            ? `${effectiveDoseQuantity}${effectiveDoseUnit}`
+            : (med.amountPerDose || (projection.occurrence.doseQuantity && projection.occurrence.doseUnit ? `${projection.occurrence.doseQuantity}${projection.occurrence.doseUnit}` : ''));
+          group.activeDates.add(date);
+          group.entries.push({
+            occurrenceId: projection.occurrence.id,
+            localDate: date,
+            slot: projection.revision.slot,
+            timeLocal: projection.revision.timeLocal,
+            doseLabel,
+            doseQuantity: effectiveDoseQuantity,
+            doseUnit: effectiveDoseUnit,
+            mealRels: [...projection.revision.mealRels],
+          });
         }
-        const doseLabel = effectiveDoseQuantity && effectiveDoseUnit
-          ? `${effectiveDoseQuantity}${effectiveDoseUnit}`
-          : (med.amountPerDose || (projection.occurrence.doseQuantity && projection.occurrence.doseUnit ? `${projection.occurrence.doseQuantity}${projection.occurrence.doseUnit}` : ''));
-        group.entries.push({
-          occurrenceId: projection.occurrence.id,
-          slot: projection.revision.slot,
-          timeLocal: projection.revision.timeLocal,
-          doseLabel,
-          doseQuantity: effectiveDoseQuantity,
-          doseUnit: effectiveDoseUnit,
-          mealRels: [...projection.revision.mealRels],
-        });
       }
       if (grouped.size === 0) {
         const go = await confirmDialog(
-          '药已经录好了，但还没设服药时段。先去药品里点开每味药，把早中晚设一下，就能按顺序分药了。',
+          '还没有设置服药时段，去药品列表补充后即可按顺序分药。',
           '去药品列表',
         );
         if (!disposed && go) navigate('/meds');
@@ -487,60 +656,84 @@ export function renderScanSortPage(root: HTMLElement, routeSignal?: AbortSignal)
           med: medById.get(medId)!,
           photoUrl: photoUrls.get(medId),
           entries: group.entries,
-          isRest: group.entries.length === 0,
-          expired: isMedicationExpiredOn(medById.get(medId)!, today),
+          isRest: !group.allExpired && group.entries.length === 0,
+          expired: group.allExpired,
+          totalDays: days,
+          activeDates: [...group.activeDates].sort(),
+          ...(rangeLabel ? { rangeLabel } : {}),
         }));
       openSortWizard(items, {
-        onComplete: async (summary) => {
+        onComplete: async (summary): Promise<SortWizardCommitReport> => {
           if (getInventoryDeductionMode() === 'intake') {
-            toast('已完成分药，库存将在确认服药后扣减');
+            const statusText = '分药完成，确认服药后扣库存。';
+            toast('分药完成，确认服药后扣库存');
             void refreshHome();
-            return;
+            return { statusText };
           }
           let deducted = 0;
           let skipped = 0;
           let failed = 0;
           const lowStockMessages = new Set<string>();
           const adviceMessages = new Set<string>();
+          const warningMessages = new Set<string>();
           for (const entry of summary.items) {
-            skipped += entry.entryCount - entry.entries.length;
+            const unparsedCount = entry.entryCount - entry.entries.length;
+            skipped += unparsedCount;
+            if (unparsedCount > 0) {
+              warningMessages.add(`${entry.medName} 有 ${unparsedCount} 个时段未设明确用量，未扣库存`);
+            }
             const med = medById.get(entry.medId);
             if (!med) {
               failed += entry.entryCount;
               continue;
             }
-            if (isMedicationExpiredOn(med, today)) {
-              skipped += entry.entryCount;
+            if (entry.entries.length === 0) {
               continue;
             }
             try {
-              const result = await recordPreDeduction(med, entry.entries, today);
+              const result = await recordPreDeduction(med, entry.entries, startDate);
               deducted += result.deductedOccurrences;
               skipped += result.skippedOccurrences;
+              if (result.skipReasons?.length) {
+                for (const reason of result.skipReasons) warningMessages.add(reason);
+              }
               if (result.adviceMessage) {
                 adviceMessages.add(result.adviceMessage);
+                warningMessages.add(result.adviceMessage);
               }
               if (result.lowStockMessage) {
                 lowStockMessages.add(result.lowStockMessage);
-                await sendLowStockReminderIfDue(result.med, result.lowStockMessage);
+                if (result.skipped) {
+                  warningMessages.add(result.lowStockMessage);
+                } else {
+                  await sendLowStockReminderIfDue(result.med, result.lowStockMessage);
+                }
               }
             } catch {
               failed += entry.entryCount;
+              warningMessages.add(`${entry.medName} 库存扣减失败，请到库存页核对`);
             }
           }
+          let statusText = '到点提醒服药，确认服药时不重复扣库存。';
           if (deducted > 0) {
-            const parts = [`已扣减 ${deducted} 个服药时段的库存`];
+            const parts = [`已扣减 ${deducted} 个时段库存`];
             if (skipped > 0) parts.push(`跳过 ${skipped} 个时段`);
             if (failed > 0) parts.push(`失败 ${failed} 个时段`);
+            statusText = `${parts.join('，')}，确认服药不重复扣。`;
             toast(parts.join('，'));
+          } else if (warningMessages.size > 0) {
+            statusText = '未扣减库存，请核对下方提示。';
           } else if (skipped > 0 && adviceMessages.size === 0) {
-            toast(`本次无需重复扣减（${skipped} 个时段已扣或待复核）`);
+            statusText = `${skipped} 个时段此前已扣过，未重复扣减。`;
+            toast(`无需重复扣减（${skipped} 个时段已扣或待复核）`);
           } else if (failed > 0) {
+            statusText = `库存扣减失败（${failed} 个时段），请到库存页核对。`;
             toast(`库存扣减失败：${failed} 个时段`);
           }
           for (const message of adviceMessages) toast(message);
           for (const message of lowStockMessages) toast(message);
           void refreshHome();
+          return { statusText, warnings: [...warningMessages] };
         },
       });
     } finally {
@@ -844,7 +1037,7 @@ async function runCodeImage(
   const code = await scanCodeFromImage(file);
   if (!context.isCurrent()) return;
   if (!code?.raw) {
-    box.replaceChildren(banner('warn', '图片中没有识别到条码。请换一张更清晰、条码更完整的照片。'));
+    box.replaceChildren(banner('warn', '未识别到条码，请换清晰照片重试。'));
     box.append(continueButton(context.continueAction));
     setHint(hint, 'warn', '没有识别到条码');
     setResultBusy(box, false);
@@ -1300,7 +1493,9 @@ export async function mergeIdentifyIntoExisting(
   file: File,
   selected: ReadonlySet<MedicationDiffField>,
 ): Promise<Medication> {
-  const updated = applyMedicationFieldDiff(med, result, selected);
+  // 重读最新药品记录，避免用识别前的旧快照回写覆盖并发库存扣减或预扣状态。
+  const fresh = (await getMed(med.id)) ?? med;
+  const updated = applyMedicationFieldDiff(fresh, result, selected);
   const planChanged = hasPlanFieldChange(selected);
   if (selected.size > 0) await putMed(updated);
   if (planChanged) {
@@ -1336,9 +1531,9 @@ export function renderPrescriptionBatch(
     section.append(el('div', { class: 'big', text: '药单批量审核' }));
     section.append(el('div', {
       class: 'muted',
-      text: '一项一项对着药单看：药名、每次吃多少、什么时候吃。不要的取消勾选，漏了的点下面补一个，最后一起保存。',
+      text: '对照药单核对药名、用量和时段，取消多余项或补充漏项后保存。',
     }));
-    if (!items.length) section.append(el('div', { class: 'muted', text: '这张药单上没认出药，可以点下面的按钮自己补一个。' }));
+    if (!items.length) section.append(el('div', { class: 'muted', text: '未识别出药品，可在下方手动补充。' }));
     for (const item of items) section.append(renderPrescriptionEditor(item, saveItems));
 
     const addBlank = iconButton('plus', '添加空白项', 'btn tonal');

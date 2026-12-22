@@ -155,7 +155,12 @@ function extractPillPointsFromMask(
   mask: Uint8Array,
   w: number,
   h: number,
-  options: { minSpacing?: number; overrideRadius?: number; maxComponentArea?: number } = {},
+  options: {
+    minSpacing?: number;
+    overrideRadius?: number;
+    maxComponentArea?: number;
+    edgeGrad?: Float32Array;
+  } = {},
 ): { points: PillPoint[]; pillRadius: number; componentCount: number } {
   closePinholes(mask, w, h);
 
@@ -215,15 +220,37 @@ function extractPillPointsFromMask(
       continue;
     }
 
-    const peaks = findComponentPeaks(
-      labels,
-      dist,
-      w,
-      component,
-      Math.max(2, pillRadius * 1.05),
-      maxPeakSpacing,
-      minPeakDist,
-    );
+    const singlePillArea = Math.PI * pillRadius * pillRadius;
+    let peaks: Peak[];
+    // 密集大药堆（多粒药片紧密挨在一起连成一大块）：先沿内部高梯度缝隙轻雕边界再做距离变换寻峰，
+    // 防止大片药堆内部距离场连成平顶而坍缩为少量点；两粒相碰与单颗长胶囊不受影响。
+    if (
+      options.edgeGrad
+      && component.area > singlePillArea * 3.0
+      && component.maxDist > pillRadius * 1.55
+    ) {
+      peaks = findDenseClusterPeaks(
+        mask,
+        labels,
+        dist,
+        options.edgeGrad,
+        w,
+        component,
+        pillRadius,
+        maxPeakSpacing,
+        minPeakDist,
+      );
+    } else {
+      peaks = findComponentPeaks(
+        labels,
+        dist,
+        w,
+        component,
+        Math.max(2, pillRadius * 1.05),
+        maxPeakSpacing,
+        minPeakDist,
+      );
+    }
 
     if (peaks.length === 0) {
       rawPoints.push({
@@ -326,17 +353,19 @@ export function detectPillsFromImageData(
   if (w < 8 || h < 8 || total <= 0) return empty;
 
   const field = estimateBackgroundField(data, w, h);
-  const { score, shadowDark, edgeGrad } = analyzeForeground(data, w, h, field);
+  const { score, signedDl, shadowDark, edgeGrad } = analyzeForeground(data, w, h, field);
   const histogram = buildCappedOtsuHistogram(score, shadowDark, w, h, 85);
-  let threshold = clamp(Math.max(otsuThreshold(histogram, histogramTotal(histogram)) * 0.65, 24), 24, 120);
+  const otsu = otsuThreshold(histogram, histogramTotal(histogram));
+  let threshold = clamp(Math.max(otsu * 0.65, 24), 24, 120);
   const userOffset = clamp(options.sensitivityOffset ?? 0, -50, 50);
   threshold = clamp(threshold - userOffset * 0.45, 12, 150);
 
-  // 阈值自校准：背景被误判成前景（或药片几乎全被漏掉）时，往回收一档。
+  // 阈值自校准：背景被误判成前景（或药片几乎全被漏掉）时，往回收一档；
+  // 上限放宽至 0.72，避免 60~150 粒密集药堆铺满画面一半以上时被强行拉高阈值抹掉。
   let mask = buildMask(score, w, h, threshold);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const coverage = countForeground(mask);
-    if (coverage > 0.55) {
+    if (coverage > 0.72) {
       threshold = clamp(threshold * 1.35, 14, 170);
       mask = buildMask(score, w, h, threshold);
       continue;
@@ -349,11 +378,33 @@ export function detectPillsFromImageData(
     break;
   }
 
-  pruneShadowsEdgesAndGlare(mask, score, shadowDark, edgeGrad, w, h);
+  pruneShadowsEdgesAndGlare(mask, score, signedDl, shadowDark, edgeGrad, w, h);
 
-  const extracted = extractPillPointsFromMask(mask, w, h, { minSpacing: options.minSpacing });
+  let extracted = extractPillPointsFromMask(mask, w, h, {
+    minSpacing: options.minSpacing,
+    edgeGrad,
+  });
+
+  // 全白/浅色药片放在白色或浅灰台面时，首轮阈值 24 可能漏掉全部药片；
+  // 在首轮 0 检出时启动紧凑高亮白片专检（严格要求比台面更亮 + 紧凑圆形/椭圆 + 实体边缘，杜绝木纹与反光误检）。
+  if (extracted.points.length === 0 && userOffset >= -10) {
+    const whiteRecovered = recoverStandaloneLowContrastWhitePills(
+      score,
+      signedDl,
+      shadowDark,
+      edgeGrad,
+      w,
+      h,
+      otsu,
+      options.minSpacing,
+    );
+    if (whiteRecovered.points.length > 0) {
+      extracted = whiteRecovered;
+    }
+  }
+
   const recovered = recoverLowContrastPills(
-    score, shadowDark, edgeGrad, w, h, threshold, extracted.pillRadius, extracted.points, options.minSpacing,
+    score, signedDl, shadowDark, edgeGrad, w, h, threshold, extracted.pillRadius, extracted.points, options.minSpacing,
   );
   const points = [...extracted.points, ...recovered]
     .sort((a, b) => a.y - b.y || a.x - b.x)
@@ -484,6 +535,49 @@ function estimateBackgroundField(
     }
   }
 
+  // 检测画面外圈是否属于相对均匀的台面（非强烈渐变/暗角）：
+  // 当大量药片（如 50~150 粒）堆满中央区域超过 5×5 窗口一半时，排除偏离外圈台面色的中央药堆格，
+  // 防止中值滤波把整堆药片当成“背景”导致药堆消失。
+  const borderR: number[] = [];
+  const borderG: number[] = [];
+  const borderB: number[] = [];
+  const borderLuma: number[] = [];
+  for (let gy = 0; gy < gh; gy += 1) {
+    for (let gx = 0; gx < gw; gx += 1) {
+      if (gx > 0 && gx < gw - 1 && gy > 0 && gy < gh - 1) continue;
+      const idx = gy * gw + gx;
+      const r = fieldR[idx]!;
+      const g = fieldG[idx]!;
+      const b = fieldB[idx]!;
+      borderR.push(r);
+      borderG.push(g);
+      borderB.push(b);
+      borderLuma.push(0.299 * r + 0.587 * g + 0.114 * b);
+    }
+  }
+  const borderLumaSpread = borderLuma.length >= 6
+    ? percentile(borderLuma, 0.85) - percentile(borderLuma, 0.15)
+    : 999;
+  const uniformBorderTable = borderLumaSpread < 28;
+  const tableR = medianOf(borderR);
+  const tableG = medianOf(borderG);
+  const tableB = medianOf(borderB);
+  const cleanCell = new Uint8Array(count);
+  cleanCell.fill(1);
+  if (uniformBorderTable) {
+    for (let gy = 1; gy < gh - 1; gy += 1) {
+      for (let gx = 1; gx < gw - 1; gx += 1) {
+        const idx = gy * gw + gx;
+        const dr = fieldR[idx]! - tableR;
+        const dg = fieldG[idx]! - tableG;
+        const db = fieldB[idx]! - tableB;
+        if (Math.sqrt(0.3 * dr * dr + 0.59 * dg * dg + 0.11 * db * db) > 26) {
+          cleanCell[idx] = 0;
+        }
+      }
+    }
+  }
+
   // 5×5 网格中值：把「整块落在药片/药堆里」的块值替换成周围台面颜色，
   // 同时保留光照与阴影的缓慢变化。
   const filteredR = new Float32Array(count);
@@ -501,35 +595,43 @@ function estimateBackgroundField(
         for (let dx = -2; dx <= 2; dx += 1) {
           const nx = clamp(gx + dx, 0, gw - 1);
           const index = ny * gw + nx;
+          if (!cleanCell[index]) continue;
           windowR[n] = fieldR[index]!;
           windowG[n] = fieldG[index]!;
           windowB[n] = fieldB[index]!;
           n += 1;
         }
       }
-      windowR.subarray(0, n).sort();
-      windowG.subarray(0, n).sort();
-      windowB.subarray(0, n).sort();
-      const mid = n >> 1;
       const index = gy * gw + gx;
-      filteredR[index] = windowR[mid]!;
-      filteredG[index] = windowG[mid]!;
-      filteredB[index] = windowB[mid]!;
+      if (n === 0) {
+        filteredR[index] = tableR;
+        filteredG[index] = tableG;
+        filteredB[index] = tableB;
+      } else {
+        windowR.subarray(0, n).sort();
+        windowG.subarray(0, n).sort();
+        windowB.subarray(0, n).sort();
+        const mid = n >> 1;
+        filteredR[index] = windowR[mid]!;
+        filteredG[index] = windowG[mid]!;
+        filteredB[index] = windowB[mid]!;
+      }
     }
   }
 
   return { cell, gw, gh, r: filteredR, g: filteredG, b: filteredB };
 }
 
-/** 逐像素分析：与局部背景感知色距 + 无色差暗阴影标记 + 空间梯度。 */
+/** 逐像素分析：与局部背景感知色距 + 相对亮度差 + 无色差暗阴影标记 + 空间梯度。 */
 function analyzeForeground(
   data: Uint8ClampedArray,
   w: number,
   h: number,
   field: BackgroundField,
-): { score: Float32Array; shadowDark: Uint8Array; edgeGrad: Float32Array } {
+): { score: Float32Array; signedDl: Float32Array; shadowDark: Uint8Array; edgeGrad: Float32Array } {
   const total = w * h;
   const score = new Float32Array(total);
+  const signedDl = new Float32Array(total);
   const shadowDark = new Uint8Array(total);
   const edgeGrad = new Float32Array(total);
   const { cell, gw, gh, r: fieldR, g: fieldG, b: fieldB } = field;
@@ -573,6 +675,7 @@ function analyzeForeground(
       const labScore = Math.sqrt(dl * dl + chromaDiff * chromaDiff) * 2.45;
       const pIdx = row + x;
       score[pIdx] = rgbScore >= labScore ? rgbScore : labScore;
+      signedDl[pIdx] = dl;
       // 真实投射阴影的物理特征：相对台面明显变暗（dl < -7），但色相/彩度几乎不变。
       if (dl < -7 && chromaDiff < 7.5 && chromaDiff <= (-dl) * 0.28) {
         shadowDark[pIdx] = 1;
@@ -600,7 +703,7 @@ function analyzeForeground(
     }
   }
 
-  return { score, shadowDark, edgeGrad };
+  return { score, signedDl, shadowDark, edgeGrad };
 }
 
 /** 用截断上界且排除纯黑阴影/画面外框的直方图计算 Otsu，防止反光或黑角带偏浅色药片阈值。 */
@@ -649,6 +752,7 @@ function histogramTotal(histogram: Int32Array): number {
 function pruneShadowsEdgesAndGlare(
   mask: Uint8Array,
   score: Float32Array,
+  signedDl: Float32Array,
   shadowDark: Uint8Array,
   edgeGrad: Float32Array,
   w: number,
@@ -665,6 +769,7 @@ function pruneShadowsEdgesAndGlare(
     let gradSum = 0;
     let boundaryCount = 0;
     let peakScore = 0;
+    let dlSum = 0;
 
     for (let y = comp.minY; y <= comp.maxY; y += 1) {
       const row = y * w;
@@ -672,6 +777,7 @@ function pruneShadowsEdgesAndGlare(
         const idx = row + x;
         if (labels[idx] !== comp.id) continue;
         if (score[idx]! > peakScore) peakScore = score[idx]!;
+        dlSum += signedDl[idx]!;
         if (shadowDark[idx]) shadowCount += 1;
         else nonShadowCount += 1;
         if (x <= 1 || y <= 1 || x >= w - 2 || y >= h - 2) borderCount += 1;
@@ -700,6 +806,7 @@ function pruneShadowsEdgesAndGlare(
     const isEdgeArtifact = touchesCorner || elongatedEdgeStrip || thinBezel;
 
     const meanGrad = boundaryCount > 0 ? gradSum / boundaryCount : 0;
+    const meanDl = dlSum / Math.max(1, comp.area);
     if (!isEdgeArtifact && nonShadowCount >= 6) {
       anchors.push({ cx: comp.sumX / comp.area, cy: comp.sumY / comp.area });
     }
@@ -712,11 +819,13 @@ function pruneShadowsEdgesAndGlare(
       bw,
       bh,
       meanGrad,
+      meanDl,
       peakScore,
     };
   });
 
   const nearAnchorDist = Math.max(24, Math.min(w, h) * 0.16);
+  const maxCompactWhiteDim = Math.min(w, h) * 0.22;
   const rejectIds = new Set<number>();
   const stripShadowIds = new Set<number>();
 
@@ -738,8 +847,20 @@ function pruneShadowsEdgesAndGlare(
       }
     }
 
-    // 柔边虚斑（例如台面闪光灯反光亮斑）：边缘过渡平缓、无清晰实体轮廓。
-    if (s.meanGrad < 7.2 && s.peakScore < 68) {
+    // 柔边虚斑（例如台面闪光灯反光亮斑）：边缘过渡平缓、无清晰实体轮廓；
+    // 豁免紧凑高亮白色药片（浅色台面上的白药片边缘梯度常在 3.2~7.0 且呈紧凑圆形/椭圆）。
+    const fillRatio = s.comp.area / Math.max(1, s.bw * s.bh);
+    const aspectRatio = Math.max(s.bw, s.bh) / Math.max(1, Math.min(s.bw, s.bh));
+    const looksLikeCompactWhitePill =
+      s.meanDl >= 2.0
+      && s.meanGrad >= 3.2
+      && s.peakScore >= 14
+      && fillRatio >= 0.58
+      && aspectRatio <= 1.85
+      && s.bw <= maxCompactWhiteDim
+      && s.bh <= maxCompactWhiteDim
+      && shadowRatio <= 0.25;
+    if (s.meanGrad < 7.2 && s.peakScore < 68 && !looksLikeCompactWhitePill) {
       rejectIds.add(s.comp.id);
       continue;
     }
@@ -763,8 +884,93 @@ function pruneShadowsEdgesAndGlare(
   }
 }
 
+/**
+ * 全白/浅色药片置于白色或浅灰桌面导致首轮主阈值 0 检出时的低对比度专检。
+ * 仅保留显著亮于局部台面、形状紧凑且具有清晰边缘的实体圆/椭圆，过滤木纹与大面积柔边反光。
+ */
+function recoverStandaloneLowContrastWhitePills(
+  score: Float32Array,
+  signedDl: Float32Array,
+  shadowDark: Uint8Array,
+  edgeGrad: Float32Array,
+  width: number,
+  height: number,
+  otsu: number,
+  minSpacing?: number,
+): { points: PillPoint[]; pillRadius: number; componentCount: number } {
+  const empty = { points: [] as PillPoint[], pillRadius: 0, componentCount: 0 };
+  // 检测画面整体是否充斥高频纹理（如粗糙木纹桌）：若大面积背景本身梯度偏高，不强行低阈值捞点。
+  let texturedPixels = 0;
+  const sampleStep = 4;
+  let sampled = 0;
+  for (let i = 0; i < edgeGrad.length; i += sampleStep) {
+    sampled += 1;
+    if (edgeGrad[i]! > 6.5) texturedPixels += 1;
+  }
+  if (sampled > 0 && texturedPixels / sampled > 0.22) {
+    return empty;
+  }
+
+  const lowThresh = clamp(Math.max(otsu * 0.55, 10), 10, 20);
+  const mask = new Uint8Array(width * height);
+  for (let i = 0; i < score.length; i += 1) {
+    if (!shadowDark[i] && signedDl[i]! > 1.8 && score[i]! > lowThresh) {
+      mask[i] = 1;
+    }
+  }
+  const coverage = countForeground(mask);
+  if (coverage < 0.0008 || coverage > 0.52) return empty;
+
+  const { labels, components } = labelComponents(mask, width, height);
+  const maxDim = Math.min(width, height) * 0.22;
+  const keepIds = new Set<number>();
+
+  for (const comp of components) {
+    if (comp.area < 24) continue;
+    if (comp.minX <= 1 || comp.minY <= 1 || comp.maxX >= width - 2 || comp.maxY >= height - 2) continue;
+    const bw = comp.maxX - comp.minX + 1;
+    const bh = comp.maxY - comp.minY + 1;
+    const aspect = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh));
+    const fill = comp.area / Math.max(1, bw * bh);
+    // 允许单粒白片或紧凑相连的几粒白片；排除细长划痕和巨大散射反光
+    const isSingleLike = bw <= maxDim && bh <= maxDim && aspect <= 1.85 && fill >= 0.58;
+    const isClusterLike = bw <= width * 0.85 && bh <= height * 0.85 && fill >= 0.42 && comp.area >= 120;
+    if (!isSingleLike && !isClusterLike) continue;
+
+    let boundaryGrad = 0;
+    let boundaryLen = 0;
+    let peakScore = 0;
+    let dlSum = 0;
+    for (let y = comp.minY; y <= comp.maxY; y += 1) {
+      const row = y * width;
+      for (let x = comp.minX; x <= comp.maxX; x += 1) {
+        const idx = row + x;
+        if (labels[idx] !== comp.id) continue;
+        if (score[idx]! > peakScore) peakScore = score[idx]!;
+        dlSum += signedDl[idx]!;
+        if (!mask[idx - 1] || !mask[idx + 1] || !mask[idx - width] || !mask[idx + width]) {
+          boundaryGrad += edgeGrad[idx]!;
+          boundaryLen += 1;
+        }
+      }
+    }
+    const meanGrad = boundaryLen > 0 ? boundaryGrad / boundaryLen : 0;
+    const meanDl = dlSum / comp.area;
+    if (meanDl >= 2.2 && meanGrad >= 3.0 && peakScore >= 12) {
+      keepIds.add(comp.id);
+    }
+  }
+
+  if (keepIds.size === 0) return empty;
+  for (let i = 0; i < mask.length; i += 1) {
+    if (mask[i] && !keepIds.has(labels[i]!)) mask[i] = 0;
+  }
+  return extractPillPointsFromMask(mask, width, height, { minSpacing, edgeGrad });
+}
+
 function recoverLowContrastPills(
   score: Float32Array,
+  signedDl: Float32Array,
   shadowDark: Uint8Array,
   edgeGrad: Float32Array,
   width: number,
@@ -777,7 +983,7 @@ function recoverLowContrastPills(
   if (detected.length === 0 || threshold <= 14) return [];
 
   // 只有已有药片提供尺寸参照时，才用较低的阈值复核浅色药片。
-  const mask = buildMask(score, width, height, Math.max(12, threshold * 0.58));
+  const mask = buildMask(score, width, height, Math.max(10, threshold * 0.5));
   const { labels, components } = labelComponents(mask, width, height);
   const pillArea = Math.PI * pillRadius ** 2;
   const spacing = minSpacing && minSpacing > 0 ? Math.max(2, minSpacing) : Math.max(3, pillRadius * 1.28);
@@ -790,16 +996,19 @@ function recoverLowContrastPills(
     const boxWidth = maxX - minX + 1;
     const boxHeight = maxY - minY + 1;
     if (Math.max(boxWidth, boxHeight) > Math.min(boxWidth, boxHeight) * 1.75) continue;
-    if (area < boxWidth * boxHeight * 0.55) continue;
+    const fillRatio = area / Math.max(1, boxWidth * boxHeight);
+    if (fillRatio < 0.55) continue;
     if (detected.some(({ x, y }) => x >= minX && x <= maxX && y >= minY && y <= maxY)) continue;
 
     let shadowCount = 0;
     let boundaryGradient = 0;
     let boundaryLength = 0;
+    let dlSum = 0;
     for (let y = minY; y <= maxY; y += 1) {
       for (let x = minX; x <= maxX; x += 1) {
         const index = y * width + x;
         if (labels[index] !== id) continue;
+        dlSum += signedDl[index]!;
         if (shadowDark[index]) shadowCount += 1;
         if (!mask[index - 1] || !mask[index + 1] || !mask[index - width] || !mask[index + width]) {
           boundaryGradient += edgeGrad[index]!;
@@ -807,7 +1016,9 @@ function recoverLowContrastPills(
         }
       }
     }
-    if (shadowCount > area * 0.25 || boundaryGradient < 7.2 * boundaryLength) continue;
+    const meanDl = dlSum / Math.max(1, area);
+    const minGrad = meanDl >= 2.0 && fillRatio >= 0.6 ? 3.5 : 7.2;
+    if (shadowCount > area * 0.25 || boundaryGradient < minGrad * boundaryLength) continue;
 
     const x = sumX / area;
     const y = sumY / area;
@@ -1131,27 +1342,31 @@ function chamferDistance(mask: Uint8Array, w: number, h: number): Float32Array {
 function estimatePillRadius(components: Component[], w: number, h: number): number {
   const singleCandidates: Array<{ area: number; radius: number }> = [];
   const thicknessCandidates: number[] = [];
+  const minDim = Math.min(w, h);
   let maxSingleArea = 0;
   for (const component of components) {
     if (component.area < 10 || component.maxDist < 1.8) continue;
     const radiusFromArea = Math.sqrt(component.area / Math.PI);
     const compactness = component.area / (Math.PI * component.maxDist * component.maxDist);
-    if (compactness >= 0.5 && compactness <= 1.7 && radiusFromArea <= Math.min(w, h) / 7) {
+    if (compactness >= 0.5 && compactness <= 1.7 && radiusFromArea <= minDim / 7) {
       singleCandidates.push({ area: component.area, radius: radiusFromArea });
       if (component.area > maxSingleArea) maxSingleArea = component.area;
     }
-    thicknessCandidates.push(component.maxDist);
+    // 排除整堆大药团的外包厚度，避免 50+ 粒紧挨药堆的 maxDist 拉爆药片半径估计。
+    if (component.maxDist <= minDim / 10) {
+      thicknessCandidates.push(component.maxDist);
+    }
   }
   const substantialSingles = singleCandidates
     .filter((item) => item.area >= Math.max(20, maxSingleArea * 0.42))
     .map((item) => item.radius);
-  const minDim = Math.min(w, h);
   const upper = minDim / 6;
   if (substantialSingles.length >= 2) {
     return clamp(medianOf(substantialSingles), 2.5, upper);
   }
   if (substantialSingles.length === 1) {
-    return clamp(medianOf([substantialSingles[0]!, percentile(thicknessCandidates, 0.9)]), 2.5, upper);
+    const fallback = thicknessCandidates.length > 0 ? percentile(thicknessCandidates, 0.9) : substantialSingles[0]!;
+    return clamp(medianOf([substantialSingles[0]!, fallback]), 2.5, upper);
   }
   if (thicknessCandidates.length > 0) {
     const guess = percentile(thicknessCandidates, 0.9);
@@ -1160,6 +1375,90 @@ function estimatePillRadius(components: Component[], w: number, h: number): numb
     if (guess >= minDim * 0.015) return clamp(guess, 2.5, upper);
   }
   return clamp(minDim * 0.025, 2.5, upper);
+}
+
+/**
+ * 密集大药堆内部缝隙轻雕：当 4+ 粒药片紧挨成一整块时，提取连通域内部的强梯度接触缝，
+ * 在局部子掩膜上轻雕后再做距离变换寻峰，若能拆出更多有效药片则采纳，否则回退标准寻峰。
+ */
+function findDenseClusterPeaks(
+  mask: Uint8Array,
+  labels: Int32Array,
+  baseDist: Float32Array,
+  edgeGrad: Float32Array,
+  w: number,
+  component: Component,
+  pillRadius: number,
+  maxSpacing: number,
+  minPeakDist: number,
+): Peak[] {
+  const basePeaks = findComponentPeaks(
+    labels,
+    baseDist,
+    w,
+    component,
+    Math.max(2, pillRadius * 1.05),
+    maxSpacing,
+    minPeakDist,
+  );
+  const cw = component.maxX - component.minX + 1;
+  const ch = component.maxY - component.minY + 1;
+  if (cw < 8 || ch < 8) return basePeaks;
+
+  const interiorGrads: number[] = [];
+  for (let y = component.minY + 1; y < component.maxY; y += 1) {
+    const row = y * w;
+    for (let x = component.minX + 1; x < component.maxX; x += 1) {
+      const idx = row + x;
+      if (labels[idx] !== component.id || baseDist[idx]! < 2.2) continue;
+      interiorGrads.push(edgeGrad[idx]!);
+    }
+  }
+  if (interiorGrads.length < 16) return basePeaks;
+  const creaseThresh = Math.max(6.5, percentile(interiorGrads, 0.78));
+
+  const subMask = new Uint8Array(cw * ch);
+  const subLabels = new Int32Array(cw * ch);
+  let carvedCount = 0;
+  for (let y = 0; y < ch; y += 1) {
+    const srcRow = (component.minY + y) * w + component.minX;
+    const dstRow = y * cw;
+    for (let x = 0; x < cw; x += 1) {
+      const srcIdx = srcRow + x;
+      if (labels[srcIdx] !== component.id || !mask[srcIdx]) continue;
+      if (baseDist[srcIdx]! >= 2.2 && edgeGrad[srcIdx]! >= creaseThresh) {
+        carvedCount += 1;
+        continue;
+      }
+      subMask[dstRow + x] = 1;
+      subLabels[dstRow + x] = 1;
+    }
+  }
+  if (carvedCount < 4) return basePeaks;
+
+  const subDist = chamferDistance(subMask, cw, ch);
+  const subComp: Component = {
+    id: 1,
+    area: component.area - carvedCount,
+    minX: 0,
+    minY: 0,
+    maxX: cw - 1,
+    maxY: ch - 1,
+    sumX: 0,
+    sumY: 0,
+    maxDist: pillRadius,
+  };
+  const carvedPeaks = findComponentPeaks(
+    subLabels,
+    subDist,
+    cw,
+    subComp,
+    Math.max(2, pillRadius * 1.05),
+    maxSpacing,
+    Math.max(1.2, pillRadius * 0.28),
+  ).map((p) => ({ x: p.x + component.minX, y: p.y + component.minY, d: p.d }));
+
+  return carvedPeaks.length > basePeaks.length ? carvedPeaks : basePeaks;
 }
 
 function percentile(values: number[], ratio: number): number {

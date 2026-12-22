@@ -755,6 +755,7 @@ async function applyMedication(
     // Inventory and pre-deduction state remain device-local (not part of LAN medication payload).
     ...(current?.inventory ? { inventory: structuredClone(current.inventory) } : {}),
     ...(current?.preDeduction ? { preDeduction: structuredClone(current.preDeduction) } : {}),
+    ...(current?.preDeductionsByDate ? { preDeductionsByDate: structuredClone(current.preDeductionsByDate) } : {}),
     ...(current?.lastPreDeductedAt !== undefined ? { lastPreDeductedAt: current.lastPreDeductedAt } : {}),
     updatedAt: appliedAt,
   };

@@ -499,7 +499,7 @@ export async function openPillCounterSheet(
     text: '清除框选',
   }) as HTMLButtonElement;
   roiSubBar.append(
-    el('span', { class: 'pill-sub-hint', text: '在图上拖出方框后点击仅数框内' }),
+    el('span', { class: 'pill-sub-hint', text: '在图上框选范围后点击「仅数框内」' }),
     roiRecountBtn,
     roiClearBtn,
   );
@@ -574,16 +574,16 @@ export async function openPillCounterSheet(
   };
 
   const describeStatus = (): string => {
-    if (isBusy) return '正在识别分析…';
-    if (tool === 'sample') return '点一颗药片作样本';
-    if (tool === 'roi') return '拖出方框后再重数';
-    if (tool === 'grid' && gridEnabled) return '拖角对齐，点格切换';
-    if (currentEngine === 'cloud') return '云端识别完成，可微调';
-    if (currentEngine === 'sample_local') return '已按样本颜色重算';
+    if (isBusy) return '正在识别…';
+    if (tool === 'sample') return '点击一颗药片作为样本';
+    if (tool === 'roi') return '框选范围后重新计数';
+    if (tool === 'grid' && gridEnabled) return '拖动四角对齐，点击格子切换';
+    if (currentEngine === 'cloud') return '云端识别完成，点击可微调';
+    if (currentEngine === 'sample_local') return '已按样本重新计数';
     if (currentEngine === 'blister_grid') return '已按药板网格统计';
     if (statusNote) return `${statusNote} · 可补点微调`;
-    if (currentPoints.length === 0) return '没数到药片，试试点样本校准';
-    return '点空白补点，点圆点删除';
+    if (currentPoints.length === 0) return '没数到药片，试试样本校准';
+    return '点击空白补点，点击圆点删除';
   };
 
   const syncToolButtons = () => {

@@ -89,19 +89,35 @@ export function buildSortCardSpeechText(item: SortWizardItem): string {
   if (item.expired) {
     return `${name}，已过期，请勿分装`;
   }
+  const totalDays = item.totalDays ?? 1;
   if (item.isRest) {
-    return `${name}，今天停药，不用分`;
+    return totalDays > 1 ? `${name}，这段时间停药，不用分` : `${name}，今天停药，不用分`;
   }
-  const bySlot = new Map(item.entries.map((entry) => [entry.slot, entry]));
+  const bySlot = new Map<Slot, typeof item.entries>();
+  for (const entry of item.entries) {
+    const list = bySlot.get(entry.slot);
+    if (list) list.push(entry);
+    else bySlot.set(entry.slot, [entry]);
+  }
   const slotPhrases: string[] = [];
   for (const slot of SLOT_ORDER) {
-    const entry = bySlot.get(slot);
-    if (!entry) continue;
-    const dose = entry.doseLabel.trim() || '按医嘱';
-    slotPhrases.push(`${SLOT_LABEL[slot]} ${dose}`);
+    const slotEntries = bySlot.get(slot);
+    if (!slotEntries || slotEntries.length === 0) continue;
+    const dose = slotEntries[0]!.doseLabel.trim() || '按医嘱';
+    if (totalDays > 1) {
+      slotPhrases.push(`${SLOT_LABEL[slot]}每次 ${dose}，分 ${slotEntries.length} 格`);
+    } else if (slotEntries.length > 1) {
+      slotPhrases.push(`${SLOT_LABEL[slot]} ${slotEntries.length} 次，每次 ${dose}`);
+    } else {
+      slotPhrases.push(`${SLOT_LABEL[slot]} ${dose}`);
+    }
   }
   if (slotPhrases.length === 0) {
-    return `${name}，今天请按医嘱分药`;
+    return totalDays > 1 ? `${name}，请按医嘱分药` : `${name}，今天请按医嘱分药`;
+  }
+  if (totalDays > 1) {
+    const activeDayCount = item.activeDates?.length || totalDays;
+    return `${name}，共分 ${activeDayCount} 天，${slotPhrases.join('，')}`;
   }
   return `${name}，${slotPhrases.join('，')}`;
 }

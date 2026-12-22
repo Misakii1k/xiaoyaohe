@@ -37,6 +37,7 @@ import {
 import {
   applySyncExtras,
   collectSyncExtras,
+  snapshotLocalMedUpdatedAt,
   syncExtrasSchema,
   type LanSyncContentOptions,
 } from './extras';
@@ -355,6 +356,7 @@ export async function joinLanSyncHost(
       messageMetadata(invitation.sessionId, 'host', 1, 'result'),
     ));
     const mergedSnapshot = dependencies.parseSnapshot(resultPayload.snapshot);
+    const preSnapshotUpdatedAt = await snapshotLocalMedUpdatedAt().catch(() => undefined);
     await dependencies.applySnapshot(mergedSnapshot, snapshot);
     const knownHostPeer = getKnownPeer(resultPayload.device.id);
     const allowInventoryFromHost = Boolean(
@@ -364,7 +366,10 @@ export async function joinLanSyncHost(
     if (resultPayload.extras) {
       const parsed = syncExtrasSchema.safeParse(resultPayload.extras);
       if (parsed.success) {
-        await applySyncExtras(parsed.data, { allowInventory: allowInventoryFromHost });
+        await applySyncExtras(parsed.data, {
+          allowInventory: allowInventoryFromHost,
+          localUpdatedAtBeforeSnapshot: preSnapshotUpdatedAt,
+        });
       }
     }
     const remindersNeedAttention = await checkRemindersAfterSync(dependencies);
@@ -547,12 +552,16 @@ async function runHostSession(
       );
       throw new Error('两台手机里的同一条资料无法核对，本次没有写入。');
     }
+    const preSnapshotUpdatedAt = await snapshotLocalMedUpdatedAt().catch(() => undefined);
     await dependencies.applySnapshot(merged.snapshot, localSnapshot);
     // 应用加入端发来的可选内容（照片、API 配置、共用库存、时段设置）
     if (joinPayload.extras) {
       const parsed = syncExtrasSchema.safeParse(joinPayload.extras);
       if (parsed.success) {
-        await applySyncExtras(parsed.data, { allowInventory: effectiveShareInventory });
+        await applySyncExtras(parsed.data, {
+          allowInventory: effectiveShareInventory,
+          localUpdatedAtBeforeSnapshot: preSnapshotUpdatedAt,
+        });
       }
     }
     const remindersNeedAttention = await checkRemindersAfterSync(dependencies);

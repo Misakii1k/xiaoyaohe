@@ -8,6 +8,8 @@ import {
   createMedicationBatch,
   getMed,
   putMed,
+  saveMedicationProfile,
+  undoInventoryOperation,
   softDeleteMed,
   restoreMed,
   recomputeReminderPeriodReviewState,
@@ -134,8 +136,26 @@ async function restoreMedicationSnapshot(
   prevMed: Medication,
   prevRules: readonly ReminderRule[],
   currentRulesAfterChange: readonly ReminderRule[],
+  inventoryLogId?: string,
 ): Promise<void> {
-  await putMed(structuredClone(prevMed));
+  if (inventoryLogId) {
+    const undoRes = await undoInventoryOperation(inventoryLogId);
+    if (!undoRes.ok) {
+      throw new Error(undoRes.message);
+    }
+  }
+  // 恢复档案字段时始终保留数据库最新的库存与多日预扣账本，杜绝旧快照反盖库存。
+  const latest = await getMed(prevMed.id);
+  const restored = structuredClone(prevMed);
+  if (latest) {
+    restored.inventory = latest.inventory ? structuredClone(latest.inventory) : undefined;
+    restored.preDeduction = latest.preDeduction ? structuredClone(latest.preDeduction) : undefined;
+    restored.preDeductionsByDate = latest.preDeductionsByDate
+      ? structuredClone(latest.preDeductionsByDate)
+      : undefined;
+    restored.lastPreDeductedAt = latest.lastPreDeductedAt;
+  }
+  await putMed(restored);
   const prevIds = new Set(prevRules.map((r) => r.id));
   for (const rule of currentRulesAfterChange) {
     if (!prevIds.has(rule.id)) {
@@ -154,6 +174,7 @@ interface MedPatchOutcome {
   prevMed: Medication;
   prevRules: ReminderRule[];
   afterRules: ReminderRule[];
+  inventoryLogId?: string;
   error?: string;
 }
 
@@ -335,6 +356,7 @@ async function applyMedicationPatch(
     ? roundStock(args.inventoryRemaining)
     : undefined;
 
+  let inventoryTouched = false;
   if (invUnitArg || pkgQtyArg !== undefined || lowThresholdArg !== undefined || invRemainArg !== undefined) {
     const prevInv = med.inventory;
     const baseInv = med.inventory
@@ -343,19 +365,24 @@ async function applyMedicationPatch(
     if (invUnitArg && invUnitArg !== baseInv.unit) {
       changes.push(`库存单位：${prevInv?.unit || '空'} → ${invUnitArg}`);
       baseInv.unit = invUnitArg;
+      inventoryTouched = true;
     }
     if (invRemainArg !== undefined && invRemainArg !== prevInv?.remaining) {
       changes.push(`库存数量：${prevInv ? `${prevInv.remaining}${prevInv.unit}` : '未设'} → ${invRemainArg}${baseInv.unit}`);
       baseInv.remaining = invRemainArg;
+      inventoryTouched = true;
     }
     if (pkgQtyArg !== undefined && pkgQtyArg !== prevInv?.packageQuantity) {
       changes.push(`单盒/瓶数量：${prevInv?.packageQuantity ?? '未设'} → ${pkgQtyArg || '清空'}`);
       baseInv.packageQuantity = pkgQtyArg > 0 ? pkgQtyArg : undefined;
+      inventoryTouched = true;
     }
     if (lowThresholdArg !== undefined && lowThresholdArg !== prevInv?.lowThreshold) {
       changes.push(`低库存预警：${prevInv?.lowThreshold ?? '默认'} → ${lowThresholdArg > 0 ? `${lowThresholdArg}${baseInv.unit}` : '默认'}`);
       baseInv.lowThreshold = lowThresholdArg > 0 ? lowThresholdArg : undefined;
+      inventoryTouched = true;
     }
+    if (!prevInv) inventoryTouched = true;
     med.inventory = baseInv;
   }
 
@@ -454,12 +481,24 @@ async function applyMedicationPatch(
     return { changes, prevMed, prevRules, afterRules: prevRules };
   }
 
-  await putMed(med);
+  let inventoryLogId: string | undefined;
+  if (inventoryTouched) {
+    const saved = await saveMedicationProfile(med, {
+      isNew: false,
+      expectedProfile: prevMed,
+      expectedInventory: prevMed.inventory,
+      inventorySource: 'ai',
+      inventorySourceNote: 'AI小助手修改药品时更新库存',
+    });
+    inventoryLogId = saved.inventoryLog?.id;
+  } else {
+    await putMed(med);
+  }
   for (const runMutation of ruleMutations) {
     try { await runMutation(); } catch { /* 单条规则同步失败由兜底处理 */ }
   }
   const afterRules = await listRulesByMed(med.id).catch(() => prevRules);
-  return { changes, prevMed, prevRules, afterRules };
+  return { changes, prevMed, prevRules, afterRules, inventoryLogId };
 }
 
 export const listMyMedications: AssistantTool = {
@@ -970,7 +1009,7 @@ export const updateMedication: AssistantTool = {
       label: `修改「${med.name}」`,
       summary: outcome.changes.join('；'),
       async undo() {
-        await restoreMedicationSnapshot(outcome.prevMed, outcome.prevRules, outcome.afterRules);
+        await restoreMedicationSnapshot(outcome.prevMed, outcome.prevRules, outcome.afterRules, outcome.inventoryLogId);
         return `已将「${outcome.prevMed.name}」恢复到修改前的设置`;
       },
     });
@@ -1087,7 +1126,12 @@ export const batchUpdateMedications: AssistantTool = {
       return { ok: false, 提示: '没有找到符合条件的药品' };
     }
 
-    const snapshots: Array<{ prevMed: Medication; prevRules: ReminderRule[]; afterRules: ReminderRule[] }> = [];
+    const snapshots: Array<{
+      prevMed: Medication;
+      prevRules: ReminderRule[];
+      afterRules: ReminderRule[];
+      inventoryLogId?: string;
+    }> = [];
     const cardItems: AssistantCardItem[] = [];
     for (const med of targets) {
       const outcome = await applyMedicationPatch(med, patch);
@@ -1096,6 +1140,7 @@ export const batchUpdateMedications: AssistantTool = {
         prevMed: outcome.prevMed,
         prevRules: outcome.prevRules,
         afterRules: outcome.afterRules,
+        inventoryLogId: outcome.inventoryLogId,
       });
       cardItems.push({
         title: med.name,
@@ -1116,8 +1161,8 @@ export const batchUpdateMedications: AssistantTool = {
       label: `批量修改 ${snapshots.length} 种药品`,
       summary: `恢复 ${snapshots.map((s) => s.prevMed.name).join('、')}`,
       async undo() {
-        for (const snap of snapshots) {
-          await restoreMedicationSnapshot(snap.prevMed, snap.prevRules, snap.afterRules);
+        for (const snap of [...snapshots].reverse()) {
+          await restoreMedicationSnapshot(snap.prevMed, snap.prevRules, snap.afterRules, snap.inventoryLogId);
         }
         return `已整批撤销 ${snapshots.length} 种药品的修改`;
       },

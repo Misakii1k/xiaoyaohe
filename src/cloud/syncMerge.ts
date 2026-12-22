@@ -5,6 +5,7 @@ import type {
   MedIdentity,
   Medication,
   MedicationInventory,
+  MedicationPreDeductionEntry,
   MedicationScheduleRevision,
   ReminderPeriodSetting,
   ReminderRule,
@@ -12,7 +13,7 @@ import type {
 import type { LlmProvider, LlmProviderSet } from '../ai/llmConfig';
 import type { ThemePreference } from '../ui/theme';
 import { canonicalLanJson } from '../sync/lan/entities';
-import { roundStock } from '../features/inventory';
+import { areDoseUnitsCompatible, roundStock } from '../features/inventory';
 
 export interface MedicineBundle {
   meds: Medication[];
@@ -152,10 +153,10 @@ const STATUS_RANK: Record<IntakeLog['status'], number> = {
 };
 
 function mergePreDeduction(
-  base: Medication['preDeduction'],
-  local: Medication['preDeduction'],
-  remote: Medication['preDeduction'],
-): Medication['preDeduction'] {
+  base: MedicationPreDeductionEntry | undefined,
+  local: MedicationPreDeductionEntry | undefined,
+  remote: MedicationPreDeductionEntry | undefined,
+): MedicationPreDeductionEntry | undefined {
   if (equal(local, remote)) return local;
   if (base) {
     if (equal(remote, base)) return local;
@@ -163,7 +164,7 @@ function mergePreDeduction(
   }
   if (!local) return remote;
   if (!remote) return local;
-  if (local.localDate === remote.localDate && local.doseUnit === remote.doseUnit) {
+  if (local.localDate === remote.localDate && areDoseUnitsCompatible(local.doseUnit, remote.doseUnit)) {
     const newer = pickNewer(local, remote, local.updatedAt, remote.updatedAt);
     const occurrenceIds = mergeStringSet(base?.occurrenceIds, local.occurrenceIds, remote.occurrenceIds);
     const doses: Record<string, number> = {
@@ -172,6 +173,13 @@ function mergePreDeduction(
     };
     if (remote.updatedAt > local.updatedAt && remote.dosesByOccurrenceId) {
       Object.assign(doses, remote.dosesByOccurrenceId);
+    }
+    for (const key of Object.keys(doses)) {
+      const lv = local.dosesByOccurrenceId?.[key];
+      const rv = remote.dosesByOccurrenceId?.[key];
+      if (lv !== undefined && rv !== undefined) {
+        doses[key] = Math.max(lv, rv);
+      }
     }
     const totalDose = Object.keys(doses).length > 0
       ? roundStock(Object.values(doses).reduce((sum, v) => sum + v, 0))
@@ -187,6 +195,75 @@ function mergePreDeduction(
   return pickNewer(local, remote, local.updatedAt, remote.updatedAt);
 }
 
+function collectPreDeductionMap(med: Medication | undefined): Record<string, MedicationPreDeductionEntry> {
+  if (!med) return {};
+  const map: Record<string, MedicationPreDeductionEntry> = {};
+  if (med.preDeductionsByDate) {
+    for (const [date, entry] of Object.entries(med.preDeductionsByDate)) {
+      if (entry && entry.localDate) map[date] = entry;
+    }
+  }
+  if (med.preDeduction?.localDate && !map[med.preDeduction.localDate]) {
+    map[med.preDeduction.localDate] = med.preDeduction;
+  }
+  return map;
+}
+
+function mergePreDeductionsByDate(
+  base: Medication | undefined,
+  local: Medication,
+  remote: Medication,
+): {
+  preDeduction: MedicationPreDeductionEntry | undefined;
+  preDeductionsByDate: Record<string, MedicationPreDeductionEntry> | undefined;
+} {
+  const baseMap = collectPreDeductionMap(base);
+  const localMap = collectPreDeductionMap(local);
+  const remoteMap = collectPreDeductionMap(remote);
+  const dates = [...new Set([...Object.keys(localMap), ...Object.keys(remoteMap)])].sort();
+  if (dates.length === 0) {
+    return { preDeduction: undefined, preDeductionsByDate: undefined };
+  }
+  const mergedMap: Record<string, MedicationPreDeductionEntry> = {};
+  for (const date of dates) {
+    const entry = mergePreDeduction(baseMap[date], localMap[date], remoteMap[date]);
+    if (entry && entry.occurrenceIds.length > 0) {
+      mergedMap[date] = entry;
+    }
+  }
+  const mergedDates = Object.keys(mergedMap).sort();
+  if (mergedDates.length === 0) {
+    return { preDeduction: undefined, preDeductionsByDate: undefined };
+  }
+  // 保持单日 preDeduction 字段指向最近更新（同时间取最晚日期）的条目，向下兼容旧端。
+  let latestEntry = mergedMap[mergedDates[mergedDates.length - 1]!]!;
+  for (const date of mergedDates) {
+    const candidate = mergedMap[date]!;
+    if (
+      candidate.updatedAt > latestEntry.updatedAt
+      || (candidate.updatedAt === latestEntry.updatedAt && candidate.localDate > latestEntry.localDate)
+    ) {
+      latestEntry = candidate;
+    }
+  }
+  const hasExplicitMap = Boolean(
+    local.preDeductionsByDate
+    || remote.preDeductionsByDate
+    || base?.preDeductionsByDate
+    || mergedDates.length > 1,
+  );
+  return {
+    preDeduction: latestEntry,
+    preDeductionsByDate: hasExplicitMap ? mergedMap : undefined,
+  };
+}
+
+function inventoryCore(inv: MedicationInventory | undefined): Omit<MedicationInventory, 'lastReminderAt' | 'updatedAt'> | undefined {
+  if (!inv) return undefined;
+  const { lastReminderAt: _r, updatedAt: _u, ...rest } = inv;
+  return rest;
+}
+
 function mergeInventoryMetadata(
   base: MedicationInventory | undefined,
   local: MedicationInventory,
@@ -200,19 +277,43 @@ function mergeInventoryMetadata(
     remote,
     localTime,
     remoteTime,
-    new Set(['remaining', 'lastReminderAt']),
+    new Set(['remaining', 'lastReminderAt', 'updatedAt']),
   ) as Omit<MedicationInventory, 'remaining'>;
   const maxReminder = Math.max(local.lastReminderAt ?? 0, remote.lastReminderAt ?? 0);
   if (maxReminder > 0) merged.lastReminderAt = maxReminder;
+  const maxUpdated = Math.max(local.updatedAt ?? 0, remote.updatedAt ?? 0);
+  if (maxUpdated > 0) merged.updatedAt = maxUpdated;
   return merged;
 }
 
-function latestInventoryTime(med: Medication, ops: readonly InventoryOperationLog[]): number {
-  let max = med.updatedAt ?? 0;
+function latestInventoryTime(
+  med: Medication,
+  ops: readonly InventoryOperationLog[],
+  baseInventory?: MedicationInventory,
+): number {
+  let maxOp = 0;
   for (const op of ops) {
-    if (op.timestamp > max) max = op.timestamp;
+    if (op.medId === med.id && op.timestamp > maxOp) maxOp = op.timestamp;
   }
-  return max;
+  const explicitInvTime = med.inventory?.updatedAt ?? 0;
+  if (maxOp > 0 || explicitInvTime > 0) {
+    return Math.max(maxOp, explicitInvTime);
+  }
+  // 兼容旧版数据（尚未记录 inventory.updatedAt 且无流水）：
+  // 仅当库存核心字段相对基准确实发生变动或无基准时，才回退到 med.updatedAt，避免仅刷新 lastReminderAt 或资料编辑误盖库存。
+  if (baseInventory && equal(inventoryCore(med.inventory), inventoryCore(baseInventory))) {
+    return 0;
+  }
+  return med.updatedAt ?? 0;
+}
+
+function isCommutativeInventoryOp(op: InventoryOperationLog): boolean {
+  return (
+    op.action === 'add'
+    || op.action === 'deduct'
+    || op.action === 'batch_deduct'
+    || op.action === 'undo'
+  );
 }
 
 function mergeMedicine(
@@ -227,7 +328,10 @@ function mergeMedicine(
 ): Medication {
   const localTime = local.updatedAt ?? 0;
   const remoteTime = remote.updatedAt ?? 0;
-  const hasBothSideOps = Boolean(base?.inventory && local.inventory && remote.inventory && localOps.length && remoteOps.length);
+  const medLocalOps = localOps.filter((op) => op.medId === local.id);
+  const medRemoteOps = remoteOps.filter((op) => op.medId === local.id);
+  const medMergedOps = mergedOps.filter((op) => op.medId === local.id);
+  const hasBothSideOps = Boolean(base?.inventory && local.inventory && remote.inventory && medLocalOps.length && medRemoteOps.length);
 
   // 删除 vs 编辑/打卡：必须先于单条 med 相等短路判断，以便识别同组新增打卡（log.updatedAt）晚于软删除
   if (Boolean(local.deleted) !== Boolean(remote.deleted)) {
@@ -245,52 +349,88 @@ function mergeMedicine(
     }
   }
 
-  const excluded = new Set(['inventory', 'updatedAt', 'identity', 'preDeduction', 'deleted']);
+  const excluded = new Set(['inventory', 'updatedAt', 'identity', 'preDeduction', 'preDeductionsByDate', 'deleted']);
   const fields = mergePlainObject(base, local, remote, localTime, remoteTime, excluded);
   const identity = mergeIdentity(base?.identity, local.identity, remote.identity);
-  const preDeduction = mergePreDeduction(base?.preDeduction, local.preDeduction, remote.preDeduction);
+  const { preDeduction, preDeductionsByDate } = mergePreDeductionsByDate(base, local, remote);
 
-  // 合并库存：优先采用可交换加减流水重放（包括双端独立同额补货），跨类型或无基准时取最新库存快照
+  // 合并库存：优先采用可交换加减流水重放（涵盖补货、服药扣减、分药预扣 wizard、批量扣减与撤回），
+  // 并隔离 lastReminderAt 与非库存资料更新，杜绝旧设备反杀覆盖新库存。
   const before = base?.inventory;
   const left = local.inventory;
   const right = remote.inventory;
+  const beforeCore = inventoryCore(before);
+  const leftCore = inventoryCore(left);
+  const rightCore = inventoryCore(right);
   let inventory: Medication['inventory'];
 
-  if (before && left && right && localOps.length && remoteOps.length) {
+  const leftInvTime = latestInventoryTime(local, medLocalOps, before);
+  const rightInvTime = latestInventoryTime(remote, medRemoteOps, before);
+
+  if (before && left && right && medLocalOps.length && medRemoteOps.length) {
     const valid = (ops: InventoryOperationLog[], stock: MedicationInventory) =>
-      ops.every(op => op.unit === before.unit && (op.action === 'add' || op.source === 'intake'))
+      ops.every(op => areDoseUnitsCompatible(op.unit, before.unit) && isCommutativeInventoryOp(op))
       && Math.abs(ops.reduce((n, op) => n + op.delta, before.remaining) - stock.remaining) < 1e-7;
-    if (valid(localOps, left) && valid(remoteOps, right) && left.unit === before.unit && right.unit === before.unit) {
+    if (
+      valid(medLocalOps, left)
+      && valid(medRemoteOps, right)
+      && areDoseUnitsCompatible(left.unit, before.unit)
+      && areDoseUnitsCompatible(right.unit, before.unit)
+    ) {
       let remaining = before.remaining;
-      for (const op of mergedOps.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))) {
+      for (const op of medMergedOps.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))) {
         op.previousRemaining = remaining;
         remaining = Math.max(0, roundStock(remaining + op.delta));
         op.newRemaining = remaining;
       }
-      inventory = { ...mergeInventoryMetadata(before, left, right, localTime, remoteTime), remaining };
+      const meta = mergeInventoryMetadata(before, left, right, leftInvTime, rightInvTime);
+      const maxInvUpdated = Math.max(meta.updatedAt ?? 0, leftInvTime, rightInvTime);
+      inventory = {
+        ...meta,
+        remaining,
+        ...(maxInvUpdated > 0 ? { updatedAt: maxInvUpdated } : {}),
+      };
     } else {
-      const leftInvTime = latestInventoryTime(local, localOps);
-      const rightInvTime = latestInventoryTime(remote, remoteOps);
       const winner = pickNewer(left, right, leftInvTime, rightInvTime);
-      inventory = left.unit === right.unit
-        ? { ...mergeInventoryMetadata(before, left, right, leftInvTime, rightInvTime), remaining: winner.remaining }
-        : winner;
+      if (areDoseUnitsCompatible(left.unit, right.unit)) {
+        const meta = mergeInventoryMetadata(before, left, right, leftInvTime, rightInvTime);
+        inventory = { ...meta, remaining: winner.remaining };
+      } else {
+        const maxReminder = Math.max(left.lastReminderAt ?? 0, right.lastReminderAt ?? 0);
+        inventory = maxReminder > 0 ? { ...winner, lastReminderAt: maxReminder } : winner;
+      }
     }
-  } else if (equal(left, right)) {
-    inventory = left;
-  } else if (base && equal(right, before)) {
-    inventory = left;
-  } else if (base && equal(left, before)) {
-    inventory = right;
+  } else if (equal(leftCore, rightCore)) {
+    if (left && right) {
+      inventory = { ...mergeInventoryMetadata(before, left, right, leftInvTime, rightInvTime), remaining: left.remaining };
+    } else {
+      inventory = left;
+    }
+  } else if (base && equal(rightCore, beforeCore)) {
+    if (left && right) {
+      const maxReminder = Math.max(left.lastReminderAt ?? 0, right.lastReminderAt ?? 0);
+      inventory = maxReminder > 0 ? { ...left, lastReminderAt: maxReminder } : left;
+    } else {
+      inventory = left;
+    }
+  } else if (base && equal(leftCore, beforeCore)) {
+    if (left && right) {
+      const maxReminder = Math.max(left.lastReminderAt ?? 0, right.lastReminderAt ?? 0);
+      inventory = maxReminder > 0 ? { ...right, lastReminderAt: maxReminder } : right;
+    } else {
+      inventory = right;
+    }
   } else if (left && right) {
-    const leftInvTime = latestInventoryTime(local, localOps);
-    const rightInvTime = latestInventoryTime(remote, remoteOps);
     const winner = pickNewer(left, right, leftInvTime, rightInvTime);
-    inventory = left.unit === right.unit
-      ? { ...mergeInventoryMetadata(before, left, right, leftInvTime, rightInvTime), remaining: winner.remaining }
-      : winner;
+    if (areDoseUnitsCompatible(left.unit, right.unit)) {
+      const meta = mergeInventoryMetadata(before, left, right, leftInvTime, rightInvTime);
+      inventory = { ...meta, remaining: winner.remaining };
+    } else {
+      const maxReminder = Math.max(left.lastReminderAt ?? 0, right.lastReminderAt ?? 0);
+      inventory = maxReminder > 0 ? { ...winner, lastReminderAt: maxReminder } : winner;
+    }
   } else {
-    inventory = pickNewer(left, right, latestInventoryTime(local, localOps), latestInventoryTime(remote, remoteOps));
+    inventory = pickNewer(left, right, leftInvTime, rightInvTime);
   }
 
   const deleted = local.deleted && remote.deleted ? true : undefined;
@@ -299,6 +439,7 @@ function mergeMedicine(
     identity,
     ...(inventory !== undefined ? { inventory } : {}),
     ...(preDeduction !== undefined ? { preDeduction } : {}),
+    ...(preDeductionsByDate !== undefined ? { preDeductionsByDate } : {}),
     ...(deleted ? { deleted: true } : {}),
     updatedAt: Math.max(localTime, remoteTime),
   };
@@ -373,6 +514,26 @@ export function mergeBundle(
   const fresh = (op: InventoryOperationLog) => !oldOps.has(op.id);
   const localOps = local.inventoryLogs.filter(fresh);
   const remoteOps = remote.inventoryLogs.filter(fresh);
+
+  // 去重双端离线重复执行同一批服药时段的分药/批量预扣流水（保持交换律）
+  const preDeductKey = (op: InventoryOperationLog): string | undefined => {
+    if ((op.source !== 'wizard' && op.source !== 'batch') || !op.occurrenceIds?.length) return undefined;
+    return `${op.medId}\0${op.source}\0${roundStock(op.delta)}\0${[...op.occurrenceIds].sort().join(',')}`;
+  };
+  const localPreKeys = new Map<string, InventoryOperationLog>();
+  for (const op of localOps) {
+    const key = preDeductKey(op);
+    if (key) localPreKeys.set(key, op);
+  }
+  for (const rOp of remoteOps) {
+    const key = preDeductKey(rOp);
+    if (!key) continue;
+    const lOp = localPreKeys.get(key);
+    if (lOp && lOp.id !== rOp.id && areDoseUnitsCompatible(lOp.unit, rOp.unit)) {
+      const loser = lOp.id < rOp.id ? rOp : lOp;
+      duplicateIds.add(loser.id);
+    }
+  }
 
   const inventoryLogs = mergeRows(
     base?.inventoryLogs ?? [],

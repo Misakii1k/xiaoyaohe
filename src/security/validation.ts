@@ -33,6 +33,7 @@ const inventorySchema = z.object({
   lowThreshold: nonNegativeNumber.optional(),
   sourceNote: shortText.optional(),
   lastReminderAt: nonNegativeNumber.optional(),
+  updatedAt: nonNegativeNumber.optional(),
 }).passthrough();
 
 const structuredDoseSchema = z.object({

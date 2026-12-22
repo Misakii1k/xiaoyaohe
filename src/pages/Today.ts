@@ -410,7 +410,7 @@ export async function renderTodayPage(root: HTMLElement, signal?: AbortSignal): 
     emptyCard.append(
       emptyImg,
       el('div', { class: 'today-empty-title', text: '暂无用药计划' }),
-      el('div', { class: 'today-empty-sub', text: '添加药品并选好服药时段后，这里会显示每天的安排。' })
+      el('div', { class: 'today-empty-sub', text: '添加药品并设置时段后，这里会显示每日安排。' })
     );
     const addBtn = el('button', {
       class: 'btn primary',

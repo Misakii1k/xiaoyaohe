@@ -1,5 +1,18 @@
-import type { LocalDate, Medication, ReminderRule, StructuredDose } from '../db/schema';
-import { addLocalDays, getMedicationExpiryLocalDate, toLocalDate } from '../domain/medicationSchedule';
+import type {
+  IntakeLog,
+  LocalDate,
+  Medication,
+  MedicationScheduleRevision,
+  ReminderRule,
+  StructuredDose,
+} from '../db/schema';
+import {
+  addLocalDays,
+  generateOccurrences,
+  getMedicationExpiryLocalDate,
+  isMedicationExpiredOn,
+  toLocalDate,
+} from '../domain/medicationSchedule';
 
 const LOW_STOCK_REMIND_GAP_MS = 12 * 60 * 60 * 1000;
 
@@ -376,6 +389,13 @@ export interface BatchDeductionItemPreview {
   expectedRemaining: number;
   willBeEmpty: boolean;
   willBeLow: boolean;
+  /** 当传入真实 scheduleRevisions 时附带对应的待预扣时段列表，防止后续打卡二次扣减。 */
+  occurrences?: Array<{
+    occurrenceId: string;
+    localDate: LocalDate;
+    quantity: number;
+    unit: string;
+  }>;
 }
 
 export interface BatchDeductionPreview {
@@ -384,20 +404,74 @@ export interface BatchDeductionPreview {
   summaryText: string;
 }
 
+export interface BatchDeductionPreviewOptions {
+  revisions?: readonly MedicationScheduleRevision[];
+  startDate?: LocalDate;
+  logs?: readonly IntakeLog[];
+}
+
 export function calculateBatchDeductionPreview(
   meds: Medication[],
   rules: ReminderRule[],
   days: number = 7,
+  options?: BatchDeductionPreviewOptions,
 ): BatchDeductionPreview {
   const items: BatchDeductionItemPreview[] = [];
+  const startDate = options?.startDate ?? toLocalDate(new Date());
+  const endDate = addLocalDays(startDate, Math.max(1, Math.floor(days)) - 1);
+  const allOccurrences = options?.revisions?.length
+    ? generateOccurrences(options.revisions, startDate, endDate)
+    : undefined;
+  const takenDeductedIds = new Set<string>();
+  if (options?.logs?.length) {
+    for (const log of options.logs) {
+      if (log.status === 'taken' && !log.preDeducted && (log.inventoryDelta ?? 0) > 0) {
+        if (log.occurrenceId) takenDeductedIds.add(log.occurrenceId);
+        takenDeductedIds.add(log.id);
+      }
+    }
+  }
+  const hasPreDeductedOccurrence = (med: Medication, occId: string, date: LocalDate): boolean => {
+    const byDate = med.preDeductionsByDate?.[date];
+    if (byDate) return byDate.occurrenceIds.includes(occId);
+    if (med.preDeduction?.localDate === date) return med.preDeduction.occurrenceIds.includes(occId);
+    return false;
+  };
+
   for (const med of meds) {
     if (!med.inventory || med.deleted) continue;
     const medRules = rules.filter((r) => r.medId === med.id && !r.deleted && r.enabled);
     const daily = estimateDailyConsumption(med, medRules);
     const unit = med.inventory.unit || '片';
     const currentStock = med.inventory.remaining;
+
+    let plannedTotal = roundStock(daily * days);
+    let plannedOccurrences: BatchDeductionItemPreview['occurrences'];
+    if (allOccurrences) {
+      const confirmedDose = getConfirmedDose(med);
+      const medOccs = allOccurrences.filter((occ) => occ.medId === med.id);
+      const validOccs: NonNullable<BatchDeductionItemPreview['occurrences']> = [];
+      let sum = 0;
+      for (const occ of medOccs) {
+        if (isMedicationExpiredOn(med, occ.localDate)) continue;
+        if (takenDeductedIds.has(occ.id) || hasPreDeductedOccurrence(med, occ.id, occ.localDate)) continue;
+        const qty = confirmedDose?.quantity ?? occ.doseQuantity;
+        const doseUnit = confirmedDose?.unit ?? occ.doseUnit;
+        if (!qty || qty <= 0 || !doseUnit || !areDoseUnitsCompatible(unit, doseUnit)) continue;
+        sum = roundStock(sum + qty);
+        validOccs.push({
+          occurrenceId: occ.id,
+          localDate: occ.localDate,
+          quantity: qty,
+          unit: doseUnit,
+        });
+      }
+      plannedTotal = sum;
+      plannedOccurrences = validOccs;
+    }
+
     // 只能扣到现有的量：批量扣减实际按 min(现有, 需扣) 执行，预览不能报一个扣不出来的数字。
-    const deductQuantity = Math.min(roundStock(daily * days), currentStock);
+    const deductQuantity = Math.min(plannedTotal, currentStock);
     const expectedRemaining = Math.max(0, roundStock(currentStock - deductQuantity));
     const threshold = getLowStockThreshold(med);
     const daysAfter = daily > 0 ? Math.floor(expectedRemaining / daily) : null;
@@ -413,6 +487,7 @@ export function calculateBatchDeductionPreview(
       willBeEmpty: deductQuantity > 0 && expectedRemaining <= 0,
       willBeLow: expectedRemaining > 0
         && (expectedRemaining <= threshold || (daysAfter != null && daysAfter <= 7)),
+      ...(plannedOccurrences ? { occurrences: plannedOccurrences } : {}),
     });
   }
 
@@ -420,7 +495,7 @@ export function calculateBatchDeductionPreview(
   const deductingCount = items.filter((item) => item.deductQuantity > 0).length;
   const summaryText = deductingCount > 0
     ? `一次性预扣除 ${days} 天服药库存，共 ${deductingCount} 种药品。`
-    : `没有可预扣的药品：这些药还没有确认用量或没有启用的服药计划。`;
+    : `没有可预扣的药品：这些药还没有确认用量、已提前预扣或没有启用的服药计划。`;
   return { days, items, summaryText };
 }
 

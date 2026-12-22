@@ -46,6 +46,6 @@ export function getInventoryDeductionModeShortLabel(mode = getInventoryDeduction
 
 export function getInventoryDeductionModeDescription(mode = getInventoryDeductionMode()): string {
   return mode === 'intake'
-    ? '分药时不扣库存，确认服药后再扣减对应剂量'
-    : '分药完成即扣减当日库存，确认服药时不重复扣';
+    ? '分药时不扣库存，确认服药后再扣减'
+    : '分药完成立即扣库存，确认服药不重复扣';
 }

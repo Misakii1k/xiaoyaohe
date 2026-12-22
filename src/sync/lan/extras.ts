@@ -11,7 +11,16 @@ import {
   putPhoto,
   uid,
 } from '../../db/local';
-import type { LocalDate, ReminderPeriodSetting, Slot } from '../../db/schema';
+import type {
+  InventoryActionType,
+  InventoryOperationLog,
+  InventorySource,
+  LocalDate,
+  MedicationPreDeductionEntry,
+  ReminderPeriodSetting,
+  Slot,
+} from '../../db/schema';
+import { roundStock } from '../../features/inventory';
 import {
   getLlmConfig,
   getLlmProviderSet,
@@ -33,6 +42,8 @@ const MAX_PHOTO_BASE64_LENGTH = 600_000;
 export const SYNC_MAX_PHOTOS_TOTAL_BASE64 = 10 * 1024 * 1024;
 /** 单次最多同步的库存条目数 */
 export const SYNC_MAX_INVENTORY_ITEMS = 500;
+/** 单药最多附带的最近库存流水条数（保持局域网与云同步账本一致） */
+const SYNC_MAX_RECENT_INVENTORY_LOGS_PER_MED = 30;
 /** 单次最多同步的时段提醒配置数 */
 export const SYNC_MAX_REMINDER_PERIODS = 20;
 
@@ -70,23 +81,48 @@ const syncApiConfig = z.object({
   }).strict().optional(),
 }).strict();
 
+const syncPreDeductionEntry = z.object({
+  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  occurrenceIds: z.array(z.string().max(120)).max(64),
+  totalDose: z.number().finite().nonnegative(),
+  doseUnit: z.string().min(1).max(40),
+  updatedAt: z.number().finite().nonnegative(),
+  dosesByOccurrenceId: z.record(z.string().max(120), z.number().finite().nonnegative()).optional(),
+}).strict();
+
+const syncInventoryOpLogEntry = z.object({
+  id: z.string().min(1).max(120),
+  medId: z.string().regex(MED_ID_PATTERN),
+  medName: z.string().max(120),
+  action: z.enum(['set', 'add', 'deduct', 'mark_empty', 'batch_deduct', 'undo']),
+  previousRemaining: z.number().finite().nonnegative(),
+  newRemaining: z.number().finite().nonnegative(),
+  delta: z.number().finite(),
+  unit: z.string().min(1).max(40),
+  source: z.enum(['manual', 'ai', 'intake', 'wizard', 'batch', 'undo']),
+  sourceNote: z.string().max(240).optional(),
+  timestamp: z.number().finite().nonnegative(),
+  canUndo: z.boolean().optional(),
+  undoneLogId: z.string().max(120).optional(),
+  intakeLogId: z.string().max(120).optional(),
+  occurrenceIds: z.array(z.string().max(120)).max(256).optional(),
+}).strict();
+
 const syncInventoryEntry = z.object({
   medId: z.string().regex(MED_ID_PATTERN),
   inventory: z.object({
     remaining: z.number().finite().nonnegative(),
     unit: z.string().min(1).max(40),
     packageQuantity: z.number().finite().positive().optional(),
+    packageUnit: z.string().min(1).max(16).optional(),
     lowThreshold: z.number().finite().nonnegative().optional(),
     sourceNote: z.string().max(200).optional(),
+    updatedAt: z.number().finite().nonnegative().optional(),
   }).strict(),
-  preDeduction: z.object({
-    localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    occurrenceIds: z.array(z.string().max(120)).max(64),
-    totalDose: z.number().finite().nonnegative(),
-    doseUnit: z.string().min(1).max(40),
-    updatedAt: z.number().finite().nonnegative(),
-  }).strict().optional(),
+  preDeduction: syncPreDeductionEntry.optional(),
+  preDeductionsByDate: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), syncPreDeductionEntry).optional(),
   lastPreDeductedAt: z.number().finite().nonnegative().optional(),
+  recentLogs: z.array(syncInventoryOpLogEntry).max(SYNC_MAX_RECENT_INVENTORY_LOGS_PER_MED).optional(),
   updatedAt: z.number().finite().nonnegative(),
 }).strict();
 
@@ -196,14 +232,125 @@ export async function applySyncPhotos(photos: SyncPhotoEntry[]): Promise<number>
 
 // ---- 库存收集 & 应用（仅用户勾选共用库存时启用） ----
 
+/** 在执行 applySnapshot 之前记录本机每味药的原始时间戳，防止 applyMedication 刷新 updatedAt 误拦截对端新库存。 */
+export async function snapshotLocalMedUpdatedAt(): Promise<Map<string, number>> {
+  const meds = await listMeds(true);
+  const map = new Map<string, number>();
+  for (const med of meds) {
+    map.set(med.id, Math.max(0, med.updatedAt ?? 0));
+  }
+  return map;
+}
+
+function serializePreDeduction(entry: MedicationPreDeductionEntry): z.infer<typeof syncPreDeductionEntry> {
+  const doses: Record<string, number> = {};
+  if (entry.dosesByOccurrenceId) {
+    for (const [k, v] of Object.entries(entry.dosesByOccurrenceId)) {
+      if (k && k.length <= 120 && Number.isFinite(v) && v >= 0) {
+        doses[k] = roundStock(v);
+      }
+    }
+  }
+  return {
+    localDate: entry.localDate,
+    occurrenceIds: entry.occurrenceIds.slice(0, 64),
+    totalDose: Math.max(0, entry.totalDose),
+    doseUnit: entry.doseUnit.slice(0, 40),
+    updatedAt: Math.max(0, entry.updatedAt),
+    ...(Object.keys(doses).length > 0 ? { dosesByOccurrenceId: doses } : {}),
+  };
+}
+
+function deserializePreDeduction(entry: z.infer<typeof syncPreDeductionEntry>): MedicationPreDeductionEntry {
+  return {
+    localDate: entry.localDate as LocalDate,
+    occurrenceIds: [...entry.occurrenceIds],
+    totalDose: Math.max(0, entry.totalDose),
+    doseUnit: entry.doseUnit,
+    updatedAt: Math.max(0, entry.updatedAt),
+    ...(entry.dosesByOccurrenceId ? { dosesByOccurrenceId: { ...entry.dosesByOccurrenceId } } : {}),
+  };
+}
+
+function mergeLanPreDeductionEntry(
+  local: MedicationPreDeductionEntry | undefined,
+  remote: MedicationPreDeductionEntry | undefined,
+): MedicationPreDeductionEntry | undefined {
+  if (!local) return remote ? structuredClone(remote) : undefined;
+  if (!remote) return structuredClone(local);
+  if (local.localDate !== remote.localDate) {
+    return remote.updatedAt >= local.updatedAt ? structuredClone(remote) : structuredClone(local);
+  }
+  const occurrenceIds = [...new Set([...local.occurrenceIds, ...remote.occurrenceIds])];
+  const doses: Record<string, number> = {
+    ...(local.dosesByOccurrenceId ?? {}),
+    ...(remote.dosesByOccurrenceId ?? {}),
+  };
+  for (const id of Object.keys(doses)) {
+    const lv = local.dosesByOccurrenceId?.[id];
+    const rv = remote.dosesByOccurrenceId?.[id];
+    if (lv !== undefined && rv !== undefined) doses[id] = Math.max(lv, rv);
+  }
+  const totalDose = Object.keys(doses).length > 0
+    ? roundStock(Object.values(doses).reduce((sum, v) => sum + v, 0))
+    : Math.max(local.totalDose, remote.totalDose);
+  const newer = remote.updatedAt >= local.updatedAt ? remote : local;
+  return {
+    localDate: newer.localDate,
+    occurrenceIds,
+    totalDose,
+    doseUnit: newer.doseUnit,
+    updatedAt: Math.max(local.updatedAt, remote.updatedAt),
+    ...(Object.keys(doses).length > 0 ? { dosesByOccurrenceId: doses } : {}),
+  };
+}
+
 export async function collectSyncInventory(): Promise<SyncInventoryEntry[]> {
-  const meds = await listMeds();
+  const db = await openMedboxDatabase();
+  const [meds, allLogs] = await Promise.all([listMeds(), db.getAll('inventoryLogs')]);
+  const logsByMed = new Map<string, InventoryOperationLog[]>();
+  for (const log of allLogs) {
+    const bucket = logsByMed.get(log.medId);
+    if (bucket) bucket.push(log);
+    else logsByMed.set(log.medId, [log]);
+  }
   const entries: SyncInventoryEntry[] = [];
   for (const med of meds) {
     if (med.deleted || !med.inventory) continue;
     if (!MED_ID_PATTERN.test(med.id)) continue;
     const inv = med.inventory;
     if (!Number.isFinite(inv.remaining) || inv.remaining < 0 || !inv.unit?.trim()) continue;
+    const medLogs = (logsByMed.get(med.id) ?? [])
+      .filter((log) => Number.isFinite(log.timestamp) && log.unit?.trim())
+      .sort((a, b) => b.timestamp - a.timestamp || b.id.localeCompare(a.id))
+      .slice(0, SYNC_MAX_RECENT_INVENTORY_LOGS_PER_MED);
+    const maxLogTs = medLogs.reduce((max, log) => Math.max(max, log.timestamp), 0);
+    const invUpdatedAt = Math.max(inv.updatedAt ?? 0, maxLogTs, med.preDeduction?.updatedAt ?? 0);
+    const preMap: Record<string, z.infer<typeof syncPreDeductionEntry>> = {};
+    if (med.preDeductionsByDate) {
+      const dates = Object.keys(med.preDeductionsByDate).sort().slice(-30);
+      for (const date of dates) {
+        const entry = med.preDeductionsByDate[date];
+        if (entry && entry.localDate) preMap[date] = serializePreDeduction(entry);
+      }
+    }
+    const recentLogs = medLogs.map((log) => ({
+      id: log.id.slice(0, 120),
+      medId: med.id,
+      medName: (log.medName || med.name).slice(0, 120),
+      action: log.action as InventoryActionType,
+      previousRemaining: Math.max(0, Number.isFinite(log.previousRemaining) ? log.previousRemaining : 0),
+      newRemaining: Math.max(0, Number.isFinite(log.newRemaining) ? log.newRemaining : 0),
+      delta: Number.isFinite(log.delta) ? log.delta : 0,
+      unit: log.unit.trim().slice(0, 40),
+      source: log.source as InventorySource,
+      ...(log.sourceNote ? { sourceNote: log.sourceNote.slice(0, 240) } : {}),
+      timestamp: Math.max(0, log.timestamp),
+      ...(log.canUndo !== undefined ? { canUndo: Boolean(log.canUndo) } : {}),
+      ...(log.undoneLogId ? { undoneLogId: log.undoneLogId.slice(0, 120) } : {}),
+      ...(log.intakeLogId ? { intakeLogId: log.intakeLogId.slice(0, 120) } : {}),
+      ...(log.occurrenceIds?.length ? { occurrenceIds: log.occurrenceIds.slice(0, 256) } : {}),
+    }));
     entries.push({
       medId: med.id,
       inventory: {
@@ -212,62 +359,146 @@ export async function collectSyncInventory(): Promise<SyncInventoryEntry[]> {
         ...(Number.isFinite(inv.packageQuantity) && (inv.packageQuantity ?? 0) > 0
           ? { packageQuantity: inv.packageQuantity }
           : {}),
+        ...(inv.packageUnit?.trim() ? { packageUnit: inv.packageUnit.trim().slice(0, 16) } : {}),
         ...(Number.isFinite(inv.lowThreshold) && (inv.lowThreshold ?? -1) >= 0
           ? { lowThreshold: inv.lowThreshold }
           : {}),
         ...(inv.sourceNote ? { sourceNote: inv.sourceNote.slice(0, 200) } : {}),
+        ...(invUpdatedAt > 0 ? { updatedAt: invUpdatedAt } : {}),
       },
-      ...(med.preDeduction ? {
-        preDeduction: {
-          localDate: med.preDeduction.localDate,
-          occurrenceIds: med.preDeduction.occurrenceIds.slice(0, 64),
-          totalDose: Math.max(0, med.preDeduction.totalDose),
-          doseUnit: med.preDeduction.doseUnit.slice(0, 40),
-          updatedAt: med.preDeduction.updatedAt,
-        },
-      } : {}),
+      ...(med.preDeduction ? { preDeduction: serializePreDeduction(med.preDeduction) } : {}),
+      ...(Object.keys(preMap).length > 0 ? { preDeductionsByDate: preMap } : {}),
       ...(med.lastPreDeductedAt !== undefined && Number.isFinite(med.lastPreDeductedAt)
         ? { lastPreDeductedAt: Math.max(0, med.lastPreDeductedAt) }
         : {}),
-      updatedAt: Math.max(0, med.updatedAt ?? 0),
+      ...(recentLogs.length > 0 ? { recentLogs } : {}),
+      updatedAt: invUpdatedAt > 0 ? invUpdatedAt : Math.max(0, med.updatedAt ?? 0),
     });
     if (entries.length >= SYNC_MAX_INVENTORY_ITEMS) break;
   }
   return entries;
 }
 
-export async function applySyncInventory(items: SyncInventoryEntry[]): Promise<number> {
+export async function applySyncInventory(
+  items: SyncInventoryEntry[],
+  options: { localUpdatedAtBeforeSnapshot?: ReadonlyMap<string, number> } = {},
+): Promise<number> {
   if (items.length === 0) return 0;
   const db = await openMedboxDatabase();
-  const tx = db.transaction('meds', 'readwrite');
+  const tx = db.transaction(['meds', 'inventoryLogs'], 'readwrite');
+  const medStore = tx.objectStore('meds');
+  const logStore = tx.objectStore('inventoryLogs');
   let applied = 0;
   try {
     for (const item of items) {
-      const current = await tx.store.get(item.medId);
+      const current = await medStore.get(item.medId);
       if (!current || current.deleted) continue;
-      // 本机原本无库存，或对方更新时间更新时才采用对方库存
+
+      const existingLogs = await logStore.index('byMed').getAll(item.medId);
+      const existingLogIds = new Set(existingLogs.map((l) => l.id));
+      const localMaxLogTs = existingLogs.reduce((max, log) => Math.max(max, Number.isFinite(log.timestamp) ? log.timestamp : 0), 0);
+      const remoteMaxLogTs = (item.recentLogs ?? []).reduce((max, log) => Math.max(max, log.timestamp), 0);
+
+      // 使用独立库存时间戳判定新旧，避开 applyMedication 刷新 med.updatedAt 造成的误跳过；
+      // 仅当旧端未传 inventory.updatedAt 且无流水时，才回退到 applySnapshot 之前的 med.updatedAt。
+      const preSnapshotUpdatedAt = options.localUpdatedAtBeforeSnapshot?.get(item.medId);
+      const localExplicitInvTime = Math.max(
+        current.inventory?.updatedAt ?? 0,
+        localMaxLogTs,
+        current.preDeduction?.updatedAt ?? 0,
+      );
+      const localInvTime = localExplicitInvTime > 0
+        ? localExplicitInvTime
+        : Math.max(0, preSnapshotUpdatedAt ?? current.updatedAt ?? 0);
+      const remoteInvTime = Math.max(
+        item.inventory.updatedAt ?? 0,
+        remoteMaxLogTs,
+        item.preDeduction?.updatedAt ?? 0,
+        item.updatedAt,
+      );
+
+      // 补齐对端携带的缺失库存流水，确保双开局域网同步 + 云同步时流水账本一致。
+      let logsAdded = 0;
+      if (item.recentLogs?.length) {
+        for (const remoteLog of item.recentLogs) {
+          if (existingLogIds.has(remoteLog.id)) continue;
+          await logStore.put({ ...remoteLog });
+          existingLogIds.add(remoteLog.id);
+          logsAdded += 1;
+        }
+      }
+
+      // 合并多日预扣账本（取并集，不因一端较旧而丢掉另一端提前分好的日期）。
+      const mergedPreMap: Record<string, MedicationPreDeductionEntry> = {};
+      if (current.preDeductionsByDate) {
+        for (const [d, entry] of Object.entries(current.preDeductionsByDate)) {
+          if (entry?.localDate) mergedPreMap[d] = structuredClone(entry);
+        }
+      }
+      if (current.preDeduction?.localDate && !mergedPreMap[current.preDeduction.localDate]) {
+        mergedPreMap[current.preDeduction.localDate] = structuredClone(current.preDeduction);
+      }
+      const incomingPreMap: Record<string, MedicationPreDeductionEntry> = {};
+      if (item.preDeductionsByDate) {
+        for (const [d, entry] of Object.entries(item.preDeductionsByDate)) {
+          incomingPreMap[d] = deserializePreDeduction(entry);
+        }
+      }
+      if (item.preDeduction && !incomingPreMap[item.preDeduction.localDate]) {
+        incomingPreMap[item.preDeduction.localDate] = deserializePreDeduction(item.preDeduction);
+      }
+      let preChanged = false;
+      for (const [date, remoteEntry] of Object.entries(incomingPreMap)) {
+        const before = mergedPreMap[date];
+        const merged = mergeLanPreDeductionEntry(before, remoteEntry);
+        if (merged && JSON.stringify(before) !== JSON.stringify(merged)) {
+          mergedPreMap[date] = merged;
+          preChanged = true;
+        }
+      }
+      const mergedDates = Object.keys(mergedPreMap).sort();
+      let latestPre = current.preDeduction;
+      if (mergedDates.length > 0) {
+        latestPre = mergedPreMap[mergedDates[mergedDates.length - 1]!]!;
+        for (const date of mergedDates) {
+          const candidate = mergedPreMap[date]!;
+          if (
+            candidate.updatedAt > latestPre.updatedAt
+            || (candidate.updatedAt === latestPre.updatedAt && candidate.localDate > latestPre.localDate)
+          ) {
+            latestPre = candidate;
+          }
+        }
+      }
+
       const localHasInventory = Boolean(current.inventory);
-      if (localHasInventory && (current.updatedAt ?? 0) >= item.updatedAt) {
+      const adoptRemoteStock = !localHasInventory || remoteInvTime > localInvTime;
+      if (!adoptRemoteStock && !preChanged && logsAdded === 0) {
         continue;
       }
-      const next = {
-        ...current,
-        inventory: {
-          ...item.inventory,
-          ...(current.inventory?.lastReminderAt !== undefined
-            ? { lastReminderAt: current.inventory.lastReminderAt }
+
+      if (adoptRemoteStock || preChanged) {
+        const nextInventory = adoptRemoteStock
+          ? {
+              ...item.inventory,
+              updatedAt: remoteInvTime,
+              ...(current.inventory?.lastReminderAt !== undefined
+                ? { lastReminderAt: current.inventory.lastReminderAt }
+                : {}),
+            }
+          : current.inventory;
+        const next = {
+          ...current,
+          ...(nextInventory ? { inventory: nextInventory } : {}),
+          ...(latestPre ? { preDeduction: latestPre } : {}),
+          ...(mergedDates.length > 0 ? { preDeductionsByDate: mergedPreMap } : {}),
+          ...(item.lastPreDeductedAt !== undefined
+            ? { lastPreDeductedAt: Math.max(current.lastPreDeductedAt ?? 0, item.lastPreDeductedAt) }
             : {}),
-        },
-        ...(item.preDeduction ? {
-          preDeduction: {
-            ...item.preDeduction,
-            localDate: item.preDeduction.localDate as LocalDate,
-          },
-        } : {}),
-        ...(item.lastPreDeductedAt !== undefined ? { lastPreDeductedAt: item.lastPreDeductedAt } : {}),
-        updatedAt: Math.max(current.updatedAt ?? 0, item.updatedAt),
-      };
-      await tx.store.put(next);
+          updatedAt: Math.max(current.updatedAt ?? 0, remoteInvTime),
+        };
+        await medStore.put(next);
+      }
       applied += 1;
     }
     await tx.done;
@@ -485,7 +716,7 @@ export async function collectSyncExtras(options: LanSyncContentOptions): Promise
  */
 export async function applySyncExtras(
   extras: SyncExtras | undefined,
-  options: { allowInventory?: boolean } = {},
+  options: { allowInventory?: boolean; localUpdatedAtBeforeSnapshot?: ReadonlyMap<string, number> } = {},
 ): Promise<{ photos: number; apiConfig: boolean; inventory: number; reminderPeriods: number }> {
   if (!extras) return { photos: 0, apiConfig: false, inventory: 0, reminderPeriods: 0 };
   let photos = 0;
@@ -500,7 +731,9 @@ export async function applySyncExtras(
     apiConfig = true;
   }
   if (options.allowInventory !== false && extras.inventory?.length) {
-    inventory = await applySyncInventory(extras.inventory);
+    inventory = await applySyncInventory(extras.inventory, {
+      localUpdatedAtBeforeSnapshot: options.localUpdatedAtBeforeSnapshot,
+    });
   }
   if (extras.reminderPeriods?.length) {
     reminderPeriods = await applySyncReminderPeriods(extras.reminderPeriods);

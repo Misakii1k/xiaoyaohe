@@ -198,7 +198,10 @@ export function normalizePillPoints(
   const scaleX = isNormalized ? width : 1;
   const scaleY = isNormalized ? height : 1;
   const minDim = Math.min(width, height);
-  const minDist = Math.max(options.minDistPx ?? 6, minDim * (options.minDistRatio ?? 0.012));
+  const dense = validRaw.length > 35;
+  const defaultMinDistRatio = dense ? 0.0065 : 0.012;
+  const defaultMinDistPx = dense ? 4 : 6;
+  const minDist = Math.max(options.minDistPx ?? defaultMinDistPx, minDim * (options.minDistRatio ?? defaultMinDistRatio));
   const minDistSq = minDist * minDist;
 
   const out: PillPoint[] = [];

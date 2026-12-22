@@ -1,6 +1,11 @@
-import { listScheduleRevisions, setOccurrenceAction, setOccurrenceActions } from '../db/local';
+import {
+  listScheduleRevisions,
+  MedicationIntakeError,
+  setOccurrenceAction,
+  setOccurrenceActions,
+} from '../db/local';
 import type { LocalDate, MedicationOccurrence, MedicationScheduleRevision } from '../db/schema';
-import { generateOccurrences, toLocalDate } from '../domain/medicationSchedule';
+import { generateOccurrences, isLocalDate, toLocalDate } from '../domain/medicationSchedule';
 import type { ReminderAction } from './reminderTransport';
 import {
   acknowledgeNativeMedicationAlarmActions,
@@ -53,7 +58,9 @@ export async function handleMedicationReminderAction(action: ReminderAction): Pr
   if (action.actionId === 'all-skipped') return handleAllSkippedAction(action);
   if (action.actionId !== 'taken' && action.actionId !== 'skip') return false;
   const dueAt = typeof action.data.dueAt === 'number' ? action.data.dueAt : Date.now();
-  const date = toLocalDate(dueAt);
+  const date = typeof action.data.date === 'string' && isLocalDate(action.data.date)
+    ? action.data.date
+    : toLocalDate(dueAt);
   const revisions = await listScheduleRevisions();
   // V2 载荷带 occurrenceId；旧单药载荷回退到 tag（即 occurrence id / legacyLogId）
   const occurrenceId = typeof action.data.occurrenceId === 'string'
@@ -116,12 +123,24 @@ export async function replayPendingMedicationReminderActions(): Promise<number> 
   let handled = 0;
   const acknowledged: string[] = [];
   for (const action of actions) {
-    if (await handleMedicationReminderAction(action)) {
-      handled += 1;
-      acknowledged.push(action.id);
+    try {
+      if (await handleMedicationReminderAction(action)) {
+        handled += 1;
+        acknowledged.push(action.id);
+      }
+    } catch (error) {
+      // 单条异常隔离，绝不阻塞后续队列重放；
+      // 确定性业务拒绝（药品已删/已过期/剂量待复核）同时确认出队，避免永久毒丸占满原生环形队列。
+      if (
+        error instanceof MedicationIntakeError
+        && (error.code === 'expired' || error.code === 'medication-not-found' || error.code === 'dose-review-required')
+      ) {
+        acknowledged.push(action.id);
+      }
+      console.warn('[reminderActions] 重放提醒动作失败，已跳过当前条：', action.id, error);
     }
   }
-  // 非破坏性确认：只移除已处理成功的 action，失败项保留待下次重放
+  // 非破坏性确认：移除已处理成功及确定不可恢复的 action，瞬时异常项保留待下次重放
   await acknowledgeNativeMedicationAlarmActions(acknowledged);
   return handled;
 }

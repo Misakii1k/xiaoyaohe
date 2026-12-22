@@ -195,6 +195,15 @@ test.describe('关怀大字模式与分药播报交互回归', () => {
         await page.goto('/#/scan');
         await page.waitForTimeout(700);
         await page.locator('.scan-hero-card.blue').click();
+        const rangeDialog = page.getByRole('dialog', { name: '选择分药范围' });
+        await expect(rangeDialog).toBeVisible();
+        await page.waitForTimeout(320);
+        const rangeMetrics = await page.evaluate(() => ({
+          docScroll: document.documentElement.scrollWidth,
+          docClient: document.documentElement.clientWidth,
+        }));
+        expect(rangeMetrics.docScroll).toBeLessThanOrEqual(rangeMetrics.docClient);
+        await rangeDialog.locator('.sort-range-preset-btn', { hasText: '今天' }).click();
         const dialog = page.getByRole('dialog', { name: '按顺序分药' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole('button', { name: '关闭分药语音播报' })).toBeVisible();

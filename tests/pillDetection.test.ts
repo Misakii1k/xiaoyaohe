@@ -714,4 +714,44 @@ describe('pill detection 4.0 — sample calibration, blister grid, and mixed app
     const uniformClusters = clusterPillAppearances(imgData, whitePills);
     expect(uniformClusters).toEqual([]);
   });
+
+  it('detects standalone low-contrast white pills on a white/off-white table without colored anchors', () => {
+    const width = 320;
+    const height = 220;
+    const buffer = createImage(width, height, [232, 233, 235]);
+    const centers = [
+      { x: 65, y: 60 },
+      { x: 145, y: 62 },
+      { x: 235, y: 58 },
+      { x: 95, y: 145 },
+      { x: 185, y: 150 },
+      { x: 260, y: 140 },
+    ];
+    for (const c of centers) {
+      drawEllipse(buffer, width, height, c.x, c.y, 11, 11, [251, 251, 253], { softness: 1.4 });
+    }
+    const result = detect(buffer, width, height);
+    expect(result.points.length).toBe(centers.length);
+    expectCenters(result.points, centers, 5);
+  });
+
+  it('counts a dense pile of 60 pills filling the center without letting background median absorb the pile', () => {
+    const width = 420;
+    const height = 320;
+    const buffer = createImage(width, height, [42, 48, 54]);
+    const centers: Array<{ x: number; y: number }> = [];
+    // 10x6 紧密排布在画面中央，覆盖中央 >55% 网格块
+    for (let row = 0; row < 6; row += 1) {
+      for (let col = 0; col < 10; col += 1) {
+        centers.push({ x: 82 + col * 28, y: 82 + row * 28 });
+      }
+    }
+    for (const c of centers) {
+      drawEllipse(buffer, width, height, c.x, c.y, 11, 11, [242, 243, 246], { softness: 1.0 });
+    }
+    addNoise(buffer, 3, 29);
+    const result = detect(buffer, width, height);
+    expect(result.points.length).toBe(centers.length);
+    expectCenters(result.points, centers, 5);
+  });
 });

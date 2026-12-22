@@ -1333,7 +1333,16 @@ async function syncRules(
   cycleStartDate: LocalDate | undefined,
 ): Promise<void> {
   const existBySlot = new Map<Slot, ReminderRule>();
-  for (const r of existing) existBySlot.set(r.slot, r);
+  const duplicateRules: ReminderRule[] = [];
+  // 若历史或并发同步导致同药同时段出现多条规则，仅保留最新一条，其余清理以防分药/打卡重复计数。
+  const sorted = [...existing].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  for (const r of sorted) {
+    if (!existBySlot.has(r.slot)) {
+      existBySlot.set(r.slot, r);
+    } else {
+      duplicateRules.push(r);
+    }
+  }
 
   for (const s of selectedSlots) {
     const timeLocal = timeInputs.get(s)?.value || SLOT_DEFAULT_TIME[s];
@@ -1359,7 +1368,10 @@ async function syncRules(
     }
   }
 
-  for (const r of existing) {
+  for (const dup of duplicateRules) {
+    await deleteRule(dup.id);
+  }
+  for (const r of existBySlot.values()) {
     if (!selectedSlots.has(r.slot)) await deleteRule(r.id);
   }
 }

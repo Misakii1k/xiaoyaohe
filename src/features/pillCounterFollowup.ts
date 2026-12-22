@@ -5,7 +5,13 @@ import {
   listRulesByMed,
   updateMedicationInventory,
 } from '../db/local';
-import type { Medication, ReminderRule } from '../db/schema';
+import type { LocalDate, Medication, ReminderRule } from '../db/schema';
+import {
+  createScheduleRevision,
+  isScheduleRestDay,
+  localDateDayOfWeek,
+  toLocalDate,
+} from '../domain/medicationSchedule';
 import { el, icon, toast } from '../ui/components';
 import { openBottomSheet, type BottomSheetHandle } from '../ui/primitives/BottomSheet';
 import { createButton } from '../ui/primitives/Button';
@@ -53,6 +59,7 @@ export function evaluateDoseComparison(
   count: number,
   med: Medication,
   rules: readonly ReminderRule[],
+  targetDate: LocalDate = toLocalDate(new Date()),
 ): ApplyFollowupResult {
   const confirmedDose = getConfirmedDose(med);
   if (!confirmedDose) {
@@ -79,7 +86,30 @@ export function evaluateDoseComparison(
     };
   }
 
-  const expectedDaily = roundStock(confirmedDose.quantity * enabledRules.length);
+  // 按目标日期过滤服药星期与周期停药期，避免停药日误报非零应取数
+  const dayOfWeek = localDateDayOfWeek(targetDate);
+  const activeWeekday = !med.daysOfWeek?.length || med.daysOfWeek.includes(dayOfWeek);
+  const dueRulesToday = activeWeekday
+    ? enabledRules.filter((rule) => {
+        if (!rule.cycle || rule.cycle.restDays <= 0) return true;
+        const rev = createScheduleRevision(med, rule, { effectiveDate: targetDate });
+        return !isScheduleRestDay(rev, targetDate);
+      })
+    : [];
+
+  if (dueRulesToday.length === 0) {
+    return {
+      ok: true,
+      action: 'check_dose',
+      diff: roundStock(count),
+      expectedDaily: 0,
+      message: count === 0
+        ? `核对一致：「${med.name}」今日为停药/非服药日，无需取药`
+        : `核对提醒：「${med.name}」今日为停药/非服药日（当日应取 0${confirmedDose.unit}），实数多了 ${count} 粒`,
+    };
+  }
+
+  const expectedDaily = roundStock(confirmedDose.quantity * dueRulesToday.length);
   const diff = roundStock(count - expectedDaily);
 
   let message: string;
@@ -216,7 +246,7 @@ export async function openPillCountFollowupSheet(
     const emptyMsg = el('div', { class: 'pill-followup-summary' }, [
       el('p', {
         class: 'pill-followup-caption',
-        text: '还没有录入在用药品；先去添加药品后，就可以把清点结果直接回填库存或核对分药。',
+        text: '还没有录入药品，添加后即可回填库存或核对分药。',
       }),
     ]);
     const closeEmptyBtn = createButton({

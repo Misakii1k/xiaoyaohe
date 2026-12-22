@@ -8,6 +8,7 @@ import {
 
 const MOONDREAM_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const VLM_FALLBACK_MODEL = '@cf/qwen/qwen3.8-27b';
+const MAX_MOONDREAM_OBJECTS = 250;
 const MAX_IMAGE_DATA_URL_CHARS = 1_500_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
@@ -83,10 +84,12 @@ function normalizeCoordPair(x: number, y: number): RawPoint | null {
   return { x: Number(nx.toFixed(4)), y: Number(ny.toFixed(4)) };
 }
 
-function deduplicatePoints(points: RawPoint[], minSep = 0.015): RawPoint[] {
+function deduplicatePoints(points: RawPoint[], minSep?: number): RawPoint[] {
+  // 密集药堆（>35 粒）每粒在整图占比小，收紧去重半径避免把相邻小药片误合并。
+  const effectiveSep = minSep ?? (points.length > 35 ? 0.007 : 0.012);
   const out: RawPoint[] = [];
   for (const pt of points) {
-    if (out.some((kept) => Math.hypot(kept.x - pt.x, kept.y - pt.y) < minSep)) continue;
+    if (out.some((kept) => Math.hypot(kept.x - pt.x, kept.y - pt.y) < effectiveSep)) continue;
     out.push(pt);
   }
   return out;
@@ -134,10 +137,10 @@ function extractPoints(raw: unknown): RawPoint[] {
       if (xMin === null || yMin === null || xMax === null || yMax === null) continue;
       const bw = Math.abs(xMax - xMin);
       const bh = Math.abs(yMax - yMin);
-      // 过滤整桌/整盒级别的大框，只保留单粒药片。
+      // 过滤整桌/整盒级别的大框，同时放宽小药片下限以覆盖远拍多粒小药片。
       const normW = bw > 1 ? bw / 1000 : bw;
       const normH = bh > 1 ? bh / 1000 : bh;
-      if (normW > 0.45 || normH > 0.45 || normW < 0.008 || normH < 0.008) continue;
+      if (normW > 0.45 || normH > 0.45 || normW < 0.005 || normH < 0.005) continue;
       const pt = normalizeCoordPair((xMin + xMax) / 2, (yMin + yMax) / 2);
       if (pt) out.push(pt);
     }
@@ -211,6 +214,25 @@ function parsePointsFromParsedJson(parsed: unknown): RawPoint[] {
   return [];
 }
 
+/** 当药片过多导致 VLM 输出撞到 max_tokens 被截断时，从半截 JSON 里抢救已输出的完整坐标对。 */
+function extractLooseCoordPairs(text: string): RawPoint[] {
+  const anchor = text.search(/"points"\s*:\s*\[/i);
+  const slice = anchor >= 0 ? text.slice(anchor) : text;
+  const pts: RawPoint[] = [];
+  const pairRe = /\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]/g;
+  for (const match of slice.matchAll(pairRe)) {
+    const pt = normalizeCoordPair(Number(match[1]), Number(match[2]));
+    if (pt) pts.push(pt);
+  }
+  if (pts.length > 0) return deduplicatePoints(pts);
+  const objRe = /\{\s*"x"\s*:\s*(-?\d+(?:\.\d+)?)\s*,\s*"y"\s*:\s*(-?\d+(?:\.\d+)?)\s*\}/g;
+  for (const match of slice.matchAll(objRe)) {
+    const pt = normalizeCoordPair(Number(match[1]), Number(match[2]));
+    if (pt) pts.push(pt);
+  }
+  return pts.length > 0 ? deduplicatePoints(pts) : [];
+}
+
 function extractPointsFromVlmJson(raw: unknown): RawPoint[] {
   if (!raw || typeof raw !== 'object') return [];
   const obj = raw as Record<string, unknown>;
@@ -236,6 +258,8 @@ function extractPointsFromVlmJson(raw: unknown): RawPoint[] {
         // Malformed JSON fragment — continue scanning
       }
     }
+    const rescued = extractLooseCoordPairs(text);
+    if (rescued.length > 0) return rescued;
   }
   return [];
 }
@@ -338,7 +362,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
         task: 'point',
         image,
         target: primaryTarget,
-        max_objects: 150,
+        max_objects: MAX_MOONDREAM_OBJECTS,
       }),
       Math.min(5_500, remainingBudget()),
     );
@@ -355,13 +379,33 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
           task: 'point',
           image,
           target: 'pill',
-          max_objects: 150,
+          max_objects: MAX_MOONDREAM_OBJECTS,
         }),
-        Math.min(4_000, remainingBudget()),
+        Math.min(3_500, remainingBudget()),
       );
       recordMeta(retryPointRes);
       points = extractPoints(retryPointRes);
       if (points.length > 0) strategy = 'moondream_point_generic';
+    } catch {
+      // Allow fallback strategies below
+    }
+  }
+
+  // 白色圆形素片在浅色背景上经常对 "pill" 响应弱，追加 "tablet" 提示词显著提升白色药片召回率。
+  if (points.length === 0 && remainingBudget() >= STAGE_MIN_BUDGET_MS) {
+    try {
+      const tabletRes = await withStageTimeout(
+        env.AI.run(MOONDREAM_MODEL, {
+          task: 'point',
+          image,
+          target: 'tablet',
+          max_objects: MAX_MOONDREAM_OBJECTS,
+        }),
+        Math.min(3_500, remainingBudget()),
+      );
+      recordMeta(tabletRes);
+      points = extractPoints(tabletRes);
+      if (points.length > 0) strategy = 'moondream_point_tablet';
     } catch {
       // Allow fallback strategies below
     }
@@ -374,9 +418,9 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
           task: 'detect',
           image,
           target: 'pill',
-          max_objects: 150,
+          max_objects: MAX_MOONDREAM_OBJECTS,
         }),
-        Math.min(4_500, remainingBudget()),
+        Math.min(4_000, remainingBudget()),
       );
       recordMeta(detectRes);
       points = extractPoints(detectRes);
@@ -390,8 +434,8 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     try {
       const vlmPrompt =
         mode === 'blister'
-          ? 'Locate every filled pill/tablet/capsule inside the blister pack (ignore empty pressed pockets and glare). Reply ONLY valid JSON: {"points":[[x,y],...]} where x and y are integer 0..1000 normalized center coordinates.'
-          : 'Locate every individual medicine pill/tablet/capsule on the surface (ignore cast shadows, reflections, wires, and table edges). Reply ONLY valid JSON: {"points":[[x,y],...]} where x and y are integer 0..1000 normalized center coordinates.';
+          ? 'Locate every filled pill/tablet/capsule inside the blister pack, including white or pale tablets (ignore empty pressed pockets and glare). Reply ONLY valid JSON: {"points":[[x,y],...]} where x and y are integer 0..1000 normalized center coordinates.'
+          : 'Locate EVERY individual medicine pill, white/pale tablet, or capsule on the surface — including low-contrast white tablets on light backgrounds and densely packed or touching pills (mark the center of each individual piece; ignore cast shadows, reflections, and table edges). Reply ONLY valid JSON: {"points":[[x,y],...]} where x and y are integer 0..1000 normalized center coordinates.';
       const vlmRes = await withStageTimeout(
         env.AI.run(VLM_FALLBACK_MODEL, {
           messages: [
@@ -403,7 +447,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
               ],
             },
           ],
-          max_tokens: 768,
+          max_tokens: 2048,
           temperature: 0.1,
           chat_template_kwargs: { enable_thinking: false },
         }),

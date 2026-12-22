@@ -5,8 +5,11 @@ import type {
   InventoryActionType,
   InventoryOperationLog,
   InventorySource,
+  LocalDate,
   Medication,
+  MedicationPreDeductionEntry,
 } from '../schema';
+import { toLocalDate } from '../../domain/medicationSchedule';
 import { normalizeMedication } from '../normalization';
 import {
   MedicationIntakeError,
@@ -21,7 +24,12 @@ import {
   nextInventoryOperationTimestamp,
   type InventoryMetadata,
 } from '../inventoryHelpers';
-import { revertLinkedIntakeInventoryEffect } from './logsRepo';
+import {
+  getPreDeductionForDate,
+  prunePreDeductionOccurrenceIds,
+  revertLinkedIntakeInventoryEffect,
+  upsertPreDeductionEntries,
+} from './logsRepo';
 
 export { MedicationInventoryError, type MedicationInventoryErrorCode };
 
@@ -216,6 +224,7 @@ export async function updateMedicationInventory(
       ...metadata,
       remaining,
       unit,
+      updatedAt: now,
     };
     med.updatedAt = now;
     const delta = roundStock(remaining - previousRemaining);
@@ -237,6 +246,7 @@ export async function updateMedicationInventory(
     await medStore.put(med);
     await logStore.put(log);
     await tx.done;
+    notifyDataChanged('inventory');
     return { med, log };
   } catch (error) {
     try { tx.abort(); } catch { /* Transaction may already be closed. */ }
@@ -282,6 +292,8 @@ export async function undoInventoryOperation(logId: string): Promise<{ ok: boole
       }
       await tx.objectStore('logs').put(linkedIntake);
       await tx.done;
+      notifyDataChanged('inventory');
+      notifyDataChanged('logs');
       return {
         ok: true,
         message: `已成功撤回「${targetLog.medName}」的库存变动，恢复为 ${reverted.med.inventory.remaining}${reverted.med.inventory.unit}`,
@@ -305,6 +317,10 @@ export async function undoInventoryOperation(logId: string): Promise<{ ok: boole
   const now = Date.now();
   const previousStock = med.inventory.remaining;
   med.inventory.remaining = roundStock(targetLog.previousRemaining);
+  med.inventory.updatedAt = now;
+  if (targetLog.occurrenceIds?.length) {
+    prunePreDeductionOccurrenceIds(med, targetLog.occurrenceIds);
+  }
   med.updatedAt = now;
   await tx.objectStore('meds').put(med);
 
@@ -351,8 +367,20 @@ export interface BatchInventoryCommitItem {
   unit: string;
 }
 
+export interface BatchDeductionRequestItem {
+  medId: string;
+  quantity: number;
+  /** 可选：本次批量预扣对应的真实服药时段列表，提交时同步写入多日预扣账本以防止打卡重复扣减。 */
+  preDeductOccurrences?: Array<{
+    occurrenceId: string;
+    localDate: LocalDate;
+    quantity: number;
+    unit: string;
+  }>;
+}
+
 export async function batchDeductInventory(
-  requests: Array<{ medId: string; quantity: number }>,
+  requests: BatchDeductionRequestItem[],
   source: InventorySource = 'batch',
   sourceNote = '批量库存扣减',
 ): Promise<{ ok: boolean; items: BatchInventoryCommitItem[] }> {
@@ -363,12 +391,18 @@ export async function batchDeductInventory(
   const now = Date.now();
   const items: BatchInventoryCommitItem[] = [];
   const totalsByMedId = new Map<string, number>();
+  const occsByMedId = new Map<string, NonNullable<BatchDeductionRequestItem['preDeductOccurrences']>>();
   for (const request of requests) {
     if (!request.medId || !Number.isFinite(request.quantity) || request.quantity <= 0) continue;
     totalsByMedId.set(
       request.medId,
       roundStock((totalsByMedId.get(request.medId) ?? 0) + request.quantity),
     );
+    if (request.preDeductOccurrences?.length) {
+      const bucket = occsByMedId.get(request.medId) ?? [];
+      bucket.push(...request.preDeductOccurrences);
+      occsByMedId.set(request.medId, bucket);
+    }
   }
 
   for (const [medId, quantity] of totalsByMedId) {
@@ -384,6 +418,39 @@ export async function batchDeductInventory(
     const medLogs = await logStore.index('byMed').getAll(med.id);
 
     med.inventory.remaining = remaining;
+    med.inventory.updatedAt = now;
+    const reqOccurrences = occsByMedId.get(medId) ?? [];
+    const committedOccurrenceIds: string[] = [];
+    if (reqOccurrences.length > 0 && deducted >= quantity - 1e-6) {
+      const groupedByDate = new Map<LocalDate, typeof reqOccurrences>();
+      for (const occ of reqOccurrences) {
+        const list = groupedByDate.get(occ.localDate) ?? [];
+        list.push(occ);
+        groupedByDate.set(occ.localDate, list);
+      }
+      const updates: MedicationPreDeductionEntry[] = [];
+      const sortedDates = [...groupedByDate.keys()].sort();
+      for (const date of sortedDates) {
+        const existing = getPreDeductionForDate(med, date);
+        const doses: Record<string, number> = { ...(existing?.dosesByOccurrenceId ?? {}) };
+        const idSet = new Set(existing?.occurrenceIds ?? []);
+        for (const occ of groupedByDate.get(date) ?? []) {
+          idSet.add(occ.occurrenceId);
+          doses[occ.occurrenceId] = Math.max(doses[occ.occurrenceId] ?? 0, occ.quantity);
+          committedOccurrenceIds.push(occ.occurrenceId);
+        }
+        updates.push({
+          localDate: date,
+          occurrenceIds: [...idSet],
+          totalDose: roundStock(Object.values(doses).reduce((sum, v) => sum + v, 0)),
+          doseUnit: unit,
+          dosesByOccurrenceId: doses,
+          updatedAt: now,
+        });
+      }
+      upsertPreDeductionEntries(med, updates, sortedDates[0] ?? toLocalDate(now));
+      med.lastPreDeductedAt = now;
+    }
     med.updatedAt = now;
     await medStore.put(med);
     await logStore.put({
@@ -399,12 +466,14 @@ export async function batchDeductInventory(
       sourceNote,
       timestamp: nextInventoryOperationTimestamp(medLogs),
       canUndo: true,
+      ...(committedOccurrenceIds.length > 0 ? { occurrenceIds: committedOccurrenceIds } : {}),
     });
     items.push({ medId: med.id, medName: med.name, previous, deducted, remaining, unit });
   }
 
   await tx.done;
   notifyDataChanged('inventory');
+  notifyDataChanged('meds');
   try {
     const { rescheduleMedicationReminders } = await import('../../features/reminderScheduler');
     await rescheduleMedicationReminders();

@@ -71,6 +71,9 @@ test('横屏分药同时展示药盒、四个时段和确认按钮', async ({ pa
   await seedVisualFixtures(page);
   await page.goto('/#/scan');
   await page.locator('.scan-hero-card.blue').click();
+  const rangeDialog = page.getByRole('dialog', { name: '选择分药范围' });
+  await expect(rangeDialog).toBeVisible();
+  await rangeDialog.locator('.sort-range-preset-btn', { hasText: '今天' }).click();
   const dialog = page.getByRole('dialog', { name: '按顺序分药' });
   await expect(dialog.locator('.med-wizard-slot')).toHaveCount(4);
   for (const [width, height] of [[768, 500], [960, 600], [1024, 768], [1280, 800]]) {

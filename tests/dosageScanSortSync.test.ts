@@ -228,7 +228,7 @@ describe('剂量修改与分药页面同步（智能差额与关联全链路）'
     expect(increased.deductedOccurrences).toBe(1);
     expect(increased.remaining).toBe(7);
 
-    // 4. 剂量调小：从 3片 改为 1片，不扣库存，给出友好提示
+    // 4. 剂量调小：从 3片 改为 1片，不扣库存，给出友好提示，且保留已扣基线 3 片满足药片守恒
     const decreased = await recordPreDeduction(increased.med, [
       { occurrenceId, quantity: 1, unit: '片' },
     ], today);
@@ -236,13 +236,20 @@ describe('剂量修改与分药页面同步（智能差额与关联全链路）'
     expect(decreased.remaining).toBe(7);
     expect(decreased.adviceMessage).toContain('建议从药盒取出放回药瓶，保持物理药盒与账面一致');
 
-    // 5. 再次调大：从 1片 改回 3片，智能差额再次补扣 2 片，剩余 5 片
+    // 5. 再次改回 3片：因之前 3片已扣过且未自动退回账面，不再二次重复扣减，剩余保持 7 片；
+    //    继续调大到 4片才补扣超出已扣基线的 1 片（剩余 6 片，6 + 4 = 10 严格守恒）
     const reIncreased = await recordPreDeduction(decreased.med, [
       { occurrenceId, quantity: 3, unit: '片' },
     ], today);
-    expect(reIncreased.deducted).toBe(2);
-    expect(reIncreased.deductedOccurrences).toBe(1);
-    expect(reIncreased.remaining).toBe(5);
+    expect(reIncreased.deducted).toBe(0);
+    expect(reIncreased.remaining).toBe(7);
+
+    const increasedToFour = await recordPreDeduction(reIncreased.med, [
+      { occurrenceId, quantity: 4, unit: '片' },
+    ], today);
+    expect(increasedToFour.deducted).toBe(1);
+    expect(increasedToFour.deductedOccurrences).toBe(1);
+    expect(increasedToFour.remaining).toBe(6);
   });
 
   it('(4b) recordPreDeduction 调大剂量但库存不足以补扣差额时安全回滚并提示低库存', async () => {

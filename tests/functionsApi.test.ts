@@ -576,7 +576,7 @@ describe('Cloudflare Functions: count-pills', () => {
         task: 'point',
         image: TINY_JPEG,
         target: 'pill',
-        max_objects: 150,
+        max_objects: 250,
       }),
     );
 
@@ -642,6 +642,49 @@ describe('Cloudflare Functions: count-pills', () => {
       { x: 0.75, y: 0.25 },
     ]);
     expect(vlmJson.meta?.strategy).toBe('qwen_vlm_points');
+  });
+
+  it('白色药片对 pill 无响应时自动追加 tablet 目标，且多药片 VLM 截断 JSON 仍能抢救全部密集坐标', async () => {
+    const { onRequestPost } = await import('../functions/api/count-pills');
+
+    // 1. 白色素片：pill 返回空，追加 tablet 目标命中
+    const tabletRun = vi.fn(async (_model: string, input: Record<string, unknown>) => {
+      if (input.task === 'point' && input.target === 'tablet') {
+        return { points: [{ x: 0.3, y: 0.4 }, { x: 0.6, y: 0.5 }] };
+      }
+      return { points: [] };
+    });
+    const tabletRes = await onRequestPost({
+      request: postReq({ image: TINY_JPEG, mode: 'loose' }, { origin: 'https://xiaoyaohe.pages.dev', ip: '2.2.2.1' }),
+      env: { AI: { run: tabletRun } },
+    });
+    expect(tabletRes.status).toBe(200);
+    const tabletJson = await tabletRes.json();
+    expect(tabletJson.points).toHaveLength(2);
+    expect(tabletJson.meta?.strategy).toBe('moondream_point_tablet');
+
+    // 2. 密集多药片（60 粒，间距 0.01）：VLM 输出被截断缺少闭合括号时仍能抢救全部坐标且不被过度去重
+    const gridCoords: string[] = [];
+    for (let r = 0; r < 6; r += 1) {
+      for (let c = 0; c < 10; c += 1) {
+        gridCoords.push(`[${100 + c * 10},${100 + r * 12}]`);
+      }
+    }
+    const truncatedJson = `{"points":[${gridCoords.join(',')},[999`;
+    const denseVlmRun = vi.fn(async (model: string) => {
+      if (model === '@cf/qwen/qwen3.8-27b') {
+        return { response: truncatedJson, finish_reason: 'length' };
+      }
+      return { points: [] };
+    });
+    const denseRes = await onRequestPost({
+      request: postReq({ image: TINY_JPEG, mode: 'loose' }, { origin: 'https://xiaoyaohe.pages.dev', ip: '2.2.2.2' }),
+      env: { AI: { run: denseVlmRun } },
+    });
+    expect(denseRes.status).toBe(200);
+    const denseJson = await denseRes.json();
+    expect(denseJson.points).toHaveLength(60);
+    expect(denseJson.meta?.strategy).toBe('qwen_vlm_points');
   });
 
   it('同 IP 高频请求触发 429 RATE_LIMITED 限流保护', async () => {

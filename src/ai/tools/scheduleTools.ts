@@ -1,4 +1,5 @@
 import {
+  getMed,
   listMeds,
   listRules,
   listScheduleRevisions,
@@ -297,7 +298,8 @@ export const markMedication: AssistantTool = {
       label: `${resolvedDate.label}「${med.name}」服药记录`,
       summary: done.join('；'),
       async undo() {
-        for (const item of priorStates) {
+        // 逆序恢复以满足库存日志 LIFO 撤回校验，防止多时段批量打卡撤销中途冲突。
+        for (const item of [...priorStates].reverse()) {
           await setOccurrenceAction(item.occurrence, item.prevAction, { source: 'undo' });
         }
         return `已恢复「${med.name}」${resolvedDate.label}原来的服药状态`;
@@ -424,7 +426,12 @@ export const setReminderTime: AssistantTool = {
           await putRule(prevRule);
         } else if (createdRuleId) {
           await deleteRule(createdRuleId);
-          await putMed(prevMed);
+          // 仅恢复 slots 字段，绝不用旧快照覆盖期间可能发生的库存或预扣更新。
+          const freshMed = await getMed(prevMed.id);
+          if (freshMed) {
+            freshMed.slots = [...prevMed.slots];
+            await putMed(freshMed);
+          }
         }
         if (syncedPeriod && prevPeriodSnapshot) {
           await updateReminderPeriodSetting(slot, {
